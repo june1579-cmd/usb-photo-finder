@@ -1,0 +1,78 @@
+name: Windows 실행 파일 빌드
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: 패키지 설치
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: AI 모델 내려받기 (CLIP ViT-B/32, 양자화)
+        shell: bash
+        run: |
+          mkdir -p models
+          curl -sSL --retry 3 -o models/vision_model_quantized.onnx \
+            https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/main/onnx/vision_model_quantized.onnx
+          ls -la models
+
+      - name: 아이콘 만들기
+        run: python tools/make_icon.py
+
+      - name: 소스 상태로 자체 점검
+        shell: pwsh
+        run: |
+          python run.py --selftest selftest_src.txt
+          $code = $LASTEXITCODE
+          Get-Content selftest_src.txt -Encoding UTF8
+          if ($code -ne 0) { throw "selftest failed" }
+
+      - name: 실행 파일 만들기 (PyInstaller)
+        run: pyinstaller --noconfirm USBPhotoFinder.spec
+
+      - name: 실행 파일로 자체 점검
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "dist/USBPhotoFinder/USBPhotoFinder.exe" -ArgumentList "--selftest","$PWD\selftest_exe.txt" -Wait -PassThru
+          Get-Content selftest_exe.txt -Encoding UTF8
+          if ($p.ExitCode -ne 0) { throw "selftest failed ($($p.ExitCode))" }
+
+      - name: 사용 안내 넣고 압축
+        shell: pwsh
+        run: |
+          Copy-Item "사용법.txt" "dist/USBPhotoFinder/"
+          Compress-Archive -Path dist/USBPhotoFinder -DestinationPath USBPhotoFinder-windows.zip
+          Get-Item USBPhotoFinder-windows.zip | Select-Object Name, Length
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: USBPhotoFinder-windows
+          path: USBPhotoFinder-windows.zip
+
+      - name: 릴리스 올리기
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'latest' }}
+          name: USB 사진 찾기 ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '(최신 빌드)' }}
+          prerelease: ${{ !startsWith(github.ref, 'refs/tags/') }}
+          files: USBPhotoFinder-windows.zip
+          body: |
+            압축을 풀고 USBPhotoFinder.exe 를 실행하세요. (설치 필요 없음)
