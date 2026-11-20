@@ -310,8 +310,14 @@ class OrganizePage(QWidget):
         self.btn_stop.clicked.connect(self.stop_analysis)
         h.addWidget(self.btn_stop)
         v.addLayout(h)
+        h = QHBoxLayout()
         self.status = QLabel("분석한 사진은 PC 에 기억해 두므로, 중간에 멈춰도 다음에 이어서 분석합니다.")
-        v.addWidget(self.status)
+        h.addWidget(self.status, 1)
+        self.btn_skipped = QPushButton("건너뛴 파일 보기")
+        self.btn_skipped.setToolTip("읽지 못했거나 너무 오래 걸려 건너뛴 파일 목록")
+        self.btn_skipped.clicked.connect(self.show_skipped)
+        h.addWidget(self.btn_skipped)
+        v.addLayout(h)
         self.bar = QProgressBar()
         v.addWidget(self.bar)
 
@@ -449,13 +455,33 @@ class OrganizePage(QWidget):
             remain = total - done
             if new > 20 and remain > 0:
                 eta = f" · 남은 시간 약 {self.main._fmt_sec(remain / (new / el))}"
+            skip = f" · 건너뜀 {st['errors']:,}개" if st.get("errors") else ""
             self.status.setText(f"분석 중 {done:,} / {total:,}{eta} · 찾은 얼굴 {st.get('faces', 0):,}개"
-                                f" · 이미 분석된 사진 {st.get('skipped', 0):,}개")
+                                f" · 이미 분석된 사진 {st.get('skipped', 0):,}개{skip}")
         elif phase == "done":
             self.bar.setRange(0, 1)
             self.bar.setValue(1)
-            err = f" · 읽지 못한 파일 {st.get('errors', 0)}개" if st.get("errors") else ""
+            err = f" · 건너뛴 파일 {st.get('errors', 0)}개 (오른쪽 [건너뛴 파일 보기])" if st.get("errors") else ""
             self.status.setText(f"분석 완료 · {st.get('files', 0):,}개 ({self.main._fmt_sec(st.get('seconds', 0))}){err}")
+
+    def show_skipped(self):
+        if not self.folder:
+            return
+        rows = self.lib.skipped_under(self.folder)
+        dlg = QDialog(self)
+        dlg.setWindowTitle(f"건너뛴 파일 {len(rows)}개")
+        dlg.resize(820, 420)
+        lay = QVBoxLayout(dlg)
+        lay.addWidget(QLabel("손상됐거나 너무 오래 걸려 분석하지 못한 파일입니다. 다음 분석 때도 건너뜁니다."))
+        te = QPlainTextEdit("\n".join(f"{p}    ← {why}" for p, why in rows) or "(없음)")
+        te.setReadOnly(True)
+        lay.addWidget(te, 1)
+        bb = QDialogButtonBox(QDialogButtonBox.Close)
+        retry = bb.addButton("다음 분석 때 다시 시도", QDialogButtonBox.ActionRole)
+        retry.clicked.connect(lambda: (self.lib.clear_skipped(self.folder), dlg.accept()))
+        bb.rejected.connect(dlg.reject)
+        lay.addWidget(bb)
+        dlg.exec()
 
     def _an_done(self):
         self.btn_an.setEnabled(True)

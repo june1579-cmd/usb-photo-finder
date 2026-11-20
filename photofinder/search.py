@@ -251,25 +251,42 @@ class Searcher:
                 finish(i)
             pending_emb.clear()
 
-        with ThreadPoolExecutor(max_workers=max(1, self.opts.workers)) as ex:
-            inflight = set()
-            fit = iter(files)
-            exhausted = False
+        ex = ThreadPoolExecutor(max_workers=max(1, self.opts.workers) + 8)
+        started = {}
+        running: dict[str, float] = {}
+        stuck = 0
+
+        def timed(e, cache):
+            running[e[0]] = time.time()
+            try:
+                return self._process(e, cache)
+            finally:
+                running.pop(e[0], None)
+        inflight = set()
+        fit = iter(files)
+        exhausted = False
+        try:
             while not self.cancel.is_set():
+                if stuck >= 8:
+                    self.on_log("멈추는 파일이 너무 많아 검색을 중단했습니다.")
+                    break
                 while not exhausted and len(inflight) < self.opts.workers * 6:
                     try:
                         e = next(fit)
                     except StopIteration:
                         exhausted = True
                         break
-                    inflight.add(ex.submit(self._process, e, cache))
+                    f = ex.submit(timed, e, cache)
+                    inflight.add(f)
+                    started[f] = (e, time.time())
                 if not inflight:
                     break
                 done, inflight = wait(inflight, timeout=0.5, return_when=FIRST_COMPLETED)
                 for fut in done:
+                    started.pop(fut, None)
                     try:
                         it = fut.result()
-                    except Exception as err:  # 손상 파일 등
+                    except Exception:  # 손상 파일 등
                         self.stats["errors"] += 1
                         self.stats["done"] += 1
                         continue
@@ -277,15 +294,29 @@ class Searcher:
                         pending_emb.append(it)
                     else:
                         finish(it)
+                # 감시: 너무 오래 걸리는 파일은 건너뜀
+                now = time.time()
+                for f in list(inflight):
+                    e, _ = started[f]
+                    t1 = running.get(e[0])
+                    if t1 is not None and now - t1 > (240 if e[1] == "video" else 120):
+                        inflight.discard(f)
+                        started.pop(f, None)
+                        running.pop(e[0], None)
+                        stuck += 1
+                        self.stats["errors"] += 1
+                        self.stats["done"] += 1
+                        self.on_log(f"건너뜀(시간 초과): {e[0]}")
                 flush_emb(force=exhausted and not inflight)
                 if time.time() - last_emit > 0.25:
                     last_emit = time.time()
                     self.on_progress("scan", self.stats["done"], len(files), self.stats)
-            if self.cancel.is_set():
-                for f in inflight:
-                    f.cancel()
-            else:
+            if not self.cancel.is_set():
                 flush_emb(force=True)
+        finally:
+            for f in inflight:
+                f.cancel()
+            ex.shutdown(wait=False, cancel_futures=True)
         cache.commit()
         self.on_progress("scan", self.stats["done"], len(files), self.stats)
 

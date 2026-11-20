@@ -35,7 +35,9 @@ except Exception:  # pragma: no cover
 try:
     import av
 
-    av.logging.set_level(av.logging.PANIC)
+    # 주의: FFmpeg 로그를 파이썬으로 받으면(set_level(PANIC) 등) 여러 스레드에서 영상을 읽을 때
+    # 프로그램 전체가 멈출 수 있음(PyAV 문서). 로그를 완전히 끈다.
+    av.logging.set_level(None)
     HAVE_AV = True
 except Exception:  # pragma: no cover
     HAVE_AV = False
@@ -299,7 +301,6 @@ def load_video(path: str, n_frames: int = 8, max_side: int = PREVIEW_MAX) -> Loa
         vs = next((s for s in c.streams if s.type == "video"), None)
         if vs is None:
             return Loaded([], "full")
-        vs.thread_type = "AUTO"
         dur = None
         if c.duration:
             dur = c.duration / 1_000_000
@@ -316,16 +317,31 @@ def load_video(path: str, n_frames: int = 8, max_side: int = PREVIEW_MAX) -> Loa
         n = max(1, min(n_frames, int(dur // 1.5) + 1))
         times = [dur * (i + 0.5) / n for i in range(n)]
         tb = vs.time_base
+        start = float(vs.start_time * tb) if vs.start_time is not None else 0.0
         for t in times:
             try:
-                c.seek(int(t / tb), stream=vs, any_frame=False, backward=True)
+                c.seek(int((t + start) / tb), stream=vs, any_frame=False, backward=True)
                 for k, fr in enumerate(c.decode(vs)):  # 키프레임부터 원하는 시각 근처까지 (최대 45장)
-                    ft = float(fr.time) if fr.time is not None else t
+                    ft = float(fr.time) - start if fr.time is not None else t
                     if ft >= t - 0.25 or k >= 45:
                         previews.append(Preview(_shrink(fr.to_image(), max_side), ft))
                         break
             except Exception:
                 continue
+    if not previews:
+        # 키프레임이 드문 영상(화면 녹화 등)은 탐색이 안 될 수 있어 처음부터 차례로 읽으며 고른다
+        with av.open(path) as c:
+            vs = next((s for s in c.streams if s.type == "video"), None)
+            start = float(vs.start_time * vs.time_base) if vs.start_time is not None else 0.0
+            want = [dur * (i + 0.5) / n_frames for i in range(n_frames)] if dur else [0.0]
+            k = 0
+            for i, fr in enumerate(c.decode(vs)):
+                ft = (float(fr.time) - start) if fr.time is not None else 0.0
+                if k < len(want) and ft >= want[k]:
+                    previews.append(Preview(_shrink(fr.to_image(), max_side), ft))
+                    k += 1
+                if k >= len(want) or i > 9000:
+                    break
     return Loaded(previews, "full", w, h, dur)
 
 
@@ -357,10 +373,20 @@ def load_for_verify(path: str, kind: str, t: float | None = None) -> Image.Image
             vs = next((s for s in c.streams if s.type == "video"), None)
             if vs is None:
                 return None
+            start = float(vs.start_time * vs.time_base) if vs.start_time is not None else 0.0
             if t:
-                c.seek(int(t / vs.time_base), stream=vs, backward=True)
-            for fr in c.decode(vs):
-                return _shrink(fr.to_image(), VERIFY_MAX)
+                try:
+                    c.seek(int((t + start) / vs.time_base), stream=vs, backward=True)
+                    for fr in c.decode(vs):
+                        return _shrink(fr.to_image(), VERIFY_MAX)
+                except Exception:
+                    pass
+        with av.open(path) as c:  # 탐색이 안 되면 처음부터 차례로
+            vs = next((s for s in c.streams if s.type == "video"), None)
+            for i, fr in enumerate(c.decode(vs)):
+                ft = (float(fr.time) - start) if fr.time is not None else 0.0
+                if ft >= (t or 0) - 0.05 or i > 9000:
+                    return _shrink(fr.to_image(), VERIFY_MAX)
     return None
 
 

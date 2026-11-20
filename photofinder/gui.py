@@ -24,7 +24,7 @@ from .cache import FeatureCache
 from .search import SAME, SIMILAR, Result, Searcher, SearchOptions
 
 APP_NAME = "USB 사진 찾기"
-VERSION = "1.1.0"
+VERSION = "1.1.1"
 
 
 # ---------------------------------------------------------------- PIL <-> Qt
@@ -965,4 +965,7 @@ def main():
     w.show()
     if len(sys.argv) > 1 and os.path.isfile(sys.argv[1]):
         w.load_query_file(sys.argv[1])
-    sys.exit(app.exec())
+    code = app.exec()
+    w.settings.sync()
+    # 멈춘 파일을 읽던 작업 스레드가 남아 있어도 창을 닫으면 바로 끝나도록
+    os._exit(code)

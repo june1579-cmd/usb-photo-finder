@@ -190,6 +190,15 @@ class Analyzer:
         self.on_log = on_log or (lambda s: None)
         self.cancel = threading.Event()
         self.stats = dict(files=0, done=0, skipped=0, new=0, errors=0, faces=0)
+        self.limit_image, self.limit_video = 120, 240   # 한 파일에 허용하는 최대 시간(초)
+        self._running: dict[str, float] = {}             # 실제로 읽기 시작한 시각
+
+    def _timed(self, entry):
+        self._running[entry[0]] = time.time()
+        try:
+            return self._work(entry)
+        finally:
+            self._running.pop(entry[0], None)
 
     def _work(self, entry):
         path, kind, size, mtime = entry
@@ -245,9 +254,12 @@ class Analyzer:
         cache = FeatureCache()
         pending = []
         last = 0.0
+        last_flush = [time.time()]
 
         def flush(force=False):
-            if not pending or (len(pending) < 24 and not force):
+            if not pending:
+                return
+            if len(pending) < 24 and not force and time.time() - last_flush[0] < 5:
                 return
             E = clip.embed([p[3] for p in pending])
             for (entry, info, faces, _, hashes), e in zip(pending, E):
@@ -262,33 +274,71 @@ class Analyzer:
             self.lib.commit()
             cache.commit()
             pending.clear()
+            last_flush[0] = time.time()
 
-        with ThreadPoolExecutor(max_workers=self.workers) as ex:
-            it = iter(todo)
-            inflight = set()
-            exhausted = False
+        def give_up(entry, reason):
+            path, kind, size, mtime = entry
+            self.stats["errors"] += 1
+            self.stats["done"] += 1
+            try:
+                self.lib.mark_skipped(path, size, mtime, reason)
+            except Exception:
+                pass
+            self.on_log(f"건너뜀: {os.path.basename(path)} ({reason})")
+
+        # 멈춘 파일이 있어도 계속 진행하도록 여유 스레드를 둔다 (멈춘 스레드는 버리고 넘어감)
+        spare = 8
+        ex = ThreadPoolExecutor(max_workers=self.workers + spare)
+        started = {}
+        stuck = 0
+        it = iter(todo)
+        inflight = set()
+        exhausted = False
+        try:
             while not self.cancel.is_set():
-                while not exhausted and len(inflight) < self.workers * 4:
+                if stuck >= spare:
+                    self.on_log("멈추는 파일이 너무 많아 분석을 중단했습니다. 프로그램을 다시 켜고 [분석 시작] 을 누르면 그 파일들은 건너뜁니다.")
+                    break
+                while not exhausted and len(inflight) < self.workers * 3:
                     try:
-                        inflight.add(ex.submit(self._work, next(it)))
+                        e = next(it)
                     except StopIteration:
                         exhausted = True
+                        break
+                    f = ex.submit(self._timed, e)
+                    inflight.add(f)
+                    started[f] = (e, time.time())
                 if not inflight:
                     break
                 done, inflight = wait(inflight, timeout=0.5, return_when=FIRST_COMPLETED)
                 for f in done:
+                    entry, _t = started.pop(f, (None, 0))
                     try:
                         pending.append(f.result())
-                    except Exception:
-                        self.stats["errors"] += 1
-                    self.stats["done"] += 1
+                        self.stats["done"] += 1
+                    except Exception as err:
+                        if entry:
+                            give_up(entry, f"읽기 실패: {err}"[:200])
+                # 감시: 한 파일이 너무 오래 걸리면 건너뜀 (다음 분석에서도 다시 시도하지 않음)
+                now = time.time()
+                for f in list(inflight):
+                    entry, _ = started[f]
+                    t1 = self._running.get(entry[0])
+                    limit = self.limit_video if entry[1] == "video" else self.limit_image
+                    if t1 is not None and now - t1 > limit:
+                        inflight.discard(f)
+                        started.pop(f, None)
+                        self._running.pop(entry[0], None)
+                        stuck += 1
+                        give_up(entry, f"{limit}초 넘게 걸려 건너뜀")
                 flush(force=exhausted and not inflight)
                 if time.time() - last > 0.3:
                     last = time.time()
                     self.on_progress("analyze", self.stats["done"], len(files), self.stats)
-            if self.cancel.is_set():
-                for f in inflight:
-                    f.cancel()
+        finally:
+            for f in inflight:
+                f.cancel()
+            ex.shutdown(wait=False, cancel_futures=True)
         flush(force=True)
         cache.close()
         self.stats["seconds"] = round(time.time() - t0, 1)

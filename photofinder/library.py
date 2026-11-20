@@ -31,6 +31,8 @@ CREATE INDEX IF NOT EXISTS faces_person ON faces(person_id);
 CREATE TABLE IF NOT EXISTS persons (id INTEGER PRIMARY KEY, name TEXT, hidden INTEGER DEFAULT 0, created REAL);
 CREATE TABLE IF NOT EXISTS face_reject (face_id INTEGER, person_id INTEGER, PRIMARY KEY (face_id, person_id));
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS skipped (vol TEXT, rel TEXT, size INTEGER, mtime INTEGER, reason TEXT, at REAL,
+  PRIMARY KEY (vol, rel));
 """
 
 ANALYSIS_VER = 1
@@ -81,6 +83,9 @@ class Library:
         r = self.conn().execute("SELECT id, size, mtime, ver, faces_done FROM photos WHERE vol=? AND rel=?",
                                 (vid, rel)).fetchone()
         if not r:
+            sk = self.conn().execute("SELECT size, mtime FROM skipped WHERE vol=? AND rel=?", (vid, rel)).fetchone()
+            if sk and sk[0] == size and sk[1] == mtime:
+                return None, True       # 예전에 읽지 못한 파일 → 다시 시도하지 않음
             return None, False
         pid, s, m, v, fd = r
         ok = s == size and m == mtime and v == ANALYSIS_VER and (fd or not need_faces)
@@ -114,6 +119,25 @@ class Library:
 
     def commit(self):
         with self.write_lock:
+            self.conn().commit()
+
+    def mark_skipped(self, path, size, mtime, reason):
+        vid, rel, _ = self.key(path)
+        with self.write_lock:
+            self.conn().execute("INSERT OR REPLACE INTO skipped VALUES (?,?,?,?,?,?)",
+                                (vid, rel, size, mtime, reason[:300], time.time()))
+            self.conn().commit()
+
+    def skipped_under(self, folder):
+        vid, prefix, root = self.root_prefix(folder)
+        rows = self.conn().execute("SELECT rel, reason FROM skipped WHERE vol=? AND rel LIKE ? ESCAPE '\\'",
+                                   (vid, prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")).fetchall()
+        return [(os.path.join(root, r), why) for r, why in rows]
+
+    def clear_skipped(self, folder):
+        vid, prefix, _ = self.root_prefix(folder)
+        with self.write_lock:
+            self.conn().execute("DELETE FROM skipped WHERE vol=? AND substr(rel, 1, ?)=?", (vid, len(prefix), prefix))
             self.conn().commit()
 
     def photos_under(self, folder: str):
