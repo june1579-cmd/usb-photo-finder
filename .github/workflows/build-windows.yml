@@ -25,12 +25,16 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt pyinstaller
 
-      - name: AI 모델 내려받기 (CLIP ViT-B/32, 양자화)
+      - name: AI 모델 내려받기 (CLIP ViT-B/32 양자화, YuNet·SFace 얼굴)
         shell: bash
         run: |
           mkdir -p models
-          curl -sSL --retry 3 -o models/vision_model_quantized.onnx \
-            https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/main/onnx/vision_model_quantized.onnx
+          H=https://huggingface.co
+          curl -sSL --retry 3 -o models/vision_model_quantized.onnx $H/Xenova/clip-vit-base-patch32/resolve/main/onnx/vision_model_quantized.onnx
+          curl -sSL --retry 3 -o models/text_model_quantized.onnx $H/Xenova/clip-vit-base-patch32/resolve/main/onnx/text_model_quantized.onnx
+          curl -sSL --retry 3 -o models/tokenizer.json $H/Xenova/clip-vit-base-patch32/resolve/main/tokenizer.json
+          curl -sSL --retry 3 -o models/face_detection_yunet_2023mar.onnx $H/opencv/face_detection_yunet/resolve/main/face_detection_yunet_2023mar.onnx
+          curl -sSL --retry 3 -o models/face_recognition_sface_2021dec.onnx $H/opencv/face_recognition_sface/resolve/main/face_recognition_sface_2021dec.onnx
           ls -la models
 
       - name: 아이콘 만들기

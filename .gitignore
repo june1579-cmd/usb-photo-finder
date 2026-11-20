@@ -4,3 +4,4 @@ dist/
 models/*.onnx
 *.spec.bak
 selftest*.txt
+models/tokenizer.json

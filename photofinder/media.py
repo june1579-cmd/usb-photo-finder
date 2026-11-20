@@ -376,3 +376,48 @@ def open_query_image(path_or_image) -> Image.Image:
         img = Image.open(path_or_image)
         img = ImageOps.exif_transpose(img)
     return _shrink(img, 1600)
+
+
+SKIP_DIRS = {"$recycle.bin", "system volume information", "recycler", ".trashes", ".spotlight-v100",
+             ".fseventsd", ".temporaryitems", "found.000", "$windows.~bt", "$windows.~ws"}
+
+
+def walk_media(roots, kinds, min_bytes=2048, cancel=None, on_count=None):
+    """폴더를 훑어 (경로, 종류, 크기, 수정시각) 목록. 폴더 안 순서대로(USB HDD 에 유리)."""
+    import time as _t
+
+    out = []
+    stack = list(reversed(list(roots)))
+    last = _t.time()
+    while stack:
+        if cancel is not None and cancel.is_set():
+            break
+        d = stack.pop()
+        try:
+            with os.scandir(d) as it:
+                entries = sorted(it, key=lambda e: e.name.lower())
+        except OSError:
+            continue
+        subdirs = []
+        for e in entries:
+            try:
+                if e.is_dir(follow_symlinks=False):
+                    n = e.name.lower()
+                    if n in SKIP_DIRS or n.startswith("."):
+                        continue
+                    subdirs.append(e.path)
+                elif e.is_file(follow_symlinks=False):
+                    if e.name.startswith("._"):
+                        continue
+                    k = kind_of(e.name)
+                    if k in kinds:
+                        st = e.stat()
+                        if st.st_size >= min_bytes:
+                            out.append((e.path, k, st.st_size, int(st.st_mtime)))
+            except OSError:
+                continue
+        stack.extend(reversed(subdirs))
+        if on_count and _t.time() - last > 0.3:
+            last = _t.time()
+            on_count(len(out))
+    return out

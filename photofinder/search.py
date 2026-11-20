@@ -13,11 +13,9 @@ import numpy as np
 from PIL import Image
 
 from . import media
+from .media import walk_media
 from .cache import FeatureCache
 from .hashing import hamming, hashes_of, query_hash_variants, trim_borders
-
-SKIP_DIRS = {"$recycle.bin", "system volume information", "recycler", ".trashes", ".spotlight-v100",
-             ".fseventsd", ".temporaryitems", "found.000", "$windows.~bt", "$windows.~ws"}
 
 SAME, SIMILAR = "same", "similar"
 
@@ -131,42 +129,8 @@ class Searcher:
 
     # ------------------------------------------------------------------ 파일 목록
     def _walk(self):
-        kinds = self._wanted_kinds()
-        out = []
-        stack = list(self.opts.roots)
-        last = time.time()
-        while stack:
-            if self.cancel.is_set():
-                break
-            d = stack.pop()
-            try:
-                with os.scandir(d) as it:
-                    entries = sorted(it, key=lambda e: e.name.lower())
-            except (PermissionError, FileNotFoundError, OSError):
-                continue
-            subdirs = []
-            for e in entries:
-                try:
-                    if e.is_dir(follow_symlinks=False):
-                        n = e.name.lower()
-                        if n in SKIP_DIRS or n.startswith("."):
-                            continue
-                        subdirs.append(e.path)
-                    elif e.is_file(follow_symlinks=False):
-                        if e.name.startswith("._"):
-                            continue
-                        k = media.kind_of(e.name)
-                        if k in kinds:
-                            st = e.stat()
-                            if st.st_size >= self.opts.min_bytes:
-                                out.append((e.path, k, st.st_size, int(st.st_mtime)))
-                except OSError:
-                    continue
-            stack.extend(reversed(subdirs))
-            if time.time() - last > 0.3:
-                last = time.time()
-                self.on_progress("walk", len(out), 0, self.stats)
-        return out
+        return walk_media(self.opts.roots, self._wanted_kinds(), self.opts.min_bytes, self.cancel,
+                          lambda n: self.on_progress("walk", n, 0, self.stats))
 
     # ------------------------------------------------------------------ 파일 하나 처리 (작업 스레드)
     def _process(self, entry, cache: FeatureCache) -> _Item:

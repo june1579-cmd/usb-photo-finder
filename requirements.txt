@@ -7,3 +7,4 @@ av>=13.0
 onnxruntime>=1.18
 opencv-python-headless>=4.9
 Send2Trash>=1.8
+tokenizers>=0.15

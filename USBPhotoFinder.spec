@@ -1,9 +1,12 @@
 # -*- mode: python ; coding: utf-8 -*-
 from PyInstaller.utils.hooks import collect_all
 
-datas = [("models/vision_model_quantized.onnx", "models"), ("app.ico", ".")]
+datas = [("models/vision_model_quantized.onnx", "models"), ("models/text_model_quantized.onnx", "models"),
+         ("models/tokenizer.json", "models"), ("models/face_detection_yunet_2023mar.onnx", "models"),
+         ("models/face_recognition_sface_2021dec.onnx", "models"), ("photofinder/data", "photofinder/data"),
+         ("app.ico", ".")]
 binaries, hiddenimports = [], ["send2trash"]
-for pkg in ("pillow_heif", "rawpy", "av", "onnxruntime"):
+for pkg in ("pillow_heif", "rawpy", "av", "onnxruntime", "tokenizers"):
     d, b, h = collect_all(pkg)
     datas += d; binaries += b; hiddenimports += h
 

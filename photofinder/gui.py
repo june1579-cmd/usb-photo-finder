@@ -24,7 +24,7 @@ from .cache import FeatureCache
 from .search import SAME, SIMILAR, Result, Searcher, SearchOptions
 
 APP_NAME = "USB 사진 찾기"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 
 
 # ---------------------------------------------------------------- PIL <-> Qt
@@ -434,8 +434,13 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------ UI 구성
     def _build(self):
+        from PySide6.QtWidgets import QTabWidget
+
+        self.tabs = QTabWidget()
+        self.tabs.setStyleSheet("QTabBar::tab{padding:8px 18px;font-size:13px}")
+        self.setCentralWidget(self.tabs)
         central = QWidget()
-        self.setCentralWidget(central)
+        self.tabs.addTab(central, "사진 찾기")
         root = QHBoxLayout(central)
         split = QSplitter(Qt.Horizontal)
         root.addWidget(split)
@@ -612,10 +617,22 @@ class MainWindow(QMainWindow):
         split.addWidget(right)
         split.setSizes([380, 760, 300])
 
+        from .organize_gui import OrganizePage
+
+        self.org_page = OrganizePage(self)
+        self.tabs.addTab(self.org_page, "정리 (인물·상황·시간·장소)")
+        self._org_loaded = False
+        self.tabs.currentChanged.connect(self._tab_changed)
+
         paste = QAction(self)
         paste.setShortcut(QKeySequence.Paste)
         paste.triggered.connect(self.paste_query)
         self.addAction(paste)
+
+    def _tab_changed(self, i):
+        if i == 1 and not self._org_loaded:
+            self._org_loaded = True
+            self.org_page.reload()
 
     # ------------------------------------------------------------ 설정 저장
     def _load_settings(self):
@@ -922,6 +939,7 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, e):
         self._save_settings()
+        self.org_page.shutdown()
         if self.thread:
             self.thread.stop()
             self.thread.wait(3000)

@@ -80,6 +80,35 @@ def run(out_path: str) -> int:
         if wrong:
             ok = False
             log.append(f"실패: 다른 사진을 같은 사진으로 판정 {wrong}")
+
+        # ---- 정리 기능 점검: 얼굴 모델, 글 AI, 지역 이름, 분석·묶기
+        from . import faces as F
+        from .analyzer import Analyzer
+        from .library import Library
+        from .organize import Organizer, default_categories
+        from .places import place_name
+        from .textclip import TextEmbedder
+
+        F.detect(t)
+        te = TextEmbedder().embed(["a photo of surfing", "a receipt"])
+        log.append(f"글 AI: {te.shape}")
+        pn = place_name(35.1785, 129.2003)
+        log.append(f"지역 이름: {pn}")
+        if pn != "부산 해운대구 송정동":
+            ok = False
+            log.append("실패: 지역 이름")
+        lib = Library(os.path.join(tmp, "lib.sqlite"))
+        st = Analyzer(drive, lib).run()
+        log.append(f"분석: {st}")
+        org = Organizer(lib)
+        n = org.load(drive)
+        org.people()
+        cats, none = org.categories(default_categories())
+        ev = org.events(3, True)
+        log.append(f"정리: 사진 {n}, 분류 {sum(len(c.pids) for c in cats)}, 이벤트 {len(ev)}")
+        if n < 15 or st.get("errors"):
+            ok = False
+            log.append("실패: 분석")
     except Exception:
         ok = False
         log.append(traceback.format_exc())
