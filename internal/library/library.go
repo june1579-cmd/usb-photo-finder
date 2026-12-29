@@ -1,0 +1,366 @@
+// Package library 는 아이폰에 있는 사진과 동영상의 목록을 만든다.
+//
+// 파일 폴더(DCIM)만 보면 찍은 날짜가 틀리거나(폰을 바꾸며 옮겨 온 사진), 이미 지운 사진이 섞이고, 편집본이 빠진다.
+// 그래서 사진 앱의 목록(Photos.sqlite)을 함께 읽어 찍은 시각, 지운 사진, 숨긴 사진을 가린다. 읽지 못하면 파일 시각으로 대신한다.
+package library
+
+import (
+	"path"
+	"sort"
+	"strings"
+	"time"
+
+	"movebox/internal/apple"
+)
+
+// Role 은 한 장을 이루는 파일들의 몫이다.
+type Role uint8
+
+const (
+	Original    Role = iota // 원본
+	LiveVideo               // 라이브 포토의 짧은 동영상
+	Raw                     // 함께 찍힌 RAW
+	Edited                  // 사진 앱에서 편집한 결과
+	EditedVideo             // 편집한 라이브 포토의 동영상
+)
+
+// File 은 아이폰 안의 파일 하나다.
+type File struct {
+	Path  string
+	Size  int64
+	MTime time.Time
+	Role  Role
+}
+
+// Item 은 사진 앱에서 한 칸으로 보이는 사진이나 동영상 하나다.
+type Item struct {
+	Key     string // 폴더와 이름(확장자 없이)
+	Name    string // 화면에 보일 파일 이름
+	Video   bool
+	Live    bool
+	Edited  bool
+	Hidden  bool
+	Shot    bool          // 스크린샷
+	Taken   time.Time     // 찍은 순간
+	Wall    time.Time     // 찍은 곳의 시계로 본 시각(UTC 로 적어 둔다). 폴더와 파일 이름에 쓴다
+	Length  time.Duration // 동영상 길이
+	Files   []File
+	Size    int64
+	Listed  bool // 사진 앱의 목록에서 확인함
+	ThumbAt string
+}
+
+// Library 는 아이폰 하나의 사진 목록이다. 찍은 순서대로 늘어놓는다.
+type Library struct {
+	Items     []*Item
+	Trashed   int   // '최근 삭제된 항목'에 있어 뺀 것
+	CloudOnly int   // 원본이 iCloud 에만 있어 케이블로 옮길 수 없는 것
+	ByList    bool  // 사진 앱의 목록을 읽었는지
+	ListErr   error // 읽지 못했다면 그 까닭
+}
+
+// Progress 는 읽는 동안 화면에 보일 단계다.
+type Progress func(stage string, done, total int64)
+
+const photoData = "/PhotoData"
+
+var videoExt = map[string]bool{".mov": true, ".mp4": true, ".m4v": true, ".3gp": true, ".avi": true, ".mpg": true, ".mpeg": true, ".mkv": true, ".mts": true}
+var rawExt = map[string]bool{".dng": true, ".arw": true, ".cr2": true, ".cr3": true, ".nef": true, ".raf": true, ".orf": true, ".rw2": true, ".raw": true}
+var skipExt = map[string]bool{".aae": true, ".thm": true, ".plist": true, ".sqlite": true, ".xmp": true} // 편집 지시문. 편집한 결과는 따로 가져온다
+
+// IsVideo 는 이름으로 동영상인지 본다.
+func IsVideo(name string) bool { return videoExt[strings.ToLower(path.Ext(name))] }
+
+type dirFile struct {
+	dir, name string
+	info      apple.Info
+}
+
+// Read 는 아이폰의 사진 목록을 읽는다. temp 는 사진 앱의 목록을 잠시 내려받을 자리로, 다 읽으면 지운다.
+func Read(a *apple.AFC, temp string, progress Progress) (*Library, error) {
+	if progress == nil {
+		progress = func(string, int64, int64) {}
+	}
+	progress("folders", 0, 0)
+	folders, err := a.Names("/DCIM")
+	if err != nil {
+		if apple.IsMissing(err) { // 사진을 한 장도 찍지 않은 폰
+			folders = nil
+		} else {
+			return nil, err
+		}
+	}
+	var dirs []string
+	for _, f := range folders {
+		if !strings.HasPrefix(f, ".") {
+			dirs = append(dirs, "/DCIM/"+f)
+		}
+	}
+	files, err := listFiles(a, dirs, progress)
+	if err != nil {
+		return nil, err
+	}
+
+	lib := &Library{}
+	rows, listErr := readList(a, temp, progress)
+	if apple.CodeOf(listErr) == apple.Unplugged {
+		return nil, listErr
+	}
+	lib.ByList, lib.ListErr = listErr == nil, listErr
+	if lib.ByList { // iCloud 에서 내려받은 원본은 DCIM 밖에 있기도 하다
+		extra := map[string]bool{}
+		for dir := range rows {
+			if strings.HasPrefix(dir, photoData+"/CPLAssets/") {
+				extra[dir] = true
+			}
+		}
+		if len(extra) > 0 {
+			var more []string
+			for d := range extra {
+				more = append(more, d)
+			}
+			sort.Strings(more)
+			found, err := listFiles(a, more, nil)
+			if err != nil {
+				return nil, err
+			}
+			for _, f := range found {
+				if _, ok := rows[f.dir][strings.ToLower(f.name)]; ok || hasSibling(rows[f.dir], f.name) {
+					files = append(files, f)
+				}
+			}
+		}
+	}
+
+	edits, err := readEdits(a, dirs, progress)
+	if err != nil {
+		return nil, err
+	}
+	lib.build(files, rows, edits)
+	return lib, nil
+}
+
+func hasSibling(rows map[string]row, name string) bool {
+	base := strings.ToLower(strings.TrimSuffix(name, path.Ext(name)))
+	for n := range rows {
+		if strings.TrimSuffix(n, path.Ext(n)) == base {
+			return true
+		}
+	}
+	return false
+}
+
+func listFiles(a *apple.AFC, dirs []string, progress Progress) ([]dirFile, error) {
+	var files []dirFile
+	var paths []string
+	err := a.NamesMany(dirs, func(i int, names []string, err error) {
+		for _, n := range names {
+			if strings.HasPrefix(n, ".") || skipExt[strings.ToLower(path.Ext(n))] {
+				continue
+			}
+			files = append(files, dirFile{dir: dirs[i], name: n})
+			paths = append(paths, dirs[i]+"/"+n)
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+	ok := files[:0]
+	err = a.StatMany(paths, func(i int, info apple.Info, err error) {
+		if err == nil && !info.Dir {
+			f := files[i]
+			f.info = info
+			ok = append(ok, f)
+		}
+		if progress != nil && i%500 == 0 {
+			progress("files", int64(i), int64(len(paths)))
+		}
+	})
+	return ok, err
+}
+
+// readEdits 는 사진 앱에서 편집한 결과 파일을 찾는다. 원본 폴더와 이름(소문자) → 결과 파일들.
+func readEdits(a *apple.AFC, dirs []string, progress Progress) (map[string][]File, error) {
+	out := map[string][]File{}
+	var folders, keys []string
+	where := make([]string, len(dirs))
+	for i, d := range dirs {
+		where[i] = photoData + "/Mutations" + d
+	}
+	err := a.NamesMany(where, func(i int, names []string, err error) {
+		for _, n := range names {
+			if !strings.HasPrefix(n, ".") {
+				folders = append(folders, where[i]+"/"+n+"/Adjustments")
+				keys = append(keys, strings.ToLower(dirs[i]+"/"+n))
+			}
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+	var paths, owner []string
+	err = a.NamesMany(folders, func(i int, names []string, err error) {
+		for _, n := range names {
+			if strings.HasPrefix(strings.ToLower(n), "fullsizerender.") {
+				paths = append(paths, folders[i]+"/"+n)
+				owner = append(owner, keys[i])
+			}
+		}
+		if i%200 == 0 {
+			progress("edits", int64(i), int64(len(folders)))
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+	err = a.StatMany(paths, func(i int, info apple.Info, err error) {
+		if err == nil && !info.Dir && info.Size > 0 {
+			out[owner[i]] = append(out[owner[i]], File{Path: paths[i], Size: info.Size, MTime: info.MTime, Role: Edited})
+		}
+	})
+	return out, err
+}
+
+func (lib *Library) build(files []dirFile, rows map[string]map[string]row, edits map[string][]File) {
+	type group struct{ images, raws, videos []dirFile }
+	groups := map[string]*group{}
+	var order []string
+	seen := map[string]bool{}
+	for _, f := range files {
+		seen[strings.ToLower(f.dir+"/"+f.name)] = true
+		ext := strings.ToLower(path.Ext(f.name))
+		key := f.dir + "/" + strings.TrimSuffix(f.name, path.Ext(f.name))
+		low := strings.ToLower(key)
+		g := groups[low]
+		if g == nil {
+			g = &group{}
+			groups[low] = g
+			order = append(order, low)
+		}
+		switch {
+		case videoExt[ext]:
+			g.videos = append(g.videos, f)
+		case rawExt[ext]:
+			g.raws = append(g.raws, f)
+		default:
+			g.images = append(g.images, f)
+		}
+	}
+	for _, low := range order {
+		g := groups[low]
+		var made []*Item
+		if len(g.images) > 0 && len(g.videos) > 0 { // 이름이 같아도 목록에 따로 적혀 있으면 라이브 포토가 아니라 별개의 동영상이다
+			paired := g.videos[:0:0]
+			for _, v := range g.videos {
+				if _, own := rows[v.dir][strings.ToLower(v.name)]; own {
+					if it := lib.item(v, rows); it != nil {
+						it.Video = true
+						it.Key += path.Ext(v.name)
+						lib.Items = append(lib.Items, it)
+					}
+				} else {
+					paired = append(paired, v)
+				}
+			}
+			g.videos = paired
+		}
+		if len(g.images) == 0 && len(g.raws) > 0 { // RAW 만 있으면 그것이 원본이다
+			g.images, g.raws = g.raws[:1], g.raws[1:]
+		}
+		for i, f := range g.images {
+			it := lib.item(f, rows)
+			if it == nil {
+				continue
+			}
+			if i == 0 {
+				for _, r := range g.raws {
+					it.add(r, Raw)
+				}
+				for _, v := range g.videos {
+					it.Live = true
+					it.add(v, LiveVideo)
+				}
+			}
+			made = append(made, it)
+		}
+		if len(g.images) == 0 {
+			for _, v := range g.videos {
+				if it := lib.item(v, rows); it != nil {
+					it.Video = true
+					made = append(made, it)
+				}
+			}
+		}
+		for i, it := range made {
+			if i == 0 {
+				for _, e := range edits[low] {
+					it.Edited = true
+					if IsVideo(e.Path) && !it.Video {
+						e.Role = EditedVideo
+					}
+					it.Files = append(it.Files, e)
+					it.Size += e.Size
+				}
+			}
+			if len(made) > 1 { // 확장자만 다른 별개의 사진
+				it.Key += path.Ext(it.Files[0].Path)
+			}
+			lib.Items = append(lib.Items, it)
+		}
+	}
+	for dir, names := range rows { // 목록에는 있는데 파일이 없는 것: 원본이 iCloud 에만 있다
+		if strings.HasPrefix(dir, "/DCIM/") || strings.HasPrefix(dir, photoData+"/CPLAssets/") {
+			for n, r := range names {
+				if !r.trashed && !seen[strings.ToLower(dir)+"/"+n] {
+					lib.CloudOnly++
+				}
+			}
+		}
+	}
+	sort.SliceStable(lib.Items, func(i, j int) bool {
+		a, b := lib.Items[i], lib.Items[j]
+		if !a.Wall.Equal(b.Wall) {
+			return a.Wall.Before(b.Wall)
+		}
+		return a.Key < b.Key
+	})
+}
+
+func (it *Item) add(f dirFile, role Role) {
+	it.Files = append(it.Files, File{Path: f.dir + "/" + f.name, Size: f.info.Size, MTime: f.info.MTime, Role: role})
+	it.Size += f.info.Size
+}
+
+// item 은 대표 파일 하나로 한 칸을 만든다. 이미 지운 사진이면 nil.
+func (lib *Library) item(f dirFile, rows map[string]map[string]row) *Item {
+	it := &Item{Key: strings.TrimPrefix(f.dir+"/"+strings.TrimSuffix(f.name, path.Ext(f.name)), "/"), Name: f.name,
+		ThumbAt: photoData + "/Thumbnails/V2" + f.dir + "/" + f.name}
+	it.add(f, Original)
+	if r, ok := rows[f.dir][strings.ToLower(f.name)]; ok {
+		if r.trashed {
+			lib.Trashed++
+			return nil
+		}
+		it.Listed, it.Hidden, it.Shot, it.Length = true, r.hidden, r.screenshot, r.length
+		it.Taken, it.Wall = r.taken, r.wall
+		if r.original != "" && !strings.HasPrefix(f.dir, "/DCIM/") { // DCIM 밖의 이름은 알아볼 수 없는 번호라 원래 이름을 쓴다
+			it.Name = path.Base(strings.ReplaceAll(r.original, "\\", "/"))
+		}
+	}
+	if it.Taken.IsZero() { // 옮겨 온 사진은 만든 시각이 늦으므로 둘 중 이른 쪽이 찍은 때에 가깝다
+		it.Taken = f.info.BTime
+		if it.Taken.IsZero() || (!f.info.MTime.IsZero() && f.info.MTime.Before(it.Taken)) {
+			it.Taken = f.info.MTime
+		}
+	}
+	if it.Wall.IsZero() {
+		it.Wall = wallOf(it.Taken)
+	}
+	return it
+}
+
+// wallOf 는 이 PC 의 시간대로 본 시각을 UTC 로 적는다.
+func wallOf(t time.Time) time.Time {
+	l := t.Local()
+	return time.Date(l.Year(), l.Month(), l.Day(), l.Hour(), l.Minute(), l.Second(), 0, time.UTC)
+}

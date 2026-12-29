@@ -1,0 +1,13 @@
+*.exe
+*.dll
+*.lib
+*.exp
+*.obj
+*.syso
+/out/
+/pack/
+/result/
+/shots/
+node_modules/
+settings.json
+movebox_log.txt

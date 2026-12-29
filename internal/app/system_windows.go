@@ -1,0 +1,50 @@
+//go:build windows
+
+package app
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+
+	"golang.org/x/sys/windows"
+)
+
+func osVersion() string {
+	v := windows.RtlGetVersion()
+	return fmt.Sprintf("%d.%d.%d", v.MajorVersion, v.MinorVersion, v.BuildNumber)
+}
+
+func hidden(name string, args ...string) *exec.Cmd {
+	c := exec.Command(name, args...)
+	c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
+	return c
+}
+
+// startApple 은 설치되어 있는 'Apple 기기'(또는 iTunes)를 연다. 이 앱이 떠 있어야 아이폰과 통하는 창구가 생긴다.
+func startApple(log *Log) bool {
+	out, err := hidden("powershell", "-NoProfile", "-NonInteractive", "-Command",
+		"$a = Get-StartApps | Where-Object { $_.AppID -like 'AppleInc.AppleDevices*' -or $_.AppID -like 'AppleInc.iTunes*' -or $_.AppID -like '*iTunes.exe' } | Select-Object -First 1; "+
+			"if ($a) { Start-Process ('shell:AppsFolder\\' + $a.AppID); 'opened' }").CombinedOutput()
+	opened := strings.Contains(string(out), "opened")
+	log.Printf("Apple 창구가 닫혀 있어 'Apple 기기'를 엶: %v (%v)", opened, err)
+	return opened
+}
+
+// openStore 는 Microsoft Store 의 'Apple 기기' 화면을 연다. 설치는 사용자가 직접 누른다.
+func openStore() error {
+	return hidden("rundll32", "url.dll,FileProtocolHandler", "ms-windows-store://pdp/?ProductId=9NP83LWLPZ9K").Start()
+}
+
+func openFolder(root string) error {
+	if root == "" {
+		return errBusy
+	}
+	if _, err := os.Stat(root); err != nil {
+		root = filepath.VolumeName(root) + `\`
+	}
+	return exec.Command("explorer.exe", root).Start()
+}
