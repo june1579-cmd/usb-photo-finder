@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -29,7 +30,7 @@ import (
 )
 
 type testHost struct {
-	total, free int64
+	total, free atomic.Int64
 	asked       []BackupAsk
 	t           *testing.T
 }
@@ -38,7 +39,7 @@ func (h *testHost) Name() string          { return "PC" }
 func (h *testHost) Lang() string          { return "ko" }
 func (h *testHost) Version() string       { return "1" }
 func (h *testHost) Paired(string)         {}
-func (h *testHost) Space() (int64, int64) { return h.total, h.free }
+func (h *testHost) Space() (int64, int64) { return h.total.Load(), h.free.Load() }
 func (h *testHost) Backup(a BackupAsk) Backup {
 	if a.Do != "" {
 		h.asked = append(h.asked, a)
@@ -58,7 +59,9 @@ type rig struct {
 }
 
 func start(t *testing.T, dir string) *rig {
-	h := &testHost{total: 1e12, free: 5e11, t: t}
+	h := &testHost{t: t}
+	h.total.Store(1e12)
+	h.free.Store(5e11)
 	s, err := New(filepath.Join(dir, "home"), h)
 	if err != nil {
 		t.Fatal(err)
@@ -204,11 +207,12 @@ func TestBroken(t *testing.T) {
 	if res, err = http.DefaultClient.Do(r); err == nil && res.StatusCode == 200 {
 		t.Fatal("반만 온 것을 받음")
 	}
-	g.h.free = 100 << 20
+	g.h.free.Store(100 << 20)
 	if code, out, _ := g.ask("PUT", "/movebox/files/c.bin", noise(1000), nil); code != 507 || !strings.Contains(string(out), "QuotaExceeded") {
 		t.Fatal("꽉 찬 드라이브", code, string(out))
 	}
-	g.h.free, g.h.total = 0, 0
+	g.h.free.Store(0)
+	g.h.total.Store(0)
 	g.s.Use(Places{})
 	if code, _, _ := g.ask("GET", "/movebox?list-type=2&prefix=files%2F", nil, nil); code != 503 {
 		t.Fatal("드라이브가 빠졌는데", code)
