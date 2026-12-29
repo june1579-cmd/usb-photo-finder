@@ -33,12 +33,17 @@ type view struct {
 	empty   bool
 	merge   bool // 이름이 같은 다른 사진을 한 폴더에 섞어 보여 준다
 	skip    string
+	strange bool              // 받은 사진은 다른 이름(XTGC3785.JPG)으로, 받은 달의 폴더에 보인다
+	twice   bool              // 편집한 사진에 편집 기록이 둘 딸린다(IMG_0001.AAE, IMG_O0001.AAE)
+	rule    string            // 그런 사진을 지우는 규칙: last(원본을 맨 나중에 지워야 사라짐), never(사라지지 않음)
+	hidden  map[string]bool   // Windows 에 보이지 않게 된 것
+	names   map[string]string // 번호 → 보이는 이름
 	deleted []string
 	paths   map[string]*library.Item
 }
 
 func (v *view) Walk(each func(wpd.Object)) {
-	v.paths = map[string]*library.Item{}
+	v.paths, v.names = map[string]*library.Item{}, map[string]string{}
 	if v.empty {
 		return
 	}
@@ -59,6 +64,17 @@ func (v *view) Walk(each func(wpd.Object)) {
 				name = strings.Replace(it.Name, "IMG_", "IMG_E", 1)
 			}
 			size := f.Size
+			if v.strange && it.Alias != "" {
+				folder = it.Added.UTC().Add(9*time.Hour).Format("200601") + "__"
+				num := fmt.Sprintf("%04d", 3000+n)
+				if f.Role == library.Original {
+					v.names[it.Key] = num
+				}
+				name = "XTGC" + v.names[it.Key] + filepath.Ext(name)
+				if f.Role == library.Edited {
+					name = "XTGCE" + v.names[it.Key] + filepath.Ext(name)
+				}
+			}
 			if v.convert && strings.HasSuffix(name, ".HEIC") {
 				name, size = strings.TrimSuffix(name, ".HEIC")+".JPG", size*2+7
 			}
@@ -67,8 +83,23 @@ func (v *view) Walk(each func(wpd.Object)) {
 			if v.noDate {
 				o.Created = time.Time{}
 			}
-			v.paths[o.ID] = it
-			each(o)
+			show := func(o wpd.Object) {
+				if v.hidden[o.Folder+o.Name] {
+					return
+				}
+				v.paths[o.ID], v.names[o.ID] = it, o.Folder+o.Name
+				each(o)
+			}
+			show(o)
+			if f.Role == library.Edited && v.twice {
+				for _, mark := range []string{"", "O"} {
+					n++
+					note := o
+					stem := strings.TrimSuffix(o.Name, filepath.Ext(o.Name))
+					note.ID, note.Size, note.Name = fmt.Sprintf("o%X", n), 1006, stem[:4]+mark+stem[5:]+".AAE"
+					show(note)
+				}
+			}
 		}
 	}
 }
@@ -87,6 +118,24 @@ func (v *view) Delete(ids []string) []error {
 		if _, err := os.Stat(filepath.Join(v.root, it.Files[0].Path)); err != nil {
 			out[i] = wpd.NotFound // 원본과 함께 이미 사라졌다
 			continue
+		}
+		if v.twice && it.Edited { // 진짜 아이폰에서 본 모습: 원본은 목록에서 사라지지만 사진 앱에는 그대로 남는다
+			if v.hidden == nil {
+				v.hidden = map[string]bool{}
+			}
+			original := strings.HasSuffix(v.names[id], filepath.Ext(it.Files[0].Path)) && !strings.Contains(v.names[id], "IMG_E")
+			if v.hidden[v.names[id]] = true; !original {
+				continue
+			}
+			left := 0
+			for o, x := range v.paths {
+				if x == it && !v.hidden[v.names[o]] {
+					left++
+				}
+			}
+			if v.rule == "never" || left > 0 {
+				continue
+			}
 		}
 		for _, f := range it.Files {
 			os.Remove(filepath.Join(v.root, f.Path))
@@ -328,5 +377,75 @@ func TestRefused(t *testing.T) {
 	var e *erase.Error
 	if !errors.As(err, &e) || e.Reason != erase.NoDevice {
 		t.Error(err)
+	}
+}
+
+// 실제 아이폰(iOS 26)에서 본 일: 편집 기록이 둘 딸린 사진은 원본부터 지우면 사진 앱에 그대로 남는다.
+func TestEditedTwice(t *testing.T) {
+	for rule, want := range map[string]bool{"last": true, "never": false} {
+		v, p := setup(t)
+		v.twice, v.rule = true, rule
+		edited := 0
+		for _, it := range v.lib.Items {
+			if it.Edited {
+				edited++
+			}
+		}
+		r, err := run(t, v, p, v.lib.Items, nil)
+		if want && (err != nil || len(r.Gone) != len(v.lib.Items) || r.Refused != 0 || r.Edited != 0) {
+			t.Fatalf("%d/%d 거절 %d 편집 %d %v", len(r.Gone), len(v.lib.Items), r.Refused, r.Edited, err)
+		}
+		if !want && (err != nil || len(r.Gone) != len(v.lib.Items)-edited || r.Refused != edited || r.Edited != edited) {
+			t.Fatalf("%d/%d 거절 %d 편집 %d/%d %v", len(r.Gone), len(v.lib.Items), r.Refused, r.Edited, edited, err)
+		}
+	}
+}
+
+// 다른 앱에서 저장했거나 받은 사진은 Windows 에 다른 이름으로, 찍은 달이 아닌 폴더에 보이기도 한다.
+func TestStrangeNames(t *testing.T) {
+	at := time.Date(2025, 12, 2, 2, 0, 0, 0, time.UTC)
+	var shots []fakephone.Shot
+	for i := range 30 {
+		s := fakephone.Shot{Dir: "100APPLE", Name: fmt.Sprintf("IMG_%04d.JPG", i+130), Size: 2000 + i, Taken: at.Add(time.Duration(i) * 13 * time.Minute), Zone: kst}
+		if i%2 == 0 {
+			s.Origin, s.Added = fmt.Sprintf("KakaoTalk_%d.jpg", i), at.AddDate(0, 3, i)
+		}
+		if i%6 == 2 {
+			s.Edited = 900 + i
+		}
+		shots = append(shots, s)
+	}
+	shots = append(shots, shots[4], shots[4]) // 같은 사진을 두 번 더 저장했다
+	shots[30].Name, shots[31].Name = "IMG_0400.JPG", "IMG_0401.JPG"
+	v, p := open(t, shots)
+	v.strange = true
+	var pick []*library.Item
+	for _, it := range v.lib.Items {
+		if it.Name < "IMG_0150" || it.Name == "IMG_0400.JPG" { // 똑같은 셋 가운데 둘만 고름
+			pick = append(pick, it)
+		}
+	}
+	r, err := run(t, v, p, pick, nil)
+	if err != nil || len(r.Gone) != len(pick)-2 || r.Unmatched != 2 {
+		t.Fatalf("%d/%d %d %v", len(r.Gone), len(pick), r.Unmatched, err)
+	}
+	for _, it := range v.lib.Items {
+		want := it.Name >= "IMG_0150" || it.Name == "IMG_0134.JPG"
+		if v.exists(it) != want {
+			t.Errorf("%s 남음=%v", it.Key, v.exists(it))
+		}
+	}
+	if r, err = run(t, v, p, v.lib.Items[:0:0], nil); len(r.Gone) != 0 {
+		t.Error(r, err)
+	}
+	var rest []*library.Item
+	for _, it := range v.lib.Items {
+		if v.exists(it) {
+			rest = append(rest, it)
+		}
+	}
+	v.lib.Items = rest
+	if r, err = run(t, v, p, rest, nil); err != nil || len(r.Gone) != len(rest) { // 셋을 모두 고르면 어느 것이 어느 것이든 상관없다
+		t.Fatalf("%d/%d %d %v", len(r.Gone), len(rest), r.Unmatched, err)
 	}
 }

@@ -46,8 +46,10 @@ type Item struct {
 	Length  time.Duration // 동영상 길이
 	Files   []File
 	Size    int64
-	Listed  bool // 사진 앱의 목록에서 확인함
-	Unseen  bool // 편집한 사진인데 아이폰이 편집한 결과를 보여 주지 않음. 원본만 옮길 수 있다
+	Listed  bool      // 사진 앱의 목록에서 확인함
+	Alias   string    // 다른 데서 받은 사진의 원래 이름. Windows 에는 이 이름을 닮은 다른 이름으로 보이기도 한다
+	Added   time.Time // 이 아이폰에 들어온 때
+	Unseen  bool      // 편집한 사진인데 아이폰이 편집한 결과를 보여 주지 않음. 원본만 옮길 수 있다
 	ThumbAt string
 }
 
@@ -353,7 +355,10 @@ func (lib *Library) item(f dirFile, rows map[string]map[string]row) *Item {
 			return nil
 		}
 		it.Listed, it.Hidden, it.Shot, it.Length = true, r.hidden, r.screenshot, r.length
-		it.Taken, it.Wall = r.taken, r.wall
+		it.Taken, it.Wall, it.Added = r.taken, r.wall, r.added
+		if r.original != "" && !strings.EqualFold(r.original, f.name) {
+			it.Alias = path.Base(strings.ReplaceAll(r.original, "\\", "/"))
+		}
 		if r.original != "" && !strings.HasPrefix(f.dir, "/DCIM/") { // DCIM 밖의 이름은 알아볼 수 없는 번호라 원래 이름을 쓴다
 			it.Name = path.Base(strings.ReplaceAll(r.original, "\\", "/"))
 		}

@@ -103,6 +103,35 @@ func Open(d Device) (*Phone, error) {
 	return p, nil
 }
 
+// Usage 는 저장 공간이다. 아이폰의 설정 화면은 필요할 때 iOS 가 스스로 비울 수 있는 자리까지 남은 것으로 치므로 그 값을 쓴다.
+// 파일 창구가 말하는 남은 자리(Space)에는 그것이 빠져 있어 설정 화면보다 훨씬 적게 보일 때가 있다.
+func (p *Phone) Usage() (total, free int64, all map[string]int64, err error) {
+	l, err := p.session()
+	if err != nil {
+		return 0, 0, nil, err
+	}
+	defer l.c.Close()
+	var v struct{ Value map[string]any }
+	if err = l.ask("GetValue", map[string]any{"Domain": "com.apple.disk_usage"}, &v); err != nil {
+		return 0, 0, nil, err
+	}
+	all = map[string]int64{}
+	for k, x := range v.Value {
+		switch n := x.(type) {
+		case uint64:
+			all[k] = int64(n)
+		case int64:
+			all[k] = n
+		}
+	}
+	total = all["TotalDiskCapacity"]
+	free = max(all["AmountRestoreAvailable"], all["TotalDataAvailable"], all["AmountDataAvailable"])
+	if total <= 0 || free <= 0 || free > total {
+		return 0, 0, all, fail(Broken, nil, "저장 공간의 답을 알 수 없음")
+	}
+	return total, free, all, nil
+}
+
 func certificate(pair *pairRecord) (tls.Certificate, error) {
 	certBlock, _ := pem.Decode(pair.HostCertificate)
 	keyBlock, _ := pem.Decode(pair.HostPrivateKey)

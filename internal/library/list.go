@@ -23,6 +23,7 @@ type row struct {
 	screenshot bool
 	length     time.Duration
 	original   string
+	added      time.Time
 }
 
 const listLimit = 4 << 30
@@ -108,9 +109,9 @@ func parseList(file string) (map[string]map[string]row, error) {
 	} else {
 		more = nil
 	}
-	query := fmt.Sprintf("SELECT a.ZDIRECTORY, a.ZFILENAME, a.ZDATECREATED, %s, %s, %s, %s, %s, %s FROM %s a%s WHERE a.ZFILENAME IS NOT NULL",
+	query := fmt.Sprintf("SELECT a.ZDIRECTORY, a.ZFILENAME, a.ZDATECREATED, %s, %s, %s, %s, %s, %s, %s FROM %s a%s WHERE a.ZFILENAME IS NOT NULL",
 		pick(have, "a.", "ZTRASHEDSTATE"), pick(have, "a.", "ZHIDDEN"), pick(have, "a.", "ZKINDSUBTYPE"), pick(have, "a.", "ZDURATION"),
-		pick(more, "b.", "ZTIMEZONEOFFSET"), pick(more, "b.", "ZORIGINALFILENAME"), table, join)
+		pick(more, "b.", "ZTIMEZONEOFFSET"), pick(more, "b.", "ZORIGINALFILENAME"), pick(have, "a.", "ZADDEDDATE"), table, join)
 	rows, err := db.Query(query)
 	if err != nil {
 		return nil, err
@@ -119,9 +120,9 @@ func parseList(file string) (map[string]map[string]row, error) {
 	out := map[string]map[string]row{}
 	for rows.Next() {
 		var dir, name, original sql.NullString
-		var created, length, zone sql.NullFloat64
+		var created, length, zone, added sql.NullFloat64
 		var trashed, hidden, sub sql.NullInt64
-		if err = rows.Scan(&dir, &name, &created, &trashed, &hidden, &sub, &length, &zone, &original); err != nil {
+		if err = rows.Scan(&dir, &name, &created, &trashed, &hidden, &sub, &length, &zone, &original, &added); err != nil {
 			return nil, err
 		}
 		if !dir.Valid || dir.String == "" {
@@ -137,6 +138,9 @@ func parseList(file string) (map[string]map[string]row, error) {
 			if zone.Valid && zone.Float64 >= -14*3600 && zone.Float64 <= 14*3600 { // 여행지에서 찍은 사진은 그곳의 날짜로 정리한다
 				r.wall = r.taken.UTC().Add(time.Duration(zone.Float64) * time.Second).Truncate(time.Second)
 			}
+		}
+		if added.Valid && added.Float64 > 0 && added.Float64 < 3e9 {
+			r.added = time.UnixMilli(int64((added.Float64 + 978307200) * 1000))
 		}
 		d := "/" + strings.Trim(dir.String, "/")
 		if out[d] == nil {

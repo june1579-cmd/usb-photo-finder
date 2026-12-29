@@ -36,10 +36,11 @@ type Shot struct {
 	Edited  int // 편집한 결과의 크기
 	Trashed bool
 	Hidden  bool
-	NoRow   bool   // 사진 앱의 목록에 없음
-	NoFile  bool   // 목록에만 있고 파일은 iCloud 에
-	Where   string // DCIM 밖의 자리(PhotoData/CPLAssets/group1). Name 은 그 안의 이름
-	Origin  string // 원래 이름
+	NoRow   bool      // 사진 앱의 목록에 없음
+	NoFile  bool      // 목록에만 있고 파일은 iCloud 에
+	Where   string    // DCIM 밖의 자리(PhotoData/CPLAssets/group1). Name 은 그 안의 이름
+	Origin  string    // 원래 이름
+	Added   time.Time // 이 아이폰에 들어온 때. 비어 있으면 찍은 때
 	Thumb   bool
 	Real    bool // 속까지 진짜 HEIC. 사진 앱의 작은 사진이 없을 때를 시험한다
 	Sparse  bool // 자리만 차지하는 빈 파일(화면을 시험할 때 디스크를 아낀다)
@@ -176,7 +177,11 @@ func photosList(root string, shots []Shot) error {
 			origin = s.Name
 		}
 		when := float64(s.Taken.UnixMilli())/1000 - 978307200
-		run("INSERT INTO ZASSET VALUES (?,3,1,?,0,?,?,3,?,?,?,?,?,?,?)", i+1, flag(s.Hidden), flag(s.Video), sub, flag(s.Trashed), when, when, s.Seconds, dir, s.Name, fmt.Sprintf("UUID-%d", i))
+		added := when
+		if !s.Added.IsZero() {
+			added = float64(s.Added.UnixMilli())/1000 - 978307200
+		}
+		run("INSERT INTO ZASSET VALUES (?,3,1,?,0,?,?,3,?,?,?,?,?,?,?)", i+1, flag(s.Hidden), flag(s.Video), sub, flag(s.Trashed), when, added, s.Seconds, dir, s.Name, fmt.Sprintf("UUID-%d", i))
 		run("INSERT INTO ZADDITIONALASSETATTRIBUTES VALUES (?,?,?,?,?,?)", i+1, i+1, s.Size, s.Zone, "Asia/Seoul", origin)
 	}
 	if err != nil {
