@@ -426,8 +426,8 @@ func (e *eraser) remove(j job) (first error, err error) {
 		if i == 0 {
 			first = one
 		}
-		if one == wpd.DeviceGone || one == wpd.Busy || err == wpd.DeviceGone {
-			return first, wpd.DeviceGone
+		if wpd.Lost(one) || one == wpd.Busy || wpd.Lost(err) {
+			return first, one
 		}
 		if one == wpd.AccessDenied && i == 0 || took > 20*time.Second && one != nil { // 답하지 않는 것을 붙들고 있지 않는다
 			break

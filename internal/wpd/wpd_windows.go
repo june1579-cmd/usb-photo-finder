@@ -399,7 +399,7 @@ func (s *Session) Walk(ctx context.Context, enter func(folder string) bool, each
 			v, err := s.values(child)
 			if err != nil {
 				v.release()
-				if h, ok := err.(HRESULT); ok && (h == DeviceGone || h == AccessDenied) {
+				if Lost(err) || err == AccessDenied {
 					return err
 				}
 				continue

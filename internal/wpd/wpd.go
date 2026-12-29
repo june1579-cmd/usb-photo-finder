@@ -70,10 +70,16 @@ const (
 	NotOpen      HRESULT = 0x802A0002 // 꽂힌 채로 Windows 가 장치를 다시 켰을 때
 )
 
-// Gone 은 휴대폰과의 연결이 끊겨서 난 오류인지 본다.
+// Lost 는 휴대폰이 빠진 것이 분명한 오류인지 본다.
+func Lost(err error) bool {
+	h, ok := err.(HRESULT)
+	return ok && (h == DeviceGone || h == NotConnected || h == NoDevice || h == Vanished || h == NotOpen)
+}
+
+// Gone 은 휴대폰과의 연결이 끊겨서 난 오류인지 본다. 답이 없어 그만둔 것도 넣는다.
 func Gone(err error) bool {
 	h, ok := err.(HRESULT)
-	return ok && (h == DeviceGone || h == NotConnected || h == NoDevice || h == SemTimeout || h == Vanished || h == Aborted || h == 0x80070016 || h == 0x80070015 || h == NotOpen)
+	return Lost(err) || ok && (h == SemTimeout || h == Aborted || h == 0x80070016 || h == 0x80070015)
 }
 
 // Answered 는 휴대폰이 그렇게 답해서 난 오류인지 본다. 그렇다면 연결은 살아 있다. MTP 답은 0x8004 뒤에 붙어 온다.
