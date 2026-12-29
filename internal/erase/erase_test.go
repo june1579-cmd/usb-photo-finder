@@ -97,6 +97,10 @@ func (v *view) Delete(ids []string) []error {
 }
 
 func setup(t *testing.T) (*view, *apple.Phone) {
+	return open(t, album())
+}
+
+func album() []fakephone.Shot {
 	begin := time.Date(2025, 7, 20, 1, 2, 3, 0, time.UTC)
 	var shots []fakephone.Shot
 	for i := 0; i < 40; i++ {
@@ -114,6 +118,10 @@ func setup(t *testing.T) (*view, *apple.Phone) {
 		s.Dir, s.Size, s.Taken = "200APPLE", 9000+i, begin.AddDate(0, 0, 2).Add(time.Duration(i)*11*time.Hour+time.Duration(i+1)*101*time.Second)
 		shots = append(shots, s)
 	}
+	return shots
+}
+
+func open(t *testing.T, shots []fakephone.Shot) (*view, *apple.Phone) {
 	root := t.TempDir()
 	if err := fakephone.Build(root, shots, true); err != nil {
 		t.Fatal(err)
@@ -135,7 +143,7 @@ func setup(t *testing.T) (*view, *apple.Phone) {
 	}
 	defer a.Close()
 	lib, err := library.Read(a, t.TempDir(), nil)
-	if err != nil || len(lib.Items) != 43 {
+	if err != nil || len(lib.Items) != len(shots) {
 		t.Fatal(err, len(lib.Items))
 	}
 	v := &view{root: root, lib: lib}
@@ -206,6 +214,72 @@ func TestUnsure(t *testing.T) { // 크기도 다르고 날짜도 모르면 아�
 	}
 }
 
+// 번호가 한 바퀴 돌았거나 처음부터 다시 매겨져, 같은 달에 번호가 같고 종류만 다른 사진이 있을 때 고른 것만 지운다.
+func TestSameNumberOtherKind(t *testing.T) {
+	at := time.Date(2026, 12, 3, 1, 2, 3, 0, time.UTC)
+	shots := []fakephone.Shot{
+		{Dir: "100APPLE", Name: "IMG_0500.HEIC", Size: 5000, Live: 700, Edited: 900, Taken: at, Zone: kst},
+		{Dir: "200APPLE", Name: "IMG_0500.PNG", Size: 4000, Screen: true, Taken: at.Add(50 * time.Hour), Zone: kst},
+		{Dir: "100APPLE", Name: "IMG_0600.HEIC", Size: 5100, Taken: at.Add(time.Hour), Zone: kst},
+		{Dir: "200APPLE", Name: "IMG_0600.MOV", Size: 8000, Video: true, Seconds: 3, Taken: at.Add(51 * time.Hour), Zone: kst},
+		{Dir: "100APPLE", Name: "IMG_0700.HEIC", Size: 5200, Taken: at.Add(2 * time.Hour), Zone: kst},
+	}
+	for _, convert := range []bool{false, true} {
+		for _, second := range []bool{false, true} { // 먼저 찍은 것만, 나중에 찍은 것만
+			v, p := open(t, shots)
+			v.convert = convert
+			var pick []*library.Item
+			for _, it := range v.lib.Items {
+				if strings.Contains(it.Files[0].Path, "200APPLE") == second {
+					pick = append(pick, it)
+				}
+			}
+			r, err := run(t, v, p, pick, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := len(pick); !convert && len(r.Gone) != want {
+				t.Errorf("나중 것 %v: %d개 중 %d개만 지움", second, want, len(r.Gone))
+			}
+			for _, it := range v.lib.Items {
+				if strings.Contains(it.Files[0].Path, "200APPLE") != second && !v.exists(it) {
+					t.Errorf("형식 바꿈 %v, 나중 것 %v: 고르지 않은 %s 를 지움", convert, second, it.Key)
+				}
+			}
+		}
+	}
+}
+
+// 편집한 모습을 복사해 두지 못한 사진은 지우지 않는다. 지우면 편집한 것이 사라진다.
+func TestUncopiedEdit(t *testing.T) {
+	v, p := setup(t)
+	var pick []*library.Item
+	edited := 0
+	for _, it := range v.lib.Items {
+		if it.Edited {
+			edited++
+		}
+		c := *it
+		c.Edited, c.Files = false, nil
+		for _, f := range it.Files { // PhotoData 를 볼 수 없어 편집본이 있는 줄 모르는 경우
+			if f.Role != library.Edited {
+				c.Files = append(c.Files, f)
+			}
+		}
+		pick = append(pick, &c)
+	}
+	safe := func(*library.Item) bool { return true }
+	r, err := erase.Run(context.Background(), p, pick, pick, safe, func(int, int, int) {}, t.Logf)
+	if err != nil || edited == 0 || r.Uncopied != edited || len(r.Gone) != len(pick)-edited {
+		t.Fatalf("편집 %d, 남겨 둠 %d, 지움 %d/%d, 모름 %d %v", edited, r.Uncopied, len(r.Gone), len(pick), r.Unmatched, err)
+	}
+	for _, it := range v.lib.Items {
+		if v.exists(it) != it.Edited {
+			t.Errorf("%s 남음=%v 편집=%v", it.Key, v.exists(it), it.Edited)
+		}
+	}
+}
+
 func TestMixedTwins(t *testing.T) { // 이름이 같은 두 사진이 한 폴더에 섞여 보이면 둘 다 남겨 둔다
 	v, p := setup(t)
 	v.merge = true
@@ -217,6 +291,11 @@ func TestMixedTwins(t *testing.T) { // 이름이 같은 두 사진이 한 폴더
 
 func TestSafeguards(t *testing.T) {
 	v, p := setup(t)
+	hidden := *v.lib.Items[30] // 편집한 결과를 볼 수 없던 사진
+	hidden.Unseen = true
+	if r, err := run(t, v, p, []*library.Item{&hidden}, nil); err != nil || r.Uncopied != 1 || len(r.Gone) != 0 || !v.exists(&hidden) {
+		t.Fatalf("%+v %v", r, err)
+	}
 	bad := v.lib.Items[7]
 	r, err := run(t, v, p, v.lib.Items[:10], func(it *library.Item) bool { return it != bad }) // 외장하드의 복사본이 사라짐
 	if err != nil || len(r.Gone) != 9 || r.Unmatched != 1 || !v.exists(bad) {

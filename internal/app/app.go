@@ -91,6 +91,8 @@ type resultInfo struct {
 	Failures  []failInfo `json:"failures"`
 	Failed    int        `json:"failed"`
 	Unmatched int        `json:"unmatched"`
+	Uncopied  int        `json:"uncopied"`
+	Unseen    int        `json:"unseen"` // 편집한 결과를 볼 수 없어 원본만 옮긴 것
 	Refused   int        `json:"refused"`
 	ByPhone   bool       `json:"byPhone"` // 아이폰이 계산한 값으로 검사함
 }
@@ -408,7 +410,7 @@ func (a *App) read(p *apple.Phone) error {
 	if err != nil {
 		return err
 	}
-	photos, videos, edited, live := 0, 0, 0, 0
+	photos, videos, edited, live, unseen := 0, 0, 0, 0, 0
 	info := libraryInfo{Count: len(lib.Items), Trashed: lib.Trashed, CloudOnly: lib.CloudOnly, ByList: lib.ByList}
 	for _, it := range lib.Items {
 		info.Bytes += it.Size
@@ -426,9 +428,12 @@ func (a *App) read(p *apple.Phone) error {
 		if it.Live {
 			live++
 		}
+		if it.Unseen {
+			unseen++
+		}
 	}
-	a.log.Printf("목록: 사진 %d · 동영상 %d · %s · 라이브 %d · 편집 %d · 숨김 %d · 지운 항목 %d · iCloud 에만 %d · 사진 앱 목록 %v (%v) · %.1f초",
-		photos, videos, size(info.Bytes), live, edited, info.Hidden, info.Trashed, info.CloudOnly, lib.ByList, lib.ListErr, time.Since(began).Seconds())
+	a.log.Printf("목록: 사진 %d · 동영상 %d · %s · 라이브 %d · 편집 %d(볼 수 없는 것 %d) · 숨김 %d · 지운 항목 %d · iCloud 에만 %d · 사진 앱 목록 %v (%v) · %.1f초",
+		photos, videos, size(info.Bytes), live, edited, unseen, info.Hidden, info.Trashed, info.CloudOnly, lib.ByList, lib.ListErr, time.Since(began).Seconds())
 	thumbs, err := p.Files(20 * time.Second)
 	if err != nil {
 		thumbs = nil
@@ -545,6 +550,9 @@ func (a *App) move(ctx context.Context, items []*library.Item, index map[*librar
 			a.mu.Lock()
 			defer a.mu.Unlock()
 			finished[it] = true
+			if it.Unseen {
+				r.Unseen++
+			}
 			i := index[it]
 			a.moved[i] = true
 			a.st.MovedV++
@@ -734,7 +742,7 @@ func (a *App) Erase(ids []int) error {
 				s.Erase = &eraseInfo{Found: found, Done: done, Total: total}
 			})
 		}, a.log.Printf)
-		r := &resultInfo{Kind: "erase", Items: len(res.Gone), Unmatched: res.Unmatched, Refused: res.Refused, Seconds: time.Since(began).Seconds(), Stopped: ctx.Err() != nil}
+		r := &resultInfo{Kind: "erase", Items: len(res.Gone), Unmatched: res.Unmatched, Uncopied: res.Uncopied, Refused: res.Refused, Seconds: time.Since(began).Seconds(), Stopped: ctx.Err() != nil}
 		var e *erase.Error
 		if errors.As(err, &e) {
 			r.Problem = string(e.Reason)
@@ -744,7 +752,7 @@ func (a *App) Erase(ids []int) error {
 		for _, it := range res.Gone {
 			r.Bytes += it.Size
 		}
-		a.log.Printf("지우기 끝: 지움 %d개 %s · 남겨 둠 %d · 거절 %d · %.1f초 · %v", len(res.Gone), size(r.Bytes), res.Unmatched, res.Refused, r.Seconds, err)
+		a.log.Printf("지우기 끝: 지움 %d개 %s · 남겨 둠 %d · 복사 안 된 것이 딸림 %d · 거절 %d · %.1f초 · %v", len(res.Gone), size(r.Bytes), res.Unmatched, res.Uncopied, res.Refused, r.Seconds, err)
 		a.drop(res.Gone)
 		a.finish(r)
 	}()

@@ -115,6 +115,11 @@ func TestWithoutList(t *testing.T) {
 			t.Errorf("%s: %+v %v", name, len(lib.Items), lib.ListErr)
 			continue
 		}
+		for _, it := range lib.Items { // 편집했는데 결과를 볼 수 없는 사진만 표시한다
+			if it.Unseen != (name == "접근 막힘" && it.Name == "IMG_0003.HEIC") {
+				t.Errorf("%s: %s 편집 표시 %v", name, it.Name, it.Unseen)
+			}
+		}
 		if it := lib.Items[0]; it.Name != "IMG_0001.HEIC" || !it.Live || !it.Taken.Equal(at("2025-07-31 23:50:00")) {
 			t.Errorf("%s: %+v", name, it)
 		}

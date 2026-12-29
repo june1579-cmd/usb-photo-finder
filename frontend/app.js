@@ -591,6 +591,7 @@ function ending() {
       if (text) more.push(sum); else text = sum;
       more.push(check);
     }
+    if (r.unseen) more.push(`편집한 사진 ${num(r.unseen)}개는 아이폰이 편집본을 보여 주지 않아 원본만 옮겼습니다.`);
     if (r.already && r.items) more.push(`${num(r.already)}개는 이미 외장하드에 있어 건너뛰었습니다.`);
     const ids = lastMove.filter(i => moved(i));
     if (S.phase === 'ready' && ids.length) acts.push(['아이폰에서 지우기', 'main stop', () => askErase(ids)]);
@@ -602,6 +603,7 @@ function ending() {
     if (r.items) text = `${size(r.bytes)}를 비웠습니다.`;
     if (r.problem) { const t = kept[r.problem] || kept.phone; if (text) more.push(t); else text = t; bad = !r.items; }
     if (r.unmatched) more.push(`${num(r.unmatched)}개는 같은 사진인지 확신할 수 없어 남겨 두었습니다. 아이폰의 설정 > 앱 > 사진에서 'Mac 또는 PC로 전송'을 '원본 유지'로 바꾸고 다시 하거나, 사진 앱에서 직접 지워 주세요.`);
+    if (r.uncopied) more.push(`${num(r.uncopied)}개는 편집한 모습까지 복사하지 못해 남겨 두었습니다. 아이폰의 사진 앱에서 확인하고 지워 주세요.`);
     if (r.refused) more.push(`${num(r.refused)}개는 아직 아이폰에 남아 있습니다. 케이블을 다시 꽂고 한 번 더 해 보세요.`);
     acts.push(['목록으로', 'main', () => { ended = null; post('dismiss'); }]);
   }

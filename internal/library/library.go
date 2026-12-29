@@ -47,6 +47,7 @@ type Item struct {
 	Files   []File
 	Size    int64
 	Listed  bool // 사진 앱의 목록에서 확인함
+	Unseen  bool // 편집한 사진인데 아이폰이 편집한 결과를 보여 주지 않음. 원본만 옮길 수 있다
 	ThumbAt string
 }
 
@@ -96,7 +97,8 @@ func Read(a *apple.AFC, temp string, progress Progress) (*Library, error) {
 			dirs = append(dirs, "/DCIM/"+f)
 		}
 	}
-	files, err := listFiles(a, dirs, progress)
+	notes := map[string]bool{} // 편집 기록(.AAE)이 있는 사진
+	files, err := listFiles(a, dirs, notes, progress)
 	if err != nil {
 		return nil, err
 	}
@@ -120,7 +122,7 @@ func Read(a *apple.AFC, temp string, progress Progress) (*Library, error) {
 				more = append(more, d)
 			}
 			sort.Strings(more)
-			found, err := listFiles(a, more, nil)
+			found, err := listFiles(a, more, nil, nil)
 			if err != nil {
 				return nil, err
 			}
@@ -137,6 +139,12 @@ func Read(a *apple.AFC, temp string, progress Progress) (*Library, error) {
 		return nil, err
 	}
 	lib.build(files, rows, edits)
+	if _, err := a.Names(photoData); err != nil && a.Err() == nil { // 편집한 결과가 있는 폴더를 볼 수 없다
+		for _, it := range lib.Items {
+			f := strings.ToLower(it.Files[0].Path)
+			it.Unseen = !it.Edited && notes[strings.TrimSuffix(f, path.Ext(f))]
+		}
+	}
 	return lib, nil
 }
 
@@ -150,11 +158,14 @@ func hasSibling(rows map[string]row, name string) bool {
 	return false
 }
 
-func listFiles(a *apple.AFC, dirs []string, progress Progress) ([]dirFile, error) {
+func listFiles(a *apple.AFC, dirs []string, notes map[string]bool, progress Progress) ([]dirFile, error) {
 	var files []dirFile
 	var paths []string
 	err := a.NamesMany(dirs, func(i int, names []string, err error) {
 		for _, n := range names {
+			if low := strings.ToLower(n); notes != nil && strings.HasSuffix(low, ".aae") {
+				notes[strings.ToLower(dirs[i])+"/"+strings.TrimSuffix(low, ".aae")] = true
+			}
 			if strings.HasPrefix(n, ".") || skipExt[strings.ToLower(path.Ext(n))] {
 				continue
 			}

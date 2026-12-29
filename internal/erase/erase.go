@@ -1,13 +1,15 @@
 // Package erase 는 외장하드로 옮긴 사진을 아이폰에서 지운다.
 //
 // Windows 에 보이는 이름은 아이폰 안의 자리와 다르다(202512__\IMG_0001.HEIC). 그래서 이름이 같고, 크기나 찍은 시각까지 맞는 것만
-// 같은 사진으로 본다. 조금이라도 헷갈리면 지우지 않고 남겨 둔다.
+// 같은 사진으로 본다. 조금이라도 헷갈리면 지우지 않고 남겨 둔다. 복사해 두지 않은 파일이 딸려 있는 사진도 남겨 둔다.
 package erase
 
 import (
 	"context"
+	"fmt"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -43,6 +45,7 @@ func (e *Error) Error() string {
 type Result struct {
 	Gone      []*library.Item // 아이폰에서 사라진 것을 확인함
 	Unmatched int             // 같은 사진인지 확신할 수 없어 남겨 둔 것
+	Uncopied  int             // 편집한 모습처럼 복사해 두지 않은 파일이 딸려 있어 남겨 둔 것
 	Refused   int             // 지우라고 했지만 아직 남아 있는 것
 }
 
@@ -80,16 +83,24 @@ func (g *group) mixed() bool {
 
 // matcher 는 아이폰 목록과 Windows 목록의 같은 사진을 잇는다.
 type matcher struct {
-	groups map[string][]*group // 이름 → 폴더별 묶음
-	twins  map[string]int      // 아이폰 목록에서 같은 이름이 몇 번 나오는지
-	alone  map[string]int      // 폴더와 이름까지 같은 것이 몇 번 나오는지
+	groups map[string][]*group        // 이름 → 폴더별 묶음
+	twins  map[string][]*library.Item // 이름 → 아이폰에서 번호가 같은 사진들
 }
 
+// finding 은 짝을 찾은 결과다.
+type finding int
+
+const (
+	sure     finding = iota // 같은 사진이 확실하다
+	unsure                  // 같은 사진인지 확신할 수 없다
+	uncopied                // 이 사진에 복사해 두지 않은 파일이 딸려 있다
+)
+
 func newMatcher(all []*library.Item, objects []wpd.Object) *matcher {
-	m := &matcher{groups: map[string][]*group{}, twins: map[string]int{}, alone: map[string]int{}}
+	m := &matcher{groups: map[string][]*group{}, twins: map[string][]*library.Item{}}
 	for _, it := range all {
-		m.twins[base(it.Name)]++
-		m.alone[place(it)]++
+		b := base(it.Name)
+		m.twins[b] = append(m.twins[b], it)
 	}
 	index := map[string]*group{}
 	for _, o := range objects {
@@ -106,10 +117,6 @@ func newMatcher(all []*library.Item, objects []wpd.Object) *matcher {
 	return m
 }
 
-func place(it *library.Item) string {
-	return path.Dir(it.Files[0].Path) + "/" + base(it.Name)
-}
-
 func sameSize(it *library.Item, g *group) bool {
 	for _, o := range g.objects {
 		if o.Size == it.Files[0].Size && strings.EqualFold(path.Ext(o.Name), path.Ext(it.Files[0].Path)) {
@@ -119,29 +126,25 @@ func sameSize(it *library.Item, g *group) bool {
 	return false
 }
 
-// sameTime 은 찍은 시각이 맞는지 본다. 아이폰과 Windows 가 다른 시간대로 말할 수 있어 15분의 배수만큼 어긋난 것은 받아들인다.
-func sameTime(it *library.Item, g *group) bool {
-	for _, o := range g.objects {
-		if o.Created.IsZero() {
-			continue
-		}
-		d := o.Created.Sub(it.Wall)
-		if d < 0 {
-			d = -d
-		}
-		if d > 26*time.Hour {
-			continue
-		}
-		rest := d % (15 * time.Minute)
-		if rest <= 2*time.Second || rest >= 15*time.Minute-2*time.Second {
-			return true
-		}
+// near 는 찍은 시각이 맞는지 본다. 아이폰과 Windows 가 다른 시간대로 말할 수 있어 15분의 배수만큼 어긋난 것은 받아들인다.
+func near(it *library.Item, o wpd.Object) bool {
+	if o.Created.IsZero() {
+		return false
 	}
-	return false
+	d := o.Created.Sub(it.Wall).Abs()
+	rest := d % (15 * time.Minute)
+	return d <= 26*time.Hour && (rest <= 2*time.Second || rest >= 15*time.Minute-2*time.Second)
 }
 
-// find 는 이 사진과 같은 것이 확실한 파일들을 돌려준다. 확실하지 않으면 nil.
-func (m *matcher) find(it *library.Item) []wpd.Object {
+func sameTime(it *library.Item, g *group) bool {
+	return slices.ContainsFunc(g.objects, func(o wpd.Object) bool { return near(it, o) })
+}
+
+// find 는 Windows 에 보이는 것 가운데 이 사진의 파일들을 찾는다.
+func (m *matcher) find(it *library.Item) ([]wpd.Object, finding) {
+	if it.Unseen {
+		return nil, uncopied
+	}
 	b := base(it.Name)
 	var fit, open []*group
 	for _, g := range m.groups[b] {
@@ -165,24 +168,89 @@ func (m *matcher) find(it *library.Item) []wpd.Object {
 			}
 		}
 		if len(fit) != 1 {
-			return nil
+			return nil, unsure
 		}
-		if len(from) != 1 && m.twins[b] > 1 && !sameSize(it, fit[0]) { // 같은 이름이 여럿인데 크기로 확인되지 않음
-			return nil
+		if len(from) != 1 && len(m.twins[b]) > 1 && !sameSize(it, fit[0]) { // 같은 이름이 여럿인데 크기로 확인되지 않음
+			return nil, unsure
 		}
 	}
-	g := fit[0]
-	if m.alone[place(it)] > 1 { // 확장자만 다른 별개의 사진. 제 것만 고른다
-		var own []wpd.Object
-		for _, o := range g.objects {
-			if strings.EqualFold(o.Name, it.Name) && o.Size == it.Files[0].Size {
-				own = append(own, o)
+	mine, how := own(it, fit[0], m.twins[b])
+	if how == sure && len(m.twins[b]) == 1 {
+		fit[0].used = true
+	}
+	return mine, how
+}
+
+// own 은 묶음에서 이 사진의 파일만 골라낸다. 묶음에는 번호가 같은 다른 사진이 섞여 있을 수 있다.
+// twins 는 아이폰에서 번호가 같은 사진들이다(이 사진도 들어 있다).
+func own(it *library.Item, g *group, twins []*library.Item) (mine []wpd.Object, how finding) {
+	original, alone := false, len(twins) == 1
+	for _, o := range g.objects {
+		ext := strings.ToLower(path.Ext(o.Name))
+		role, exact := library.Original, false
+		for _, f := range it.Files {
+			if o.Size == f.Size && strings.EqualFold(o.Name, path.Base(f.Path)) {
+				role, exact = f.Role, true
+				break
 			}
 		}
-		return own
+		switch {
+		case exact:
+			original = original || role == library.Original
+			mine = append(mine, o)
+		case ext == ".aae": // 편집 기록. 원본을 지우면 아이폰이 치우므로, 남의 것일 수 있으면 건드리지 않는다
+			if alone {
+				mine = append(mine, o)
+			}
+		case base(o.Name) != strings.ToUpper(strings.TrimSuffix(o.Name, path.Ext(o.Name))): // IMG_E0001: 편집한 모습
+			want := library.Edited
+			if library.IsVideo(o.Name) && !it.Video {
+				want = library.EditedVideo
+			}
+			if !has(it, want) {
+				if slices.ContainsFunc(twins, func(o *library.Item) bool { return o != it && has(o, want) }) {
+					continue // 번호가 같은 다른 사진의 것
+				}
+				return nil, uncopied
+			}
+			if alone {
+				mine = append(mine, o)
+			}
+		case !near(it, o): // 번호만 같은 다른 사진
+			if alone {
+				return nil, unsure
+			}
+		case library.IsVideo(o.Name) == it.Video && (ext == ".jpg" || ext == ".jpeg" || it.Video || strings.EqualFold(o.Name, path.Base(it.Files[0].Path))):
+			original = true // '자동' 설정: 형식을 바꿔 보내 크기가 다르다
+			mine = append(mine, o)
+		case library.IsVideo(o.Name) && has(it, library.LiveVideo):
+			mine = append(mine, o)
+		default:
+			return nil, uncopied
+		}
 	}
-	g.used = true
-	return g.objects
+	if !original {
+		return nil, unsure
+	}
+	return mine, sure
+}
+
+// describe 는 짝을 짓지 못한 까닭을 기록에서 알아볼 수 있게 한다.
+func (m *matcher) describe(it *library.Item) string {
+	var out []string
+	for _, g := range m.groups[base(it.Name)] {
+		for _, o := range g.objects {
+			out = append(out, fmt.Sprintf("%s/%s %d %s", o.Folder, o.Name, o.Size, o.Created.Format(time.DateTime)))
+		}
+	}
+	if len(out) == 0 {
+		return "보이지 않음"
+	}
+	return strings.Join(out[:min(len(out), 8)], ", ")
+}
+
+func has(it *library.Item, role library.Role) bool {
+	return slices.ContainsFunc(it.Files, func(f library.File) bool { return f.Role == role })
 }
 
 // Run 은 items 를 아이폰에서 지운다. all 은 아이폰의 전체 목록(같은 이름을 가려내는 데 쓴다).
@@ -248,11 +316,14 @@ func Run(ctx context.Context, phone *apple.Phone, all, items []*library.Item, sa
 		}
 		var jobs []job
 		for _, it := range items {
-			found := m.find(it)
-			if len(found) == 0 {
-				result.Unmatched++
-				if result.Unmatched <= 20 {
-					log("같은 사진을 확신할 수 없어 남겨 둠: %s %d %s", it.Key, it.Files[0].Size, it.Wall.Format(time.DateTime))
+			found, how := m.find(it)
+			if how != sure {
+				why, n := "같은 사진을 확신할 수 없어", &result.Unmatched
+				if how == uncopied {
+					why, n = "복사해 두지 않은 파일이 딸려 있어", &result.Uncopied
+				}
+				if *n++; *n <= 20 {
+					log("%s 남겨 둠: %s %d %s · Windows 에서는 %s", why, it.Key, it.Files[0].Size, it.Wall.Format(time.DateTime), m.describe(it))
 				}
 				continue
 			}
