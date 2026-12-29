@@ -1,7 +1,7 @@
 # 무브박스 (MoveBox)
 
-아이폰의 사진과 동영상을 케이블로 외장하드에 빠르게 옮기는 Windows 프로그램입니다.
-실행 파일 하나이고 설치가 없습니다. 쓰는 법은 [사용법.txt](사용법.txt)에 있습니다.
+아이폰과 갤럭시의 사진과 동영상을 케이블로 원하는 드라이브에 빠르게 옮기는 Windows 프로그램입니다.
+실행 파일 하나이고 설치가 없습니다. 쓰는 법은 [사용법.txt](사용법.txt), [Guide.txt](Guide.txt)에 있습니다.
 
 이 갈래(`movebox`)는 `main` 의 USB 사진 찾기와 파일을 나누지 않습니다. 빌드도 따로 돕니다.
 
@@ -9,27 +9,35 @@
 
 - 아직 옮기지 않은 것만 골라 `아이폰 사진\2026-12\20261229_113000_IMG_0001.HEIC` 처럼 찍은 달 폴더에 넣습니다.
 - 기간, 사진·동영상, 미리보기로 고를 수 있습니다.
-- 파일마다 세 값을 견줍니다. 받은 내용, 외장하드에서 다시 읽은 내용, 아이폰이 스스로 계산한 원본의 값(SHA-1).
-- 세 값이 같은 것만, 사용자가 단추를 눌렀을 때만 아이폰에서 지웁니다.
-- 케이블이나 외장하드가 빠지면 기다렸다가 이어서 옮깁니다.
+- 외장하드, USB 메모리, PC 안의 디스크, 네트워크 드라이브 어디에나 넣습니다.
+- 파일마다 값을 견줍니다. 받은 내용, 드라이브에서 다시 읽은 내용, 그리고 아이폰은 스스로 계산한 원본의 값(SHA-1)까지.
+- 값이 같은 것만, 사용자가 단추를 눌렀을 때만 휴대폰에서 지웁니다.
+- 케이블이나 드라이브가 빠지면 기다렸다가 이어서 옮깁니다.
+- 한국어와 영어, 다섯 가지 색상을 고를 수 있습니다.
 
 ## 짜임새
 
 | 자리 | 하는 일 |
 | --- | --- |
+| `internal/phone` | 아이폰과 안드로이드가 함께 쓰는 모양(파일 창구, 오류의 까닭)을 정합니다. |
 | `internal/apple` | Apple 서비스(127.0.0.1:27015)를 거쳐 아이폰의 사진 폴더를 읽습니다. 여러 조각을 한꺼번에 청해 케이블을 놀리지 않습니다. |
-| `internal/library` | 사진 목록을 만듭니다. 찍은 때, 라이브 포토의 짝, 편집본, 숨김, 휴지통을 가립니다. |
-| `internal/preview` | 사진 앱의 작은 사진을 볼 수 없을 때, 원본의 앞부분만 읽어 HEIC 와 동영상의 작은 사진을 만듭니다. |
-| `internal/mover` | 옮기고, 다시 읽어 견주고, 외장하드의 `.movebox/moved.jsonl` 에 적습니다. |
-| `internal/wpd`, `internal/erase` | Windows 의 휴대용 장치 기능으로 지웁니다. 같은 파일인지 확실하지 않으면 지우지 않습니다. |
+| `internal/android` | Windows 의 휴대용 장치 기능(MTP)으로 갤럭시와 다른 안드로이드의 사진을 읽고 지웁니다. |
+| `internal/library` | 아이폰의 사진 목록을 만듭니다. 찍은 때, 라이브 포토의 짝, 편집본, 숨김, 휴지통을 가립니다. |
+| `internal/preview` | 원본의 앞부분만 읽어 HEIC, JPEG 와 동영상의 작은 사진을 만듭니다. |
+| `internal/mover` | 옮기고, 다시 읽어 견주고, 넣은 폴더의 `.movebox/moved.jsonl` 에 적습니다. 아이폰은 가장 빠른 갈래 수를 재어 가며 받습니다. |
+| `internal/drive` | 넣을 수 있는 드라이브를 찾고, 디스크에 정말 적혔는지 다시 읽습니다. |
+| `internal/wpd`, `internal/erase` | 옮긴 것을 지웁니다. 같은 파일인지 확실하지 않으면 지우지 않습니다. |
 | `internal/app` | 연결 상태를 살피고 화면과 이야기합니다. |
-| `frontend` | 화면입니다. |
-| `internal/fakephone`, `tests/fake_wpd` | 시험용 가짜 아이폰입니다. 실행 파일에는 들어가지 않습니다. |
+| `frontend` | 화면입니다. 말은 `text.js`, 색상은 `themes.css` 에 있습니다. |
+| `internal/fakephone`, `internal/fakegalaxy`, `tests` | 시험용 가짜 휴대폰입니다. 실행 파일에는 들어가지 않습니다. |
 
 ## 빌드와 시험
 
 이 갈래에 올리면 GitHub Actions(`.github/workflows/movebox.yml`)가 Windows 에서 시험하고 실행 파일을 만들어
 [Releases 의 movebox-latest](https://github.com/june1579-cmd/usb-photo-finder/releases/tag/movebox-latest)에 올립니다.
+
+갤럭시 쪽은 [가상 갤럭시 시험장](.github/workflows/lab.yml)에서 따로 봅니다. QEMU 안에 Windows 를 깔고, 안드로이드처럼 답하는
+가상 휴대폰을 USB 로 꽂아 목록부터 지우기까지 눌러 봅니다. `movebox-lab` 갈래에 올리면 돕니다.
 
 ```
 go test ./internal/...

@@ -1,0 +1,90 @@
+﻿MoveBox guide
+=============
+
+MoveBox moves photos and videos from an iPhone or a Galaxy to any drive you choose, over the cable.
+There is nothing to install. Double-click MoveBox.exe and it opens.
+It puts no app on the phone and sends nothing over the internet.
+
+- iPhone: iPhone 7 and later
+- Galaxy: any Galaxy, or other Android phone, that offers File transfer over the cable
+- Destinations: hard drives, USB sticks, memory cards, disks inside the PC (C:, D: ...), network drives
+
+
+Only the first time
+-------------------
+[iPhone]
+1. Get the Apple Devices app from Microsoft Store and open it once. (Free. iTunes works too.)
+   If it is missing, MoveBox tells you and opens the page for you.
+2. Plug in the cable and unlock the phone.
+3. When "Trust This Computer?" appears, tap Trust and enter your passcode.
+
+[Galaxy]
+1. Plug in the cable and unlock the phone.
+2. When "Allow access to phone data?" appears, tap Allow. The phone may ask each time.
+   If nothing appears, swipe down from the top, open the USB notification and choose File transfer.
+   Most other Android phones need you to choose File transfer this way.
+
+If Windows shows "Windows protected your PC", choose More info, then Run anyway.
+It appears because the program has no paid signature.
+
+
+Language and color
+------------------
+The settings button at the top right switches between Korean and English
+and between five colors: Sea, Night, Forest, Plum and Mono. Your choice is kept.
+
+
+Moving
+------
+1. Plug in the phone and open MoveBox. With two phones connected, click the name at the top left to choose one.
+2. Click the drive name at the top right to choose where to save.
+   A connected hard drive or USB stick is chosen for you. "Choose a folder" lets you use any folder.
+3. Everything not moved yet is already selected. Click "Move to drive D:".
+
+   To move only some of it, choose first.
+   - Period: drag across the bars, or click This month, Last 3 months and so on.
+   - Type: Photos or Videos.
+   - One by one: click a picture to add or remove it. Hold Shift to select a range.
+
+4. Files are saved like this.
+      iPhone Photos \ 2026-12 \ 20261229_113000_IMG_0001.HEIC
+      Galaxy Photos \ 2026-12 \ 20261229_113000.jpg
+   There is one folder per month, and names sort in the order the photos were taken.
+   On the Windows drive, the folder is created inside your Pictures folder.
+   Originals are kept as they are. Quality and format do not change.
+   A Live Photo is saved as a photo and a short video with the same name.
+   A photo edited on an iPhone is saved as the original plus an "_edited" copy.
+
+If the cable comes out, plug it in again and MoveBox continues.
+The drive remembers what has been moved, so next time only new photos are offered.
+
+
+Deleting from the phone
+-----------------------
+Click "Delete from iPhone" (or Galaxy) after moving, or open Moved and choose what to delete.
+- Only files that were read back from the drive and matched the original can be deleted.
+- You click the button and confirm once more. Nothing is ever deleted by itself.
+- If there is any doubt that a photo is the same one, or its edited version was not copied, it stays on the phone.
+- Photos deleted from a PC do not go to Recently Deleted or the Gallery trash. They cannot be recovered on the phone.
+- With iCloud Photos on, Apple does not allow deleting from a PC. Turn it off or delete on the iPhone.
+- Afterwards, the copy on your drive is the only one. Keep a second copy of anything important.
+
+Try it with two or three photos first.
+
+
+Troubleshooting
+---------------
+- Nothing happens after plugging in: unlock the phone and plug the cable in again. Try another cable if this one only charges.
+  For an iPhone, open Apple Devices. For a Galaxy, choose File transfer in the USB notification.
+- The drive is not listed: click the drive name at the top right, then "Choose a folder".
+- Videos over 4GB are not moved: the drive uses FAT32. Format it as exFAT. (Formatting erases the drive, so copy its files first.)
+- Some photos could not be deleted from an iPhone: plug the cable in again and retry. If they are still there,
+  set Settings > Apps > Photos > Transfer to Mac or PC to Keep Originals and try again.
+- Anything else: movebox_log.txt next to the program records what happened.
+
+
+When you no longer need it
+--------------------------
+Delete the MoveBox folder.
+Temporary files used to draw the window are in %LOCALAPPDATA%\MoveBox and can be deleted too.
+The folders with your photos stay. The hidden folder .movebox inside them is the record of what was moved.

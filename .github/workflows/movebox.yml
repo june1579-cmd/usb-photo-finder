@@ -104,13 +104,11 @@ jobs:
           $mp = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe"
           if (Test-Path $mp) { & $mp -SignatureUpdate | Select-Object -Last 1; & $mp -Scan -ScanType 3 -File "$PWD\out\MoveBox.exe" -DisableRemediation; if ($LASTEXITCODE -eq 2) { throw "백신이 막음" } }
 
-      - name: 묶기
+      - name: 내보낼 파일
         shell: pwsh
         run: |
-          New-Item -ItemType Directory pack/MoveBox | Out-Null
-          Copy-Item out/MoveBox.exe, 사용법.txt pack/MoveBox/
-          Copy-Item LICENSES.txt pack/MoveBox/라이선스.txt
-          Compress-Archive pack/MoveBox MoveBox.zip
+          Copy-Item 사용법.txt, Guide.txt out/
+          Copy-Item LICENSES.txt out/라이선스.txt
           Get-FileHash out/MoveBox.exe -Algorithm SHA256 | Format-List
 
       - uses: actions/upload-artifact@v4
@@ -130,8 +128,10 @@ jobs:
           prerelease: true # main 의 내려받기와 섞이지 않게 한다
           make_latest: false
           files: |
-            MoveBox.zip
             out/MoveBox.exe
+            Guide.txt
           body: |
-            아이폰의 사진과 동영상을 케이블로 외장하드에 옮기는 Windows 프로그램입니다.
-            `MoveBox.zip` 을 풀고 `MoveBox.exe` 를 여세요. 설치할 것이 없습니다.
+            아이폰과 갤럭시의 사진과 동영상을 케이블로 원하는 드라이브에 옮기는 Windows 프로그램입니다.
+            `MoveBox.exe` 를 받아 여세요. 설치할 것이 없습니다. 한국어와 영어로 쓸 수 있습니다.
+
+            Moves photos and videos from an iPhone or a Galaxy to any drive over the cable. Download `MoveBox.exe` and open it.

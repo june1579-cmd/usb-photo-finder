@@ -1,4 +1,4 @@
-// 진짜 Windows 에서 진짜 프로그램(MoveBox-test.exe)을 열고, 가짜 아이폰을 붙여 옮기기부터 지우기까지 해 본다.
+// 진짜 Windows 에서 진짜 프로그램(MoveBox-test.exe)을 열고, 가짜 아이폰을 붙여 드라이브·언어·색상 고르기, 옮기기, 지우기까지 해 본다.
 //   node tests/windows.cjs <MoveBox-test.exe> <fakephone.exe> <fake_wpd.dll> <넣을 드라이브, 예: D:\> <결과 폴더>
 const { spawn, execFileSync } = require('child_process');
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
@@ -13,7 +13,7 @@ let failed = 0;
 const check = (name, ok, more = '') => { console.log(`${ok ? '정상' : '문제'}  ${name}${ok ? '' : '  ' + more}`); if (!ok) failed++; };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const serial = execFileSync('powershell', ['-NoProfile', '-Command', `(Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='${drive.slice(0, 2)}'").VolumeSerialNumber`]).toString().trim();
-fs.writeFileSync(path.join(home, 'settings.json'), JSON.stringify({ serial, folder }));
+fs.writeFileSync(path.join(home, 'settings.json'), JSON.stringify({ serial, folder, lang: 'ko' }));
 
 const screen = n => { try { execFileSync('powershell', ['-NoProfile', '-Command', `Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $s=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object System.Drawing.Bitmap $s.Width,$s.Height; [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size); $i.Save('${path.join(out, n + '.png')}')`]); } catch (e) { console.log('화면을 찍지 못함', String(e).slice(0, 200)); } };
 const log = path.join(home, 'movebox_log.txt');
@@ -40,13 +40,22 @@ const log = path.join(home, 'movebox_log.txt');
   await sleep(1500);
   screen('화면-1');
   await shot('1-고르기');
-  check('드라이브와 폴더를 기억한다', (await text('driveNote')).includes(folder), await text('driveNote'));
+  check('드라이브와 폴더를 기억한다', (await p.getAttribute('#driveNote', 'title')).endsWith(folder), await p.getAttribute('#driveNote', 'title'));
   const all = await count('tabTodo');
   check('목록이 나온다', all > 200, String(all));
   for (let y = 0; y < 9000; y += 300) { await p.evaluate(y => { document.getElementById('grid').scrollTop = y; }, y); await sleep(80); }
   await sleep(1500);
   await shot('1-끝까지 내림');
   await p.evaluate(() => { document.getElementById('grid').scrollTop = 0; });
+  await p.click('#driveButton'); await sleep(600);
+  check('Windows 드라이브까지 모두 고를 수 있다', (await text('driveMenu')).includes('(C:)') && (await text('driveMenu')).includes(`(${drive.slice(0, 2)})`), await text('driveMenu'));
+  await shot('1-드라이브'); await p.keyboard.press('Escape');
+  await p.click('#gear');
+  for (const [n, name] of [[2, '밤하늘'], [3, '숲'], [4, '자두'], [5, '흑백'], [1, '바다']]) { await p.click(`#themes button:nth-child(${n})`); await sleep(500); await shot('색상-' + name); }
+  await p.click('#langs [data-lang="en"]'); await sleep(900);
+  check('영어로 바뀐다', (await text('go')).startsWith('Move to drive'), await text('go'));
+  await p.keyboard.press('Escape'); screen('화면-영어');
+  await p.click('#gear'); await p.click('#langs [data-lang="ko"]'); await sleep(600); await p.keyboard.press('Escape');
   await p.click('#go');
   await waitText('goingTitle', '옮기는 중', 15000);
   await sleep(2500);
@@ -54,12 +63,12 @@ const log = path.join(home, 'movebox_log.txt');
   await fetch('http://127.0.0.1:27999/unplug');
   check('케이블이 빠지면 기다린다', await waitText('goingTitle', '아이폰 연결이 끊겼습니다', 20000), await text('goingTitle'));
   await fetch('http://127.0.0.1:27999/plug');
-  check('다시 꽂으면 이어서 끝까지 옮긴다', await waitText('endTitle', '개를 외장하드로 옮겼습니다', 180000), await text('endTitle'));
+  check('다시 꽂으면 이어서 끝까지 옮긴다', await waitText('endTitle', ' 드라이브로 옮겼습니다', 180000), await text('endTitle'));
   check('모두 옮겼다', await count('endTitle') === all, await text('endTitle'));
   await shot('3-끝'); screen('화면-3');
   console.log('      ' + (await text('endText')) + ' ' + (await text('endMore')));
 
-  // 외장하드의 모든 파일이 아이폰의 원본과 같은지 따로 견준다
+  // 드라이브의 모든 파일이 아이폰의 원본과 같은지 따로 견준다
   const sha = f => crypto.createHash('sha1').update(fs.readFileSync(f)).digest('hex');
   const walk = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]);
   const originals = new Map([...walk(path.join(media, 'DCIM')), ...walk(path.join(media, 'PhotoData', 'Mutations'))].filter(f => !/\.(AAE|plist)$/i.test(f)).map(f => [sha(f), f]));
@@ -79,7 +88,7 @@ const log = path.join(home, 'movebox_log.txt');
   check('모두 지웠다', await count('endTitle') === all, await text('endTitle') + ' ' + await text('endMore'));
   const left = walk(path.join(media, 'DCIM')).filter(f => !/\.AAE$/i.test(f));
   check('숨긴 사진만 아이폰에 남는다', left.length > 0 && left.length < 12, String(left.length));
-  check('외장하드의 복사본은 그대로다', walk(disk).filter(f => !f.includes('.movebox')).length === copies.length);
+  check('드라이브의 복사본은 그대로다', walk(disk).filter(f => !f.includes('.movebox')).length === copies.length);
 
   execFileSync('taskkill', ['/PID', String(app.pid)]); // 창 닫기 단추와 같은 신호
   for (let i = 0; i < 40 && gone === null; i++) await sleep(250);
@@ -87,7 +96,7 @@ const log = path.join(home, 'movebox_log.txt');
   const said = fs.readFileSync(log, 'utf8');
   console.log('---- 기록 ----\n' + said);
   fs.copyFileSync(log, path.join(out, 'movebox_log.txt'));
-  check('사진 앱의 작은 사진이 없으면 원본에서 만든다', +(/원본에서 만듦 (\d+)/.exec(said) || [])[1] > 0);
+  check('사진 앱의 작은 사진이 없으면 원본에서 만든다', +(/파일에서 만듦 (\d+)/.exec(said) || [])[1] > 0);
   phone.kill();
   fs.rmSync(path.join(drive, 'movebox-test'), { recursive: true, force: true });
   fs.rmSync(work, { recursive: true, force: true });
