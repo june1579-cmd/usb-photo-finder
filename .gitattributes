@@ -4,3 +4,5 @@
 *.cjs text eol=lf
 *.woff2 binary
 *.ico binary
+tests/lab/*.bat text eol=crlf
+*.sh text eol=lf

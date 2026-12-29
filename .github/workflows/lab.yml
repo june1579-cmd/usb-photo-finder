@@ -1,0 +1,60 @@
+name: 가상 갤럭시 시험장
+
+# QEMU 안에 진짜 Windows 를 깔고 가상 갤럭시를 USB 로 꽂아, Windows 의 휴대폰 연결 기능과 맞물리는지 본다. 25분쯤 걸려 따로 돌린다.
+on:
+  push:
+    branches: [movebox-lab]
+  workflow_dispatch:
+
+concurrency:
+  group: movebox-lab
+  cancel-in-progress: true
+
+jobs:
+  windows-in-qemu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+      - name: 자리 비우기
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift &
+          sudo chmod 666 /dev/kvm; ls -la /dev/kvm; nproc; free -g | head -2; wait; df -h / /mnt
+      - name: 휴대폰 속 채우기
+        run: |
+          bash tests/lab/fill.sh /tmp/lab/galaxy
+          cp -r /tmp/lab/galaxy "/tmp/lab/plain"
+          go build -o /tmp/lab/fakegalaxy ./cmd/fakegalaxy
+          mkdir -p /tmp/lab/oem /tmp/lab/shared
+          GOOS=windows CGO_ENABLED=0 go build -o /tmp/lab/oem/mtpprobe.exe ./cmd/mtpprobe
+          cp tests/lab/install.bat /tmp/lab/oem/
+          (nohup /tmp/lab/fakegalaxy -root /tmp/lab/galaxy -addr 0.0.0.0:4000 > /tmp/lab/shared/galaxy.log 2>&1 &)
+      - name: Windows 켜기
+        run: |
+          docker run -d --name win --device=/dev/kvm --device=/dev/net/tun --cap-add NET_ADMIN --add-host=lab:host-gateway \
+            -e VERSION=10l -e RAM_SIZE=8G -e CPU_CORES=4 -e DISK_SIZE=40G -e DISK_IO=io_uring \
+            -e ARGUMENTS="-chardev socket,id=galaxy,host=lab,port=4000 -device usb-redir,chardev=galaxy,id=phone1 -device usb-mtp,rootdir=/plain,desc=PlainPhone,readonly=off,id=phone2" \
+            -v /tmp/lab/plain:/plain -v /tmp/lab/oem:/oem -v /tmp/lab/shared:/shared -v /tmp/lab/shared:/data -p 8006:8006 dockurr/windows
+          sleep 20; docker logs win | tail -30
+      - name: 끝나기를 기다리기
+        run: |
+          for i in $(seq 1 200); do
+            sleep 15
+            if [ -f /tmp/lab/shared/done.txt ]; then echo "끝남"; break; fi
+            if [ $((i % 8)) = 0 ]; then echo "--- $((i*15))초"; docker logs --tail 3 win 2>&1 | cut -c1-200; ls -la /tmp/lab/shared | tail -n +4; fi
+            docker inspect -f '{{.State.Running}}' win | grep -q true || { docker logs --tail 60 win; exit 1; }
+          done
+          cat /tmp/lab/shared/probe.txt || true
+          [ -f /tmp/lab/shared/done.txt ]
+      - name: 화면 남기기
+        if: always()
+        run: |
+          mkdir -p out; sudo cp -r /tmp/lab/shared/. out/ || true; docker logs win > out/docker.log 2>&1 || true; sudo chmod -R a+r out; tail -40 out/galaxy.log || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lab
+          path: out

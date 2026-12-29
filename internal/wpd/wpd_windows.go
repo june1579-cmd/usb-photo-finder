@@ -128,8 +128,8 @@ func Do(f func() error) error {
 	return f()
 }
 
-// Phones 는 Windows 에 보이는 아이폰들의 장치 자리다.
-func Phones() ([]string, error) {
+// Devices 는 USB 로 연결된 휴대폰들이다. USB 메모리 같은 저장 장치는 뺀다.
+func Devices() ([]Device, error) {
 	m, err := create(&clsidManager, &iidManager)
 	if err != nil {
 		return nil, err
@@ -144,18 +144,33 @@ func Phones() ([]string, error) {
 	if _, err = m.call(3, uintptr(unsafe.Pointer(&ids[0])), uintptr(unsafe.Pointer(&n))); err != nil {
 		return nil, err
 	}
-	var out []string
+	var out []Device
 	for _, p := range ids[:min(int(n), len(ids))] {
 		id := take(p)
 		low := strings.ToLower(id)
-		if strings.Contains(low, "wpdbusenum") || id == "" {
+		if id == "" || strings.Contains(low, "wpdbusenum") || strings.Contains(low, "umb#") {
 			continue
 		}
-		if strings.Contains(low, "vid_05ac") || strings.Contains(strings.ToLower(m.about(7, id)), "apple") {
-			out = append(out, id)
+		d := Device{ID: id, Name: m.about(5, id), Maker: m.about(7, id)}
+		if d.Name == "" {
+			d.Name = m.about(6, id)
 		}
+		d.Apple = strings.Contains(low, "vid_05ac") || strings.Contains(strings.ToLower(d.Maker), "apple")
+		out = append(out, d)
 	}
 	return out, nil
+}
+
+// Phones 는 아이폰들의 장치 자리다.
+func Phones() ([]string, error) {
+	all, err := Devices()
+	var out []string
+	for _, d := range all {
+		if d.Apple {
+			out = append(out, d.ID)
+		}
+	}
+	return out, err
 }
 
 // about 은 장치의 이름(5), 설명(6), 제조사(7)다.
@@ -177,7 +192,10 @@ func (o *com) about(i int, id string) string {
 }
 
 // Session 은 열어 둔 아이폰 하나다.
-type Session struct{ device, content, props, keys, moreKeys *com }
+type Session struct {
+	device, content, props, keys *com
+	slow                         bool
+}
 
 // Open 은 아이폰을 연다. 잠겨 있으면 열리더라도 안이 비어 보인다.
 func Open(id string) (s *Session, err error) {
@@ -329,7 +347,9 @@ func (o *com) object(id, folder string) (Object, windows.GUID) {
 	if _, err := o.call(24, uintptr(unsafe.Pointer(&objectCanDelete)), uintptr(unsafe.Pointer(&yes))); err == nil {
 		x.CanDelete = yes != 0
 	}
-	return x, o.guid(&objectType)
+	kind := o.guid(&objectType)
+	x.Dir = kind == typeFolder || kind == typeFunctional
+	return x, kind
 }
 
 // Walk 은 아이폰 안의 모든 파일을 each 에 넘긴다. enter 가 거짓이면 그 폴더는 들어가지 않는다.
