@@ -34,8 +34,8 @@ jobs:
           (nohup /tmp/lab/fakegalaxy -root /tmp/lab/galaxy -addr 0.0.0.0:4000 > /tmp/lab/shared/galaxy.log 2>&1 &)
       - name: Windows 켜기
         run: |
-          docker run -d --name win --device=/dev/kvm --device=/dev/net/tun --cap-add NET_ADMIN --add-host=lab:host-gateway \
-            -e VERSION=10l -e RAM_SIZE=8G -e CPU_CORES=4 -e DISK_SIZE=40G -e DISK_IO=io_uring \
+          docker run -d --name win --device=/dev/kvm --device=/dev/net/tun --cap-add NET_ADMIN --security-opt seccomp=unconfined --add-host=lab:host-gateway \
+            -e VERSION=10l -e RAM_SIZE=8G -e CPU_CORES=4 -e DISK_SIZE=40G \
             -e ARGUMENTS="-chardev socket,id=galaxy,host=lab,port=4000 -device usb-redir,chardev=galaxy,id=phone1 -device usb-mtp,rootdir=/plain,desc=PlainPhone,readonly=off,id=phone2" \
             -v /tmp/lab/plain:/plain -v /tmp/lab/oem:/oem -v /tmp/lab/shared:/shared -v /tmp/lab/shared:/data -p 8006:8006 dockurr/windows
           sleep 20; docker logs win | tail -30
