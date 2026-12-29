@@ -307,6 +307,18 @@ func (p *Phone) backup(c net.Conn) error {
 			send[UDID+"/Snapshot/"+n[:2]+"/"+n] = b
 		}
 	}
+	made := map[string]bool{} // 진짜 아이폰은 폴더를 먼저 만들게 한다
+	for k := range send {
+		d := k[:strings.LastIndexByte(k, '/')]
+		for _, d := range []string{d, strings.Replace(d, "/Snapshot", "", 1)} {
+			if !made[d] {
+				made[d] = true
+				if code, _, err := order("DLMessageCreateDirectory", d, map[string]any{}); err != nil || code != 0 {
+					return fmt.Errorf("폴더 %d %v", code, err)
+				}
+			}
+		}
+	}
 	if err = p.push(t, 40, send, &plan); err != nil {
 		return err
 	}

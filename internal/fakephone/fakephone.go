@@ -508,6 +508,9 @@ func (p *Phone) afc(c net.Conn) error {
 			}
 			return reply(n, 2, nil, buf[:got])
 		case 20:
+			if len(head) >= 8 && u64(head) == 1<<40 {
+				return status(n, 0)
+			}
 			fmu.Lock()
 			f := files[u64(head)]
 			delete(files, u64(head))

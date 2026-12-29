@@ -19,6 +19,7 @@ func main() {
 	rate := flag.Int64("rate", 0, "케이블 속도(MB/s)")
 	addr := flag.String("addr", "127.0.0.1:27015", "")
 	control := flag.String("control", "", "케이블을 빼고 꽂는 창구 주소")
+	files := flag.Int("backup", 0, "전체 백업에 담을 파일 수")
 	flag.Parse()
 	if _, err := os.Stat(*media); err != nil && *album > 0 {
 		if err = fakephone.Build(*media, fakephone.Album(*album, 9), true); err != nil {
@@ -29,7 +30,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	p.Set(func(p *fakephone.Phone) { p.Rate = *rate << 20 })
+	p.Set(func(p *fakephone.Phone) { p.Rate, p.Backup.Files = *rate<<20, *files })
 	fmt.Println("가짜 아이폰:", p.Address())
 	if *control == "" {
 		select {}
