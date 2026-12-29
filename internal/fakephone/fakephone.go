@@ -52,6 +52,7 @@ type Phone struct {
 	Corrupt   string        // 이 이름이 든 파일을 처음 읽을 때 한 바이트를 틀리게 보낸다(한 번)
 	Total     int64
 	Free      int64
+	Purgeable int64                // iOS 가 스스로 비울 수 있는 자리. 음수면 저장 공간을 답하지 않는 옛 iOS
 	Births    map[string]time.Time // 만든 시각(없으면 고친 시각과 같다)
 	Sent      int64
 	MaxFlight int64 // 동시에 처리하던 요청의 최댓값
@@ -252,8 +253,8 @@ func (p *Phone) lockdown(c net.Conn) error {
 			return err
 		}
 		var m struct {
-			Request, Key, HostID, Service string
-			EscrowBag                     []byte
+			Request, Key, Domain, HostID, Service string
+			EscrowBag                             []byte
 		}
 		if _, err := plist.Unmarshal(body, &m); err != nil {
 			return err
@@ -266,7 +267,16 @@ func (p *Phone) lockdown(c net.Conn) error {
 		case "GetValue":
 			values := map[string]any{"DeviceName": get(p, func(p *Phone) string { return p.Name }), "ProductVersion": "27.1", "ProductType": "iPhone14,2",
 				"DeviceClass": "iPhone", "UniqueDeviceID": UDID, "BuildVersion": "25B77", "ProductName": "iPhone OS"}
-			if m.Key == "" {
+			if m.Domain == "com.apple.disk_usage" {
+				p.Set(func(p *Phone) {
+					if p.Purgeable < 0 {
+						r["Error"] = "MissingValue"
+						return
+					}
+					r["Domain"], r["Value"] = m.Domain, map[string]any{"TotalDiskCapacity": p.Total, "TotalDataCapacity": p.Total - 12e9, "TotalDataAvailable": p.Free,
+						"AmountDataAvailable": p.Free - 200<<20, "AmountRestoreAvailable": p.Free + p.Purgeable, "CalculateDiskUsage": "OkilyDokily", "NANDInfo": []byte{1, 0, 0, 0}}
+				})
+			} else if m.Key == "" {
 				r["Value"] = values
 			} else if v, ok := values[m.Key]; ok {
 				r["Key"], r["Value"] = m.Key, v

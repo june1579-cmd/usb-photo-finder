@@ -4,9 +4,12 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -94,6 +97,7 @@ type resultInfo struct {
 	Uncopied  int        `json:"uncopied"`
 	Unseen    int        `json:"unseen"` // 편집한 결과를 볼 수 없어 원본만 옮긴 것
 	Refused   int        `json:"refused"`
+	Edited    int        `json:"edited"`  // 남은 것 가운데 편집한 사진
 	ByPhone   bool       `json:"byPhone"` // 아이폰이 계산한 값으로 검사함
 }
 
@@ -151,6 +155,7 @@ type App struct {
 	thumbTry  time.Time
 	noThumb   sync.Once
 	making    chan struct{}
+	spaceAt   time.Time    // 아이폰의 남은 자리를 마지막으로 물은 때
 	fromPhone atomic.Int32 // 작은 사진을 어디서 얻었는지 센다(기록에만 쓴다)
 	fromFile  atomic.Int32
 	without   atomic.Int32
@@ -338,6 +343,9 @@ func (a *App) watchPhone() {
 		same := a.phone != nil && a.phone.Device == found[0] && a.lib != nil && !a.reread
 		a.mu.Unlock()
 		if same {
+			if time.Since(a.spaceAt) > 20*time.Second { // iOS 는 지운 자리를 조금 뒤에 비우기도 한다
+				a.lookSpace(false)
+			}
 			continue
 		}
 		a.forget()
@@ -387,6 +395,53 @@ func (a *App) forget() {
 	a.st.Phone, a.st.Library, a.st.Reading, a.st.Counted = nil, nil, nil, false
 }
 
+// space 는 아이폰의 저장 공간이다. 아이폰의 설정 화면과 같은 값을 먼저 묻고, 답하지 않으면 파일 창구의 값을 쓴다.
+func space(p *apple.Phone, files *apple.AFC) (total, free int64, how string) {
+	raw, rawFree, _ := files.Space()
+	total, free, all, err := p.Usage()
+	how = fmt.Sprintf("비어 있는 자리 %s", size(rawFree))
+	for _, k := range slices.Sorted(maps.Keys(all)) {
+		if all[k] > 1<<20 {
+			how += fmt.Sprintf(" · %s %s", k, size(all[k]))
+		}
+	}
+	if err != nil {
+		return raw, rawFree, how + " · " + err.Error()
+	}
+	return total, max(free, rawFree), how
+}
+
+// lookSpace 는 아이폰의 남은 자리를 다시 물어 화면에 고쳐 적는다.
+func (a *App) lookSpace(tell bool) {
+	a.spaceAt = time.Now()
+	a.mu.Lock()
+	p := a.phone
+	a.mu.Unlock()
+	if p == nil {
+		return
+	}
+	files, err := p.Files(10 * time.Second)
+	if err != nil {
+		return
+	}
+	defer files.Close()
+	total, free, how := space(p, files)
+	if total == 0 {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.phone != p || a.st.Phone == nil {
+		return
+	}
+	if tell || (a.st.Phone.Free-free > 1e9 || free-a.st.Phone.Free > 1e9) {
+		a.log.Printf("아이폰의 남은 자리: %s 중 %s (%s)", size(total), size(free), how)
+	}
+	info := *a.st.Phone
+	info.Total, info.Free = total, free
+	a.st.Phone = &info
+}
+
 func (a *App) read(p *apple.Phone) error {
 	began := time.Now()
 	files, err := p.Files(60 * time.Second)
@@ -394,11 +449,12 @@ func (a *App) read(p *apple.Phone) error {
 		return err
 	}
 	defer files.Close()
-	total, free, err := files.Space()
-	if err != nil {
-		return err
+	total, free, how := space(p, files)
+	if total == 0 {
+		return errors.New("저장 공간을 알 수 없음")
 	}
-	a.log.Printf("아이폰: %s · %s · iOS %s · %s 중 %s 남음", p.Name, p.Model, p.Version, size(total), size(free))
+	a.spaceAt = time.Now()
+	a.log.Printf("아이폰: %s · %s · iOS %s · %s 중 %s 남음 (%s)", p.Name, p.Model, p.Version, size(total), size(free), how)
 	a.set(func(s *state) {
 		s.Phase = PhaseReading
 		s.Phone = &phoneInfo{Name: p.Name, Model: modelName(p.Model), Version: p.Version, Total: total, Free: free}
@@ -742,7 +798,7 @@ func (a *App) Erase(ids []int) error {
 				s.Erase = &eraseInfo{Found: found, Done: done, Total: total}
 			})
 		}, a.log.Printf)
-		r := &resultInfo{Kind: "erase", Items: len(res.Gone), Unmatched: res.Unmatched, Uncopied: res.Uncopied, Refused: res.Refused, Seconds: time.Since(began).Seconds(), Stopped: ctx.Err() != nil}
+		r := &resultInfo{Kind: "erase", Items: len(res.Gone), Unmatched: res.Unmatched, Uncopied: res.Uncopied, Refused: res.Refused, Edited: res.Edited, Seconds: time.Since(began).Seconds(), Stopped: ctx.Err() != nil}
 		var e *erase.Error
 		if errors.As(err, &e) {
 			r.Problem = string(e.Reason)
@@ -752,7 +808,7 @@ func (a *App) Erase(ids []int) error {
 		for _, it := range res.Gone {
 			r.Bytes += it.Size
 		}
-		a.log.Printf("지우기 끝: 지움 %d개 %s · 남겨 둠 %d · 복사 안 된 것이 딸림 %d · 거절 %d · %.1f초 · %v", len(res.Gone), size(r.Bytes), res.Unmatched, res.Uncopied, res.Refused, r.Seconds, err)
+		a.log.Printf("지우기 끝: 지움 %d개 %s · 남겨 둠 %d · 복사 안 된 것이 딸림 %d · 거절 %d(편집한 사진 %d) · %.1f초 · %v", len(res.Gone), size(r.Bytes), res.Unmatched, res.Uncopied, res.Refused, res.Edited, r.Seconds, err)
 		a.drop(res.Gone)
 		a.finish(r)
 	}()
@@ -768,14 +824,7 @@ func (a *App) drop(gone []*library.Item) {
 	for _, it := range gone {
 		set[it] = true
 	}
-	var free int64
-	a.mu.Lock()
-	phone := a.phone
-	a.mu.Unlock()
-	if f, err := phone.Files(10 * time.Second); err == nil {
-		_, free, _ = f.Space()
-		f.Close()
-	}
+	a.lookSpace(true)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	lib := *a.lib
@@ -794,11 +843,6 @@ func (a *App) drop(gone []*library.Item) {
 	info.Count = len(lib.Items)
 	info.V++
 	a.lib, a.st.Library = &lib, &info
-	if free > 0 && a.st.Phone != nil {
-		p := *a.st.Phone
-		p.Free = free
-		a.st.Phone = &p
-	}
 }
 
 func systemName() string { return runtime.GOOS + " " + osVersion() }

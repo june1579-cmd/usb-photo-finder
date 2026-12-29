@@ -75,8 +75,14 @@ func Open(id string) (*Session, error) {
 func (s *Session) Close() {}
 
 func (s *Session) Walk(ctx context.Context, enter func(string) bool, each func(Object)) error {
+	asked := map[string]bool{} // 진짜처럼 폴더마다 한 번만 묻는다
 	Fake.Walk(func(o Object) {
-		if enter == nil || enter(o.Folder) {
+		in, ok := asked[o.Folder]
+		if !ok {
+			in = enter == nil || enter(o.Folder)
+			asked[o.Folder] = in
+		}
+		if in {
 			each(o)
 		}
 	})
