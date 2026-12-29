@@ -1,0 +1,106 @@
+//go:build !windows
+
+// 아이폰 앱을 시험할 때 쓰는 서버. 진짜 무브박스와 같은 서버를 폴더 하나에 열고, 앱에 넣을 연결 글을 파일에 적는다.
+//
+//	go run ./cmd/cloudserver -dir /tmp/pc -link /tmp/link.txt
+package main
+
+import (
+	"flag"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"movebox/internal/cloud"
+)
+
+type host struct {
+	dir, lang string
+	mu        sync.Mutex
+	b         cloud.Backup
+}
+
+func (h *host) Name() string           { return "시험용 PC" }
+func (h *host) Lang() string           { return h.lang }
+func (h *host) Version() string        { return "시험판" }
+func (h *host) Paired(string)          {}
+func (h *host) Log(f string, a ...any) { log.Printf(f, a...) }
+func (h *host) Space() (int64, int64) {
+	var st syscall.Statfs_t
+	if syscall.Statfs(h.dir, &st) != nil {
+		return 0, 0
+	}
+	return int64(st.Blocks) * int64(st.Bsize), int64(st.Bavail) * int64(st.Bsize)
+}
+
+// Backup 은 진짜 아이폰 대신 몇 초 동안 백업하는 시늉을 한다.
+func (h *host) Backup(ask cloud.BackupAsk) cloud.Backup {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if ask.Do == "start" && h.b.State != "running" && h.b.State != "waiting" {
+		h.b = cloud.Backup{State: "waiting", Phone: "시험용 아이폰", Last: h.b.Last, Size: h.b.Size}
+		go func() {
+			time.Sleep(3 * time.Second)
+			for i := range 40 {
+				time.Sleep(200 * time.Millisecond)
+				h.mu.Lock()
+				if h.b.State == "none" {
+					h.mu.Unlock()
+					return
+				}
+				h.b.State, h.b.Done, h.b.Bytes, h.b.Files = "running", float64(i)/40, int64(i)*310e6, i*420
+				h.mu.Unlock()
+			}
+			h.mu.Lock()
+			h.b.State, h.b.Done, h.b.Last, h.b.Size = "done", 1, time.Now().Unix(), 12.4e9
+			h.mu.Unlock()
+		}()
+	} else if ask.Do == "stop" {
+		h.b.State = "none"
+	}
+	if h.b.State == "" {
+		h.b.State = "none"
+	}
+	return h.b
+}
+
+func main() {
+	dir := flag.String("dir", "", "드라이브 노릇을 할 폴더")
+	link := flag.String("link", "", "연결 글을 적을 파일")
+	port := flag.Int("port", 0, "")
+	lang := flag.String("lang", "ko", "")
+	plain := flag.String("plain", "", "서명을 시험할 때 쓰는, 암호화하지 않는 자리")
+	flag.Parse()
+	h := &host{dir: *dir, lang: *lang}
+	_ = os.MkdirAll(*dir, 0o755)
+	s, err := cloud.New(filepath.Join(*dir, "home"), h)
+	if err != nil {
+		log.Fatal(err)
+	}
+	s.Use(cloud.Places{Photos: filepath.Join(*dir, "아이폰 사진"), Files: filepath.Join(*dir, "무브박스", "파일"), People: filepath.Join(*dir, "무브박스", "연락처와 캘린더"), Inner: filepath.Join(*dir, "무브박스", ".movebox")})
+	p, err := s.Open(*port)
+	if err != nil {
+		log.Fatal(err)
+	}
+	text, err := s.Link()
+	if err != nil {
+		log.Fatal(err)
+	}
+	text = strings.TrimSpace(text)
+	if *link != "" {
+		if err = os.WriteFile(*link, []byte(text), 0o644); err != nil {
+			log.Fatal(err)
+		}
+	}
+	fmt.Println(p, text)
+	if *plain != "" {
+		log.Fatal(http.ListenAndServe(*plain, s))
+	}
+	select {}
+}

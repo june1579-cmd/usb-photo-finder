@@ -1,0 +1,258 @@
+// Package cloud 는 고른 드라이브를 아이폰 앱의 서버로 연다.
+//
+// 앱은 PC 와도 웹하드와도 같은 말(S3 방식)로 이야기한다. 웹하드에 없는 기능(작은 사진 만들기, 공유 화면, 아이폰 전체 백업)은 /x/ 아래에 더했다.
+// 사진은 케이블로 옮길 때와 같은 폴더에 같은 이름으로 들어간다. 무브박스가 없어도 그냥 열어 볼 수 있는 보통 파일이다.
+package cloud
+
+import (
+	"crypto/tls"
+	"encoding/json"
+	"errors"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Host 는 서버가 프로그램에 물어보는 것들이다.
+type Host interface {
+	Name() string                // PC 이름
+	Lang() string                // ko, en
+	Version() string             // 무브박스 판
+	Space() (total, free int64)  // 고른 드라이브. 연결되어 있지 않으면 0, 0
+	Backup(ask BackupAsk) Backup // 아이폰 전체 백업을 시작하거나 멈추고, 지금 모습을 돌려준다
+	Paired(name string)          // 새 아이폰이 연결됨
+	Log(format string, args ...any)
+}
+
+// BackupAsk 는 앱이 전체 백업에 대해 청하는 것이다.
+type BackupAsk struct {
+	Do      string `json:"do"`      // start, stop, 빈 글이면 물어보기만
+	Address string `json:"address"` // 앱이 연결해 온 자리. 같은 Wi-Fi 이면 이 자리로 아이폰을 부른다
+}
+
+// Backup 은 전체 백업의 지금 모습이다.
+type Backup struct {
+	State   string  `json:"state"` // none, waiting(암호를 기다림), running, done, failed
+	Done    float64 `json:"done"`  // 0~1
+	Bytes   int64   `json:"bytes"`
+	Files   int     `json:"files"`
+	Last    int64   `json:"last"` // 마지막으로 끝난 때(초). 없으면 0
+	Size    int64   `json:"size"` // 그때의 크기
+	Problem string  `json:"problem"`
+	Phone   string  `json:"phone"`
+}
+
+// Server 는 아이폰 앱이 말을 거는 곳이다.
+type Server struct {
+	host  Host
+	log   func(string, ...any)
+	home  string // 열쇠와 인증서를 두는 곳. 드라이브가 아니라 이 PC 의 사용자 폴더다
+	keys  *keyring
+	cert  tls.Certificate
+	print string // 인증서의 지문
+	extra *http.ServeMux
+
+	mu      sync.RWMutex
+	places  Places
+	uploads map[string]*upload
+	outside string // 밖에서 여는 주소
+	listen  []net.Listener
+	port    int
+	wake    chan struct{} // 사진 색인을 깨운다
+	recent  map[string]time.Time
+	shares  *shares
+	index   *index
+	quit    chan struct{}
+	once    sync.Once
+}
+
+// New 는 서버를 준비한다. 아직 네트워크에 열지 않는다.
+func New(home string, host Host) (*Server, error) {
+	s := &Server{host: host, log: host.Log, home: home, uploads: map[string]*upload{}, wake: make(chan struct{}, 1), recent: map[string]time.Time{}, quit: make(chan struct{})}
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		return nil, err
+	}
+	var err error
+	if s.cert, s.print, err = certificate(home); err != nil {
+		return nil, err
+	}
+	if s.keys, err = openKeys(home); err != nil {
+		return nil, err
+	}
+	s.shares = openShares(home)
+	s.index = newIndex(s)
+	s.extra = s.extras()
+	return s, nil
+}
+
+// Use 는 드라이브의 폴더들을 정한다. 드라이브가 빠지면 빈 값을 넣는다.
+func (s *Server) Use(p Places) {
+	s.mu.Lock()
+	same := s.places == p
+	s.places = p
+	s.mu.Unlock()
+	if !same {
+		s.index.reset()
+		if p.Inner != "" {
+			go s.sweep(time.Now())
+		}
+		s.nudge()
+	}
+}
+
+func (s *Server) where() Places {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.places
+}
+
+// away 는 고른 드라이브가 지금 연결되어 있지 않은지 본다.
+func (s *Server) away() bool {
+	total, _ := s.host.Space()
+	return total == 0
+}
+
+func (s *Server) free() (int64, bool) {
+	total, free := s.host.Space()
+	return free, total > 0
+}
+
+// touched 는 앱이 방금 바꾼 자리를 적어 둔다. 사진 색인이 앱의 기록보다 먼저 끼어들지 않게 한다.
+func (s *Server) touched(key string) {
+	if strings.HasPrefix(key, Photos) {
+		s.mu.Lock()
+		s.recent[stemOf(key)] = time.Now()
+		s.mu.Unlock()
+		s.nudge()
+	}
+}
+
+func (s *Server) nudge() {
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
+}
+
+// Nudge 는 케이블로 옮긴 사진이 생겼으니 색인을 새로 하라고 알린다.
+func (s *Server) Nudge() { s.nudge() }
+
+const firstPort = 28460
+
+// Open 은 네트워크에 연다. want 는 지난번에 쓴 자리다.
+func (s *Server) Open(want int) (port int, err error) {
+	if want == 0 {
+		want = firstPort
+	}
+	var l net.Listener
+	for _, p := range []int{want, firstPort, firstPort + 1, firstPort + 2, 0} {
+		if l, err = net.Listen("tcp", ":"+strconv.Itoa(p)); err == nil {
+			break
+		}
+	}
+	if err != nil {
+		return 0, err
+	}
+	port = l.Addr().(*net.TCPAddr).Port
+	s.mu.Lock()
+	s.port = port
+	s.mu.Unlock()
+	s.Serve(tls.NewListener(l, &tls.Config{Certificates: []tls.Certificate{s.cert}, NextProtos: []string{"h2", "http/1.1"}}))
+	s.once.Do(func() { go s.index.run() })
+	return port, nil
+}
+
+// Serve 는 이미 열어 둔 창구 하나로 받는다. 밖에서 여는 길도 이것을 쓴다.
+func (s *Server) Serve(l net.Listener) {
+	s.mu.Lock()
+	s.listen = append(s.listen, l)
+	s.mu.Unlock()
+	h := &http.Server{Handler: s, ReadHeaderTimeout: 20 * time.Second, IdleTimeout: 3 * time.Minute, ErrorLog: log.New(io.Discard, "", 0)}
+	go func() {
+		if err := h.Serve(l); err != nil && !errors.Is(err, net.ErrClosed) && !errors.Is(err, http.ErrServerClosed) {
+			s.log("앱 서버가 멈춤: %v", err)
+		}
+	}()
+}
+
+// Close 는 서버를 닫는다.
+func (s *Server) Close() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	select {
+	case <-s.quit:
+	default:
+		close(s.quit)
+	}
+	for _, l := range s.listen {
+		l.Close()
+	}
+	s.listen = nil
+	s.keys.save()
+}
+
+// Outside 는 밖에서 여는 주소를 정한다. 빈 글이면 쓰지 않는다.
+func (s *Server) Outside(url string) {
+	s.mu.Lock()
+	s.outside = url
+	s.mu.Unlock()
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	defer func() {
+		if e := recover(); e != nil && e != http.ErrAbortHandler {
+			s.log("앱 서버 오류 %s %s: %v", r.Method, r.URL.Path, e)
+			http.Error(w, "", http.StatusInternalServerError)
+		}
+	}()
+	h := w.Header()
+	h.Set("Server", "MoveBox")
+	switch {
+	case r.URL.Path == "/hello": // 같은 Wi-Fi 에서 앱이 이 PC 를 다시 찾을 때 쓴다. 열쇠가 없어도 되고, 알려 주는 것은 번호뿐이다
+		_, _ = io.WriteString(w, s.keys.server())
+		return
+	case strings.HasPrefix(r.URL.Path, "/s/"):
+		s.share(w, r)
+		return
+	}
+	id, err := verify(r, time.Now(), s.keys.secret)
+	if err != nil {
+		s.keys.wrong(r)
+		s.refuse(w, r, err)
+		return
+	}
+	s.keys.seen(id, r, s.host)
+	if strings.HasPrefix(r.URL.Path, "/x/") {
+		s.extra.ServeHTTP(w, r)
+		return
+	}
+	s.s3(w, r)
+}
+
+func reply(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+// Fingerprint 는 QR 에 넣는 인증서의 지문이다. 앱은 이 지문이 아니면 연결하지 않는다.
+func (s *Server) Fingerprint() string { return s.print }
+
+func writeWhole(name string, data []byte) error {
+	temp := name + ".new"
+	if err := os.WriteFile(temp, data, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(temp, name)
+}
+
+func itoa(n int) string { return strconv.Itoa(n) }
+
+func in(dir, name string) string { return filepath.Join(dir, name) }

@@ -209,3 +209,10 @@ func (l *Ledger) Safe(it *library.Item) bool {
 	}
 	return len(it.Files) > 0
 }
+
+// Stem 은 옮긴 파일의 이름에서 확장자와 '_편집본' 을 떼어 낸다. 사진 한 장에서 나온 파일들은 이 줄기가 같다.
+func Stem(name string) (stem string, edited bool) {
+	base := strings.TrimSuffix(name, filepath.Ext(name))
+	stem = trimEdited(base)
+	return stem, stem != base
+}
