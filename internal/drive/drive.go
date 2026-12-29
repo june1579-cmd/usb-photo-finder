@@ -29,6 +29,8 @@ func (d Drive) TooBigForFAT(size int64) bool {
 // Same 은 다시 꽂은 것이 같은 드라이브인지 본다.
 func (d Drive) Same(o Drive) bool { return d.Serial == o.Serial && d.Network == o.Network }
 
+const enough = 1 << 30 // 이만큼도 남지 않은 드라이브는 저절로 고르지 않는다
+
 // Best 는 골라 둘 드라이브를 정한다. 지금 쓰는 것 → 지난번에 쓴 것 → 가장 큰 외장하드. PC 안의 디스크와 네트워크 드라이브는 사용자가 고를 때만 쓴다.
 func Best(all []Drive, now *Drive, lastSerial string) *Drive {
 	var best *Drive
@@ -48,7 +50,7 @@ func Best(all []Drive, now *Drive, lastSerial string) *Drive {
 		return best
 	}
 	for i := range all {
-		if d := &all[i]; d.External && !d.Camera && (best == nil || d.Total > best.Total) {
+		if d := &all[i]; d.External && !d.Camera && d.Free >= enough && (best == nil || d.Total > best.Total) {
 			best = d
 		}
 	}

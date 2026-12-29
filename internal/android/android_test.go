@@ -131,12 +131,18 @@ func TestPairsAndPictures(t *testing.T) {
 func TestMoveAndErase(t *testing.T) {
 	s, p, lib := plug(t, 120)
 	disk := filepath.Join(t.TempDir(), "갤럭시 사진")
+	cut := 10
 	run := func() (mover.Result, error) {
-		return mover.New(p, mover.OpenLedger(disk, p.Key()), mover.Options{Root: disk, Log: t.Logf}).Run(context.Background(), lib.Items)
+		m := mover.New(p, mover.OpenLedger(disk, p.Key()), mover.Options{Root: disk, Log: t.Logf})
+		m.OnItem = func(*library.Item) {
+			if cut--; cut == 0 { // 옮기다가 케이블이 빠진다
+				s.Plug(false)
+			}
+		}
+		return m.Run(context.Background(), lib.Items)
 	}
-	go func() { time.Sleep(60 * time.Millisecond); s.Plug(false) }() // 옮기다가 케이블이 빠진다
 	r, err := run()
-	if phone.CodeOf(err) != phone.Unplugged {
+	if phone.CodeOf(err) != phone.Unplugged || r.Items < 10 || r.Items == 120 {
 		t.Fatal(r.Items, err)
 	}
 	first := r.Items

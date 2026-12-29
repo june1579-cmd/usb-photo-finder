@@ -536,7 +536,9 @@ func (m *Mover) pass(ctx context.Context, lanes []phone.Port, hasher phone.Port,
 		defer wg.Done()
 		defer close(sent)
 		defer close(hashing)
-		m.request(ctx, lanes, tasks, simple, take, sent, hashing)
+		if err := m.request(ctx, lanes, tasks, simple, take, sent, hashing); err != nil {
+			cancel(err) // 청하지도 못했으면 남은 것을 두고 조용히 끝내지 않는다
+		}
 	}()
 	go func() { // 받기
 		defer wg.Done()
@@ -562,6 +564,9 @@ func (m *Mover) pass(ctx context.Context, lanes []phone.Port, hasher phone.Port,
 				}
 				m.got.Add(int64(p.want))
 				p.t.seen += int64(p.want)
+			}
+			if ctx.Err() != nil { // 멈춘 뒤에는 아무것도 넘기지 않는다. 하나라도 빠진 채 다음 것이 가면 안 된다
+				continue
 			}
 			select {
 			case ready <- p:
@@ -632,7 +637,8 @@ type seat struct {
 	call *phone.Call
 }
 
-func (m *Mover) request(ctx context.Context, lanes []phone.Port, tasks []*task, simple bool, take func() []byte, sent chan<- piece, hashing chan<- *task) {
+// request 는 파일을 차례로 청한다. 휴대폰과 이야기할 수 없게 되면 그 까닭을 돌려준다.
+func (m *Mover) request(ctx context.Context, lanes []phone.Port, tasks []*task, simple bool, take func() []byte, sent chan<- piece, hashing chan<- *task) error {
 	put := func(p piece) bool {
 		select {
 		case sent <- p:
@@ -667,7 +673,7 @@ func (m *Mover) request(ctx context.Context, lanes []phone.Port, tasks []*task, 
 		for next < len(tasks) && next-i < m.traits.Ahead {
 			seats, err := open(tasks[next])
 			if err != nil {
-				return
+				return err
 			}
 			opened = append(opened, seats)
 			next++
@@ -684,8 +690,7 @@ func (m *Mover) request(ctx context.Context, lanes []phone.Port, tasks []*task, 
 		}
 		if err != nil {
 			if phone.CodeOf(err) != "" {
-				put(piece{t: t, call: seats[0].call}) // 끊긴 것은 받는 쪽이 알아차린다
-				return
+				return err
 			}
 			reason := "read"
 			if phone.IsMissing(err) {
@@ -698,7 +703,7 @@ func (m *Mover) request(ctx context.Context, lanes []phone.Port, tasks []*task, 
 			}
 			t.phone <- nil
 			if !put(piece{t: t, end: true, bad: reason}) {
-				return
+				return nil
 			}
 			continue
 		}
@@ -707,7 +712,7 @@ func (m *Mover) request(ctx context.Context, lanes []phone.Port, tasks []*task, 
 		for off, k := int64(0), 0; off < t.file.Size; off, k = off+chunk, k+1 {
 			buf := take()
 			if buf == nil {
-				return
+				return nil
 			}
 			n := int(min(chunk, t.file.Size-off))
 			s, h := seats[k%len(seats)], handles[k%len(seats)]
@@ -720,19 +725,20 @@ func (m *Mover) request(ctx context.Context, lanes []phone.Port, tasks []*task, 
 				call, err = s.port.ReadAtCall(h, off, buf[:n])
 			}
 			if err != nil {
-				return
+				return err
 			}
 			if !put(piece{t: t, call: call, buf: buf, want: n}) {
-				return
+				return nil
 			}
 		}
 		for k, s := range seats {
 			s.port.CloseCall(handles[k])
 		}
 		if !put(piece{t: t, end: true}) {
-			return
+			return nil
 		}
 	}
+	return nil
 }
 
 // writer 는 디스크를 혼자 맡는다. 적기와 다시 읽기를 번갈아 해서 하드디스크 머리가 오가는 일을 줄인다.
@@ -756,10 +762,7 @@ func (w *writer) path(t *task, part bool) string {
 
 func (w *writer) run(ready <-chan piece, pool chan<- []byte) (err error) {
 	defer func() { // 받다 만 파일을 치운다
-		if w.f != nil {
-			w.f.Close()
-			os.Remove(w.path(w.cur, true))
-		}
+		w.drop()
 		for _, t := range w.batch {
 			os.Remove(w.path(t, true))
 		}
@@ -854,12 +857,17 @@ func (w *writer) end(t *task) error {
 }
 
 func (w *writer) finish() error {
-	if w.f != nil { // 지금 받던 파일은 버린다
+	w.drop()
+	return w.verify()
+}
+
+// drop 은 지금 받던 파일을 버린다.
+func (w *writer) drop() {
+	if w.f != nil {
 		w.f.Close()
 		os.Remove(w.path(w.cur, true))
 		w.f, w.cur = nil, nil
 	}
-	return w.verify()
 }
 
 // verify 는 적은 것을 디스크에서 다시 읽어 견준다. 아직 받는 중인 큰 파일도 적은 데까지는 미리 읽어 둔다.

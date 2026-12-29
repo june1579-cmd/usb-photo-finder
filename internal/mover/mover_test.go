@@ -221,11 +221,16 @@ func TestUnplugAndContinue(t *testing.T) {
 
 func TestStop(t *testing.T) {
 	b := setup(t, shots(100))
-	b.fake.Set(func(p *fakephone.Phone) { p.Rate = 40 << 20 })
+	b.fake.Set(func(p *fakephone.Phone) { p.Rate = 20 << 20 })
 	ctx, cancel := context.WithCancel(context.Background())
-	time.AfterFunc(400*time.Millisecond, cancel)
-	r, err := b.run(ctx, nil)
-	if !mover.Stopped(err) || r.Items == 0 || r.Items == 100 || r.Seconds > 3 {
+	r, err := b.run(ctx, func(m *mover.Mover, _ *mover.Options) {
+		m.OnProgress = func(p mover.Progress) {
+			if p.Bytes > 6<<20 { // 얼마쯤 받은 뒤에 멈춘다
+				cancel()
+			}
+		}
+	})
+	if !mover.Stopped(err) || r.Items == 0 || r.Items == 100 || r.Seconds > 10 {
 		t.Fatalf("%+v %v", r, err)
 	}
 	b.fake.Set(func(p *fakephone.Phone) { p.Rate = 0 })

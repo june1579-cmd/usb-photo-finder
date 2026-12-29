@@ -30,7 +30,7 @@ const hand = what => fetch(`${control}/${what}`);
   console.log(`      허용에서 목록까지 ${((Date.now() - at) / 1000).toFixed(1)}초`);
   check('외장하드가 없으면 PC 의 드라이브를 고르게 한다', await waitText('guideTitle', '어디에 옮길까요?'), await text('guideTitle'));
   await shot('2-어디에');
-  await p.click('#guideDrives button >> nth=0');
+  await p.locator('#guideDrives button', { hasText: '(C:)' }).click();
   await p.waitForSelector('#work:not([hidden]) .pic img', { timeout: 60000 });
   const walk = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]);
   const hidden = /\/\.|\/Android\/|\/Music\/|숨긴 폴더|빈 파일|\.pdf$/;
