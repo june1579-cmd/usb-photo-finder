@@ -127,6 +127,7 @@ jobs:
           tag_name: movebox-latest
           target_commitish: movebox
           name: 무브박스 ${{ env.VER }}
+          prerelease: true # main 의 내려받기와 섞이지 않게 한다
           make_latest: false
           files: |
             MoveBox.zip
