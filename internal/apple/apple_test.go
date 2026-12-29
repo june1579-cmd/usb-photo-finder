@@ -3,6 +3,7 @@ package apple_test
 import (
 	"bytes"
 	"crypto/sha1"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -85,6 +86,24 @@ func TestTalk(t *testing.T) {
 		if err = a.ReadFile("/DCIM/100APPLE/IMG_0001.MOV", 1<<30, &got, nil); err != nil || !bytes.Equal(got.Bytes(), data) {
 			t.Fatal(got.Len(), err)
 		}
+		f, err := a.Open("/DCIM/100APPLE/IMG_0001.MOV")
+		if err != nil {
+			t.Fatal(err)
+		}
+		part := make([]byte, 1<<21)
+		if n, err := f.ReadAt(part, 1234567); n != len(part) || err != nil || !bytes.Equal(part, data[1234567:1234567+len(part)]) {
+			t.Fatal(n, err)
+		}
+		if n, err := f.ReadAt(part, int64(len(data)-9)); n != 9 || err != io.EOF || !bytes.Equal(part[:9], data[len(data)-9:]) {
+			t.Fatal(n, err)
+		}
+		f.Close()
+		fake.Set(func(p *fakephone.Phone) { p.NoReadAt = true }) // 자리를 대고 읽을 줄 모르는 오래된 iOS
+		got.Reset()
+		if err = a.ReadFile("/DCIM/100APPLE/IMG_0001.MOV", 1<<30, &got, nil); err != nil || !bytes.Equal(got.Bytes(), data) {
+			t.Fatal(got.Len(), err)
+		}
+		fake.Set(func(p *fakephone.Phone) { p.NoReadAt = false })
 		sum, err := a.Hash("/DCIM/100APPLE/IMG_0001.MOV")
 		want := sha1.Sum(data)
 		if err != nil || !bytes.Equal(sum, want[:]) {

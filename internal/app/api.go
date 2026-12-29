@@ -16,6 +16,7 @@ import (
 	"movebox/internal/apple"
 	"movebox/internal/drive"
 	"movebox/internal/library"
+	"movebox/internal/preview"
 )
 
 // 화면에 넘기는 사진 하나의 표시
@@ -264,6 +265,7 @@ func (a *App) smallPicture(files *apple.AFC, it *library.Item, busy bool) ([]byt
 			}
 			var b bytes.Buffer
 			if files.ReadFile(it.ThumbAt+"/"+n, 4<<20, &b, nil) == nil && b.Len() > 100 {
+				a.fromPhone.Add(1)
 				return b.Bytes(), "image/jpeg"
 			}
 		}
@@ -284,6 +286,23 @@ func (a *App) smallPicture(files *apple.AFC, it *library.Item, busy bool) ([]byt
 		if files.ReadFile(f.Path, 6<<20, &b, nil) == nil {
 			return b.Bytes(), kind
 		}
+	}
+	if busy && it.Video { // 옮기는 동안에는 동영상을 푸는 데 힘을 쓰지 않는다
+		return nil, ""
+	}
+	a.making <- struct{}{} // 한꺼번에 둘까지만 만들어 PC 가 버벅이지 않게 한다
+	defer func() { <-a.making }()
+	src, err := files.Open(f.Path)
+	if err == nil {
+		defer src.Close()
+		var b []byte
+		if b, err = preview.Make(f.Path, src, f.Size); err == nil {
+			a.fromFile.Add(1)
+			return b, "image/jpeg"
+		}
+	}
+	if a.without.Add(1) <= 5 {
+		a.log.Printf("작은 사진을 만들지 못함: %s (%v)", f.Path, err)
 	}
 	return nil, ""
 }

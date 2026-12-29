@@ -31,6 +31,20 @@ const check = (name, ok, more = '') => { console.log(`${ok ? '정상' : '문제'
   check('아이폰의 사진이 모두 옮길 것으로 나온다', all > 180 && await count('tabDone').catch(() => 0) === 0, String(all));
   await snap('1-고르기');
 
+  // 사진 앱의 작은 사진이 없는 HEIC 는 원본에서 만들어 보여 준다
+  const list = await (await p.request.get(base + '/api/items')).json();
+  const dcim = path.join(work, 'media', 'DCIM'), small = path.join(work, 'media', 'PhotoData', 'Thumbnails', 'V2', 'DCIM');
+  let made = 0, blank = 0, wrong = [];
+  for (let i = 0; i < list.items.length; i++) {
+    const name = list.items[i][0], dir = fs.readdirSync(dcim).find(d => fs.existsSync(path.join(dcim, d, name)));
+    if (!dir || fs.existsSync(path.join(small, dir, name))) continue;
+    const real = fs.readFileSync(path.join(dcim, dir, name)).subarray(4, 12).toString() === 'ftypheic';
+    const r = await p.request.get(`${base}/thumb/${list.v}/${i}`), b = await r.body();
+    if (real ? r.status() === 200 && b[0] === 0xFF && b[1] === 0xD8 && b.length > 1000 : r.status() === 404) real ? made++ : blank++;
+    else wrong.push(`${name} ${r.status()}`);
+  }
+  check('작은 사진이 없으면 원본에서 만든다', made > 2 && !wrong.length, `만듦 ${made}, 없음 ${blank}, 틀림 ${wrong}`);
+
   await p.click('#kinds [data-kind=video]');
   const videos = await count('barText');
   await p.click('#kinds [data-kind=photo]');

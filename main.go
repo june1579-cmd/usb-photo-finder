@@ -40,13 +40,14 @@ func main() {
 	if base, err := os.UserCacheDir(); err == nil {
 		data = filepath.Join(base, "MoveBox", "WebView")
 	}
-	var window context.Context
+	d := &desk{ready: make(chan struct{})}
+	core.Start(d) // 창이 그려지는 동안 아이폰 목록을 읽어 둔다
 	err = wails.Run(&options.App{
 		Title: title, Width: 1180, Height: 780, MinWidth: 960, MinHeight: 600,
 		BackgroundColour:   options.NewRGB(7, 59, 64),
 		AssetServer:        &assetserver.Options{Assets: page, Handler: core.Handler()},
-		SingleInstanceLock: &options.SingleInstanceLock{UniqueId: "movebox-5b1f7f0e", OnSecondInstanceLaunch: func(options.SecondInstanceData) { front(window) }},
-		OnStartup:          func(ctx context.Context) { window = ctx; core.Start(desk{ctx}) },
+		SingleInstanceLock: &options.SingleInstanceLock{UniqueId: "movebox-5b1f7f0e", OnSecondInstanceLaunch: func(options.SecondInstanceData) { d.front() }},
+		OnStartup:          func(ctx context.Context) { d.ctx = ctx; close(d.ready) },
 		OnBeforeClose: func(ctx context.Context) bool {
 			if !core.Busy() {
 				return false
@@ -66,17 +67,20 @@ func main() {
 	}
 }
 
-func front(ctx context.Context) {
-	if ctx != nil {
-		runtime.WindowUnminimise(ctx)
-		runtime.WindowShow(ctx)
-	}
+// desk 는 창이 해 주는 일이다. 창이 열리기 전에 부르면 열릴 때까지 기다린다.
+type desk struct {
+	ready chan struct{}
+	ctx   context.Context
 }
 
-// desk 는 창이 해 주는 일이다.
-type desk struct{ ctx context.Context }
+func (d *desk) front() {
+	<-d.ready
+	runtime.WindowUnminimise(d.ctx)
+	runtime.WindowShow(d.ctx)
+}
 
-func (d desk) PickFolder(head, start string) string {
+func (d *desk) PickFolder(head, start string) string {
+	<-d.ready
 	picked, err := runtime.OpenDirectoryDialog(d.ctx, runtime.OpenDialogOptions{Title: head, DefaultDirectory: start, CanCreateDirectories: true})
 	if err != nil {
 		return ""
@@ -84,7 +88,8 @@ func (d desk) PickFolder(head, start string) string {
 	return picked
 }
 
-func (d desk) Title(text string) {
+func (d *desk) Title(text string) {
+	<-d.ready
 	if text == "" {
 		text = title
 	} else {
@@ -100,7 +105,7 @@ var (
 )
 
 // Attention 은 다른 일을 하던 사용자에게 작업 표시줄을 깜박여 끝났음을 알린다.
-func (d desk) Attention() {
+func (d *desk) Attention() {
 	class, _ := windows.UTF16PtrFromString(windowClass)
 	h, _, _ := findWindow.Call(uintptr(unsafe.Pointer(class)), 0)
 	if h == 0 {

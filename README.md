@@ -19,6 +19,7 @@
 | --- | --- |
 | `internal/apple` | Apple 서비스(127.0.0.1:27015)를 거쳐 아이폰의 사진 폴더를 읽습니다. 여러 조각을 한꺼번에 청해 케이블을 놀리지 않습니다. |
 | `internal/library` | 사진 목록을 만듭니다. 찍은 때, 라이브 포토의 짝, 편집본, 숨김, 휴지통을 가립니다. |
+| `internal/preview` | 사진 앱의 작은 사진을 볼 수 없을 때, 원본의 앞부분만 읽어 HEIC 와 동영상의 작은 사진을 만듭니다. |
 | `internal/mover` | 옮기고, 다시 읽어 견주고, 외장하드의 `.movebox/moved.jsonl` 에 적습니다. |
 | `internal/wpd`, `internal/erase` | Windows 의 휴대용 장치 기능으로 지웁니다. 같은 파일인지 확실하지 않으면 지우지 않습니다. |
 | `internal/app` | 연결 상태를 살피고 화면과 이야기합니다. |
@@ -33,5 +34,5 @@
 ```
 go test ./internal/...
 go build -o devserver ./cmd/devserver && node tests/ui.cjs ./devserver shots   # 화면을 처음부터 끝까지 눌러 보기
-GOOS=windows go build -tags desktop,production -ldflags "-H windowsgui" -o MoveBox.exe .
+GOOS=windows go build -tags desktop,production,noasm -ldflags "-H windowsgui" -o MoveBox.exe .
 ```

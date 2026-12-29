@@ -426,6 +426,9 @@ func (a *AFC) ReadFile(path string, limit int64, w io.Writer, progress func(done
 		p := queue[0]
 		queue = queue[1:]
 		body, err := p.call.Wait()
+		if no := Status(0); done == 0 && errors.As(err, &no) { // 자리를 대고 읽을 줄 모르는 오래된 iOS
+			return a.readPlain(path, st.Size, w, progress)
+		}
 		if err != nil {
 			return err
 		}
@@ -443,24 +446,93 @@ func (a *AFC) ReadFile(path string, limit int64, w io.Writer, progress func(done
 	return nil
 }
 
+// readPlain 은 처음부터 차례로 읽는다.
+func (a *AFC) readPlain(path string, size int64, w io.Writer, progress func(done, total int64)) error {
+	f, err := a.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	buf := make([]byte, 512<<10)
+	for done := int64(0); done < size; {
+		c, err := a.ReadCall(f.handle, buf[:min(int64(len(buf)), size-done)])
+		if err != nil {
+			return err
+		}
+		body, err := c.Wait()
+		if err == nil && len(body) == 0 {
+			err = io.ErrUnexpectedEOF
+		}
+		if err == nil {
+			_, err = w.Write(body)
+		}
+		if err != nil {
+			return err
+		}
+		done += int64(len(body))
+		if progress != nil {
+			progress(done, size)
+		}
+	}
+	return nil
+}
+
 // ReadHead 는 파일의 앞부분만 읽는다.
 func (a *AFC) ReadHead(path string, n int, w io.Writer) error {
-	open, err := a.OpenCall(path)
+	f, err := a.Open(path)
 	if err != nil {
 		return err
 	}
-	h, err := open.Handle()
-	if err != nil {
-		return err
+	defer f.Close()
+	b := make([]byte, n)
+	got, err := f.ReadAt(b, 0)
+	if got > 0 && err == io.EOF {
+		err = nil
 	}
-	defer a.CloseCall(h)
-	c, err := a.ReadAtCall(h, 0, make([]byte, n))
-	if err != nil {
-		return err
-	}
-	body, err := c.Wait()
 	if err == nil {
-		_, err = w.Write(body)
+		_, err = w.Write(b[:got])
 	}
 	return err
 }
+
+// File 은 아무 자리나 읽을 수 있게 연 파일이다.
+type File struct {
+	a      *AFC
+	handle uint64
+}
+
+// Open 은 파일을 연다. 다 쓰면 Close 를 부른다.
+func (a *AFC) Open(path string) (*File, error) {
+	c, err := a.OpenCall(path)
+	if err != nil {
+		return nil, err
+	}
+	h, err := c.Handle()
+	if err != nil {
+		return nil, err
+	}
+	return &File{a, h}, nil
+}
+
+// ReadAt 은 io.ReaderAt 이다.
+func (f *File) ReadAt(p []byte, off int64) (int, error) {
+	done := 0
+	for done < len(p) {
+		c, err := f.a.ReadAtCall(f.handle, off+int64(done), p[done:min(len(p), done+1<<20)])
+		if err != nil {
+			return done, err
+		}
+		body, err := c.Wait()
+		if err != nil {
+			return done, err
+		}
+		if len(body) == 0 {
+			return done, io.EOF
+		}
+		done += copy(p[done:], body) // 답은 이미 그 자리에 들어 있지만, 아니어도 맞게 한다
+	}
+	return done, nil
+}
+
+// Close 는 파일을 닫는다.
+func (f *File) Close() { f.a.CloseCall(f.handle) }

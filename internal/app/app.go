@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"movebox/internal/apple"
@@ -147,21 +148,24 @@ type App struct {
 	thumbLock sync.Mutex
 	thumbTry  time.Time
 	noThumb   sync.Once
+	making    chan struct{}
+	fromPhone atomic.Int32 // 작은 사진을 어디서 얻었는지 센다(기록에만 쓴다)
+	fromFile  atomic.Int32
+	without   atomic.Int32
 }
 
 // New 는 프로그램을 준비한다. dir 은 프로그램 폴더다.
 func New(dir string) *App {
 	h := home(dir)
-	a := &App{log: openLog(h), home: h, temp: os.TempDir(), quit: make(chan struct{})}
+	a := &App{log: openLog(h), home: h, temp: os.TempDir(), quit: make(chan struct{}), making: make(chan struct{}, 2)}
 	a.st = state{Phase: PhasePhone, Version: Version, Settings: loadSettings(h)}
 	a.log.Printf("시작: 무브박스 %s · %s · %s", Version, systemName(), h)
 	return a
 }
 
-// Start 는 창이 열린 뒤에 부른다.
+// Start 는 아이폰과 드라이브를 살피기 시작한다.
 func (a *App) Start(desk Desk) {
 	a.desk = desk
-	a.lookDrives()
 	go a.watchPhone()
 	go a.watchDrives()
 }
@@ -177,7 +181,7 @@ func (a *App) Close() {
 	for i := 0; i < 80 && a.Busy(); i++ { // 다 받은 파일의 검사를 마칠 틈을 준다
 		time.Sleep(100 * time.Millisecond)
 	}
-	a.log.Printf("끝")
+	a.log.Printf("끝 · 작은 사진: 사진 앱에서 %d · 원본에서 만듦 %d · 없음 %d", a.fromPhone.Load(), a.fromFile.Load(), a.without.Load())
 }
 
 // Busy 는 옮기거나 지우는 중인지 본다.
@@ -206,6 +210,7 @@ func (a *App) sleep(d time.Duration) bool {
 
 func (a *App) watchDrives() {
 	last := drive.Letters()
+	a.lookDrives()
 	for a.sleep(1200 * time.Millisecond) {
 		if now := drive.Letters(); now != last {
 			last = now

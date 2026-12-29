@@ -28,7 +28,19 @@ type row struct {
 const listLimit = 4 << 30
 
 // readList 는 사진 앱의 목록을 잠시 내려받아 읽는다. 폴더 → 파일 이름(소문자) → 줄.
-func readList(a *apple.AFC, temp string, progress Progress) (map[string]map[string]row, error) {
+// 아이폰은 충전하는 동안 사진을 정리하느라 이 목록을 고쳐 쓰곤 한다. 받는 사이에 바뀌었으면 다시 받는다.
+func readList(a *apple.AFC, temp string, progress Progress) (rows map[string]map[string]row, err error) {
+	for try := 1; ; try++ {
+		before, e1 := a.Stat(photoData + "/Photos.sqlite")
+		rows, err = copyList(a, temp, progress)
+		after, e2 := a.Stat(photoData + "/Photos.sqlite")
+		if a.Err() != nil || e1 != nil || e2 != nil || try == 3 || (err == nil && before == after) {
+			return rows, err
+		}
+	}
+}
+
+func copyList(a *apple.AFC, temp string, progress Progress) (map[string]map[string]row, error) {
 	dir, err := os.MkdirTemp(temp, "list")
 	if err != nil {
 		return nil, err

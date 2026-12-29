@@ -43,6 +43,10 @@ const log = path.join(home, 'movebox_log.txt');
   check('드라이브와 폴더를 기억한다', (await text('driveNote')).includes(folder), await text('driveNote'));
   const all = await count('tabTodo');
   check('목록이 나온다', all > 200, String(all));
+  for (let y = 0; y < 9000; y += 300) { await p.evaluate(y => { document.getElementById('grid').scrollTop = y; }, y); await sleep(80); }
+  await sleep(1500);
+  await shot('1-끝까지 내림');
+  await p.evaluate(() => { document.getElementById('grid').scrollTop = 0; });
   await p.click('#go');
   await waitText('goingTitle', '옮기는 중', 15000);
   await sleep(2500);
@@ -77,11 +81,13 @@ const log = path.join(home, 'movebox_log.txt');
   check('숨긴 사진만 아이폰에 남는다', left.length > 0 && left.length < 12, String(left.length));
   check('외장하드의 복사본은 그대로다', walk(disk).filter(f => !f.includes('.movebox')).length === copies.length);
 
-  console.log('---- 기록 ----\n' + fs.readFileSync(log, 'utf8'));
-  fs.copyFileSync(log, path.join(out, 'movebox_log.txt'));
   execFileSync('taskkill', ['/PID', String(app.pid)]); // 창 닫기 단추와 같은 신호
   for (let i = 0; i < 40 && gone === null; i++) await sleep(250);
   check('창을 닫으면 끝난다', gone === 0, String(gone));
+  const said = fs.readFileSync(log, 'utf8');
+  console.log('---- 기록 ----\n' + said);
+  fs.copyFileSync(log, path.join(out, 'movebox_log.txt'));
+  check('사진 앱의 작은 사진이 없으면 원본에서 만든다', +(/원본에서 만듦 (\d+)/.exec(said) || [])[1] > 0);
   phone.kill();
   fs.rmSync(path.join(drive, 'movebox-test'), { recursive: true, force: true });
   fs.rmSync(work, { recursive: true, force: true });

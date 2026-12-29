@@ -1,7 +1,9 @@
 package fakephone
 
 import (
+	"bytes"
 	"database/sql"
+	"encoding/binary"
 	"fmt"
 	"hash/fnv"
 	"image"
@@ -16,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gen2brain/h265/heic"
 	_ "modernc.org/sqlite"
 )
 
@@ -38,6 +41,7 @@ type Shot struct {
 	Where   string // DCIM 밖의 자리(PhotoData/CPLAssets/group1). Name 은 그 안의 이름
 	Origin  string // 원래 이름
 	Thumb   bool
+	Real    bool // 속까지 진짜 HEIC. 사진 앱의 작은 사진이 없을 때를 시험한다
 	Sparse  bool // 자리만 차지하는 빈 파일(화면을 시험할 때 디스크를 아낀다)
 }
 
@@ -79,6 +83,11 @@ func Build(root string, shots []Shot, list bool) error {
 		if !s.NoFile {
 			if err := file(dir+"/"+s.Name, s.Size, s.Taken); err != nil {
 				return err
+			}
+			if s.Real {
+				if err := realPhoto(filepath.Join(root, filepath.FromSlash(dir), s.Name), i, s); err != nil {
+					return err
+				}
 			}
 			if s.Live > 0 {
 				if err := file(dir+"/"+base+".MOV", s.Live, s.Taken); err != nil {
@@ -188,11 +197,37 @@ func photosList(root string, shots []Shot) error {
 	return nil
 }
 
-// thumb 은 바다와 하늘 그림으로 작은 사진을 만든다.
+// thumb 은 사진 앱이 만들어 두는 작은 사진이다.
 func thumb(name string, seed int, s Shot) error {
 	if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
 		return err
 	}
+	f, err := os.Create(name)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return jpeg.Encode(f, scene(seed, s), &jpeg.Options{Quality: 80})
+}
+
+// realPhoto 는 속까지 진짜인 HEIC 를 크기에 맞춰 적는다.
+func realPhoto(name string, seed int, s Shot) error {
+	var b bytes.Buffer
+	if err := heic.Encode(&b, scene(seed, s)); err != nil {
+		return err
+	}
+	if rest := s.Size - b.Len(); rest >= 8 {
+		b.Write(append(binary.BigEndian.AppendUint32(nil, uint32(rest)), "free"...))
+		b.Write(make([]byte, rest-8))
+	}
+	if err := os.WriteFile(name, b.Bytes(), 0o644); err != nil {
+		return err
+	}
+	return os.Chtimes(name, s.Taken, s.Taken)
+}
+
+// scene 은 바다와 하늘 그림이다.
+func scene(seed int, s Shot) image.Image {
 	r := rand.New(rand.NewSource(int64(seed)*7919 + 13))
 	w, h := 256, 192
 	if s.Screen || r.Intn(3) == 0 {
@@ -237,12 +272,7 @@ func thumb(name string, seed int, s Shot) error {
 			img.SetRGBA(x, y, c)
 		}
 	}
-	f, err := os.Create(name)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	return jpeg.Encode(f, img, &jpeg.Options{Quality: 80})
+	return img
 }
 
 // Album 은 화면을 시험할 때 쓸 그럴듯한 사진첩이다.
@@ -280,6 +310,8 @@ func Album(n, months int) []Shot {
 				s.Hidden = true
 			case r.Intn(60) == 0:
 				s.Thumb = false
+			case r.Intn(25) == 0:
+				s.Thumb, s.Real = false, true
 			}
 			num++
 			out = append(out, s)

@@ -3,6 +3,8 @@ module movebox
 go 1.26.0
 
 require (
+	github.com/gen2brain/h264 v0.1.3
+	github.com/gen2brain/h265 v0.3.4
 	github.com/wailsapp/wails/v2 v2.17.6
 	golang.org/x/sys v0.51.0
 	howett.net/plist v1.0.2-0.20250314012144-ee69052608d9

@@ -35,7 +35,7 @@ jobs:
         run: |
           $env:FAKE_WPD_DLL = "$PWD\fake_wpd.dll"; $env:MOVEBOX_REAL_WPD = "1"
           go test -count=1 -v ./internal/wpd; if ($LASTEXITCODE) { throw "wpd" }
-          go test -count=1 ./internal/...; if ($LASTEXITCODE) { throw "시험 실패" }
+          go test -tags noasm -count=1 ./internal/...; if ($LASTEXITCODE) { throw "시험 실패" }
 
       - name: 외장하드에 흔한 형식으로 시험 (exFAT, FAT32)
         shell: pwsh
@@ -56,7 +56,7 @@ jobs:
           go install github.com/tc-hib/go-winres@v0.3.3
           go-winres make --in winres/winres.json --arch amd64 --file-version $ver --product-version $ver
           $ld = "-s -w -H windowsgui -X movebox/internal/app.Version=$ver"
-          go build -tags "desktop,production" -trimpath -ldflags $ld -o out/MoveBox.exe .; if ($LASTEXITCODE) { throw "빌드 실패" }
+          go build -tags "desktop,production,noasm" -trimpath -ldflags $ld -o out/MoveBox.exe .; if ($LASTEXITCODE) { throw "빌드 실패" }
           # 시험용은 같은 코드에 두 가지만 더한다: 가짜 장치(testhook), 화면을 눌러 볼 수 있는 창구(9333)
           Copy-Item (go list -m -f '{{.Dir}}' github.com/wailsapp/go-webview2) "$env:RUNNER_TEMP/webview2" -Recurse
           $file = "$env:RUNNER_TEMP/webview2/pkg/edge/create_env_go.go"; Set-ItemProperty $file IsReadOnly $false
@@ -66,8 +66,8 @@ jobs:
           Set-Content $file $new -NoNewline
           Copy-Item go.mod "$env:RUNNER_TEMP/test.mod"; Copy-Item go.sum "$env:RUNNER_TEMP/test.sum"
           go mod edit "-replace=github.com/wailsapp/go-webview2=$env:RUNNER_TEMP/webview2" "$env:RUNNER_TEMP/test.mod"
-          go build "-modfile=$env:RUNNER_TEMP/test.mod" -tags "desktop,production,testhook" -trimpath -ldflags $ld -o out/test/MoveBox-test.exe .; if ($LASTEXITCODE) { throw "빌드 실패" }
-          go build -o out/test/fakephone.exe ./cmd/fakephone
+          go build "-modfile=$env:RUNNER_TEMP/test.mod" -tags "desktop,production,testhook,noasm" -trimpath -ldflags $ld -o out/test/MoveBox-test.exe .; if ($LASTEXITCODE) { throw "빌드 실패" }
+          go build -tags noasm -o out/test/fakephone.exe ./cmd/fakephone
           Get-ChildItem out -Recurse -File | Format-Table Name, Length
 
       - name: 진짜 프로그램으로 처음부터 끝까지 (가짜 아이폰, exFAT 드라이브)
