@@ -310,7 +310,7 @@ function period(a, b) {
 
 // ---------------------------------------------------------------- 그리기
 
-const views = ['guide', 'work', 'going', 'ending'];
+const views = ['guide', 'work', 'going', 'ending', 'cloud'];
 function view(name) { for (const v of views) show($(v), v === name); }
 
 function draw() {
@@ -318,6 +318,10 @@ function draw() {
   dress(wish.lang || S.settings.lang, wish.theme || S.settings.theme); speak();
   route();
   const busy = S.phase === 'moving' || S.phase === 'erasing';
+  const apart = cloudOpen && !busy; // 아이폰 앱의 서버 화면
+  $('cloudButton').setAttribute('aria-pressed', apart);
+  $('cloudButton').classList.toggle('on', S.cloud.on);
+  if (apart) { view('cloud'); cloud(); show($('bar'), false); return; }
   if (busy) { view('going'); going(); }
   else if (S.result) { view('ending'); ending(); }
   else if (S.phase !== 'ready' || !S.drive || !S.counted || !S.library) { view('guide'); guide(); }

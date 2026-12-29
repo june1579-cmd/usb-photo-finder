@@ -23,6 +23,7 @@ type Settings struct {
 	Hidden    bool              `json:"hidden"`           // 숨긴 사진도 옮김
 	Lang      string            `json:"lang"`             // ko, en
 	Theme     string            `json:"theme"`            // 색상
+	Cloud     CloudSettings     `json:"cloud"`            // 아이폰 앱의 서버
 }
 
 // Themes 는 고를 수 있는 색상과, 창이 열리는 동안 보일 바탕색이다. 색 하나하나는 frontend/themes.css 에 있다.

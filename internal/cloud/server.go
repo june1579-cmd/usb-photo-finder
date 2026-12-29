@@ -144,6 +144,9 @@ func (s *Server) nudge() {
 // Nudge 는 케이블로 옮긴 사진이 생겼으니 색인을 새로 하라고 알린다.
 func (s *Server) Nudge() { s.nudge() }
 
+// Counted 는 앱에서 볼 수 있는 사진의 수와, 아직 목록에 올리지 못한 수다.
+func (s *Server) Counted() (ready, waiting int) { return s.index.progress() }
+
 const firstPort = 28460
 
 // Open 은 네트워크에 연다. want 는 지난번에 쓴 자리다.

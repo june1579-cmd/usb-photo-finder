@@ -6,6 +6,7 @@
 <title>MoveBox</title>
 <link rel="stylesheet" href="themes.css">
 <link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="cloud.css">
 <script src="text.js"></script>
 </head>
 <body>
@@ -24,6 +25,9 @@
     <p id="driveNote"></p>
     <div class="tank" id="driveTank" role="img"></div>
   </section>
+  <button class="toapp" id="cloudButton" aria-pressed="false">
+    <svg viewBox="0 0 24 24"><rect x="4" y="3" width="10" height="18" rx="2.5"/><path d="M8 18h2M17.5 8.5a5 5 0 0 1 0 7M20 6a8.5 8.5 0 0 1 0 12"/></svg><span data-t="cloudTab"></span>
+  </button>
   <button class="gear" id="gear" data-a="settings" aria-haspopup="true" aria-expanded="false">
     <svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>
   </button>
@@ -75,6 +79,48 @@
     <div class="grid" id="grid" tabindex="0" data-a="grid"><div class="sheet" id="sheet"></div><div class="empty" id="empty" hidden></div></div>
   </section>
 
+  <section id="cloud" class="cloud" hidden>
+    <div class="cl-main">
+      <div class="cl-top">
+        <div><h2 id="clTitle"></h2><p id="clLead"></p></div>
+        <button class="main" id="clPower"></button>
+      </div>
+      <p class="cl-warn" id="clWarn" hidden><span id="clWarnText"></span><button id="clWarnDo"></button></p>
+      <div class="cl-row">
+        <h3 data-t="clKeep"></h3>
+        <div><b id="clDrive"></b><p id="clDriveNote"></p></div>
+        <div class="cl-acts"><button id="clDrivePick" data-t="clChange"></button><button id="clOpen" data-t="clOpen"></button></div>
+      </div>
+      <div class="cl-row" id="clPhonesRow">
+        <h3 data-t="clPhones"></h3>
+        <ul id="clPhones"></ul>
+        <div class="cl-acts"><button id="clAdd" data-t="clAdd"></button></div>
+      </div>
+      <div class="cl-row" id="clOutRow">
+        <h3 data-t="clOut"></h3>
+        <div><b id="clOutState"></b><p id="clOutNote"></p></div>
+        <div class="cl-acts"><button id="clOutDo" hidden></button><button class="switch" role="switch" id="clOutOn" data-a="clOut"></button></div>
+      </div>
+      <div class="cl-row">
+        <h3 data-t="clBackup"></h3>
+        <div><b id="clBackupState"></b><p id="clBackupNote"></p><div class="track" id="clBackupTrack" hidden><b></b></div></div>
+        <div class="cl-acts"><button id="clBackupDo"></button><button id="clRestore" data-t="clRestore"></button></div>
+      </div>
+      <div class="cl-row" id="clAutoRow">
+        <h3 data-t="clAuto"></h3>
+        <div><p data-t="clAutoNote"></p></div>
+        <div class="cl-acts"><button class="switch" role="switch" id="clAutoOn" data-a="clAuto"></button></div>
+      </div>
+    </div>
+    <aside class="cl-side" id="clSide">
+      <div class="cl-code" id="clCode" hidden><svg id="clQR" shape-rendering="crispEdges" role="img" data-a="clQR"><path/></svg></div>
+      <h3 id="clSideTitle"></h3>
+      <ol id="clSteps"></ol>
+      <p class="fine" id="clSideNote"></p>
+      <button class="plain" id="clCodeClose" data-t="clClose" hidden></button>
+    </aside>
+  </section>
+
   <section id="going" class="going" hidden>
     <div class="top slim"><div class="chart" id="chart2" aria-hidden="true"><div class="bars" id="bars2"></div><div class="years" id="years2"></div></div></div>
     <div class="meter">
@@ -114,6 +160,20 @@
   <p id="howSafe"></p>
   <div class="acts"><button class="main" id="howOk" data-t="ok"></button></div>
 </dialog>
+<dialog id="clDrives">
+  <h2 data-t="clPickTitle"></h2>
+  <p data-t="clPickText"></p>
+  <div class="choices" id="clDriveList"></div>
+  <div class="acts"><button id="clDrivesNo" data-t="cancel"></button></div>
+</dialog>
+
+<dialog id="clHow">
+  <h2 data-t="clRestoreTitle"></h2>
+  <p data-t="clRestoreText"></p>
+  <ol id="clRestoreSteps"></ol>
+  <div class="acts"><button class="main" id="clHowGo" data-t="clRestoreGo"></button><button id="clHowNo" data-t="cancel"></button></div>
+</dialog>
 <script src="app.js"></script>
+<script src="cloud.js"></script>
 </body>
 </html>

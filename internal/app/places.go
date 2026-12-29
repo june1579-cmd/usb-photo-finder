@@ -17,6 +17,15 @@ import (
 func (a *App) watchDrives() {
 	last := drive.Letters()
 	a.lookDrives()
+	a.mu.Lock()
+	on := a.st.Settings.Cloud.On
+	a.mu.Unlock()
+	if on {
+		if err := a.cloudOn(); err != nil {
+			a.log.Printf("앱 서버를 열지 못함: %v", err)
+			a.set(func(s *state) { s.Cloud.Problem = "open" })
+		}
+	}
 	for a.sleep(1200 * time.Millisecond) {
 		if now := drive.Letters(); now != last {
 			last = now
@@ -42,6 +51,7 @@ func (a *App) lookDrives() {
 	if !busy {
 		go a.settle()
 	}
+	a.cloudDrive()
 }
 
 func describe(d *drive.Drive) string {

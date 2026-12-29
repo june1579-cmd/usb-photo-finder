@@ -12,10 +12,12 @@ import (
 	"sync"
 	"time"
 
+	"movebox/internal/cloud"
 	"movebox/internal/drive"
 	"movebox/internal/erase"
 	"movebox/internal/library"
 	"movebox/internal/mover"
+	"movebox/internal/outside"
 	"movebox/internal/phone"
 )
 
@@ -139,6 +141,7 @@ type state struct {
 	Starting bool          `json:"starting"` // Apple 기기 앱을 여는 중
 	NoApple  bool          `json:"noApple"`  // 이 PC 에 Apple 창구가 없다. 아이폰을 꽂아도 보이지 않는다
 	Counted  bool          `json:"counted"`  // 이미 옮긴 것을 다 셈
+	Cloud    cloudInfo     `json:"cloud"`    // 아이폰 앱의 서버
 }
 
 // Desk 는 Windows 창이 해 주는 일이다.
@@ -147,6 +150,7 @@ type Desk interface {
 	Title(text string)
 	Attention() // 끝났음을 알린다
 	Paint(r, g, b uint8)
+	Tray(on bool) // 시계 옆에 그림을 둔다. 창을 닫아도 서버가 켜져 있음을 보인다
 }
 
 // App 은 프로그램 하나다.
@@ -174,6 +178,12 @@ type App struct {
 	spaceAt  time.Time // 휴대폰의 남은 자리를 마지막으로 물은 때
 	making   chan struct{}
 	pics     tally
+
+	cloud     *cloud.Server
+	gate      *outside.Gate
+	serving   *drive.Drive // 서버로 쓰는 드라이브. 빠져 있으면 nil
+	cloudSeen time.Time    // 화면에서 서버 쪽을 마지막으로 본 때
+	saving    backupJob
 }
 
 // New 는 프로그램을 준비한다. dir 은 프로그램 폴더다.
@@ -191,6 +201,7 @@ func (a *App) Start(desk Desk) {
 	a.desk = desk
 	go a.watchPhone()
 	go a.watchDrives()
+	go a.watchCloud()
 }
 
 // Close 는 하던 일을 멈추고 끝낸다.
@@ -201,6 +212,8 @@ func (a *App) Close() {
 	}
 	a.mu.Unlock()
 	close(a.quit)
+	a.backupAsked(cloud.BackupAsk{Do: "stop"})
+	a.cloudOff(true)
 	for i := 0; i < 80 && a.Busy(); i++ { // 다 받은 파일의 검사를 마칠 틈을 준다
 		time.Sleep(100 * time.Millisecond)
 	}
@@ -311,6 +324,11 @@ func (a *App) finish(r *resultInfo) {
 	}
 	a.mu.Unlock()
 	a.lookDrives() // 남은 공간과 옮긴 표시를 새로 한다
+	a.mu.Lock()
+	if a.cloud != nil {
+		a.cloud.Nudge() // 방금 옮긴 것도 앱에서 보이게 한다
+	}
+	a.mu.Unlock()
 	if a.desk != nil {
 		a.desk.Title("")
 		a.desk.Attention()

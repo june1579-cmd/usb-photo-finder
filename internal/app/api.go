@@ -94,6 +94,20 @@ func (a *App) Handler() http.Handler {
 		return openFolder(root)
 	})
 	post("settings", a.change)
+	mux.HandleFunc("GET /api/cloud/qr", a.qrCode)
+	mux.HandleFunc("POST /api/cloud", func(w http.ResponseWriter, r *http.Request) {
+		var in cloudAsk
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&in); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if err := a.cloudDo(in); err != nil {
+			a.log.Printf("앱 서버 %s: %v", in.Do, err)
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		reply(w, []byte(`{"ok":true}`), nil)
+	})
 	post("install", func(request) error { // 설치되어 있으면 열고, 없으면 Store 를 연다
 		if a.openApple() {
 			return nil

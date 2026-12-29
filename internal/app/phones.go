@@ -118,6 +118,7 @@ func (a *App) watchPhone() {
 			h, err := p.open()
 			if err == nil {
 				if err = a.read(h); err == nil {
+					a.met(h)
 					delete(trouble, p.ID)
 					phase = ""
 					break

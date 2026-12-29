@@ -3,14 +3,17 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 )
 
 func osVersion() string {
@@ -55,4 +58,79 @@ func openFolder(root string) error {
 		root = filepath.VolumeName(root) + `\`
 	}
 	return exec.Command("explorer.exe", root).Start()
+}
+
+func exe() string {
+	p, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	return p
+}
+
+func openURL(u string) error {
+	return hidden("rundll32", "url.dll,FileProtocolHandler", u).Start()
+}
+
+const runKey = `Software\Microsoft\Windows\CurrentVersion\Run`
+
+// setAuto 는 Windows 를 켤 때 무브박스도 함께(창 없이) 열리게 하거나 그만두게 한다.
+func setAuto(program string, on bool) error {
+	k, err := registry.OpenKey(registry.CURRENT_USER, runKey, registry.SET_VALUE)
+	if err != nil {
+		return err
+	}
+	defer k.Close()
+	if on {
+		return k.SetStringValue("MoveBox", `"`+program+`" --tray`)
+	}
+	if err = k.DeleteValue("MoveBox"); errors.Is(err, registry.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+// openWall 은 Windows 방화벽에 이 프로그램을 허용한다. 관리자 권한이 필요해 Windows 가 사용자에게 묻는다.
+func openWall(program string) (bool, string) {
+	const rule = "MoveBox"
+	check := func() bool {
+		out, err := hidden("netsh", "advfirewall", "firewall", "show", "rule", "name="+rule, "verbose").Output()
+		return err == nil && strings.Contains(strings.ToLower(string(out)), strings.ToLower(filepath.Base(program)))
+	}
+	line := `/c netsh advfirewall firewall delete rule name=` + rule + ` & netsh advfirewall firewall add rule name=` + rule + ` dir=in action=allow protocol=TCP profile=any enable=yes program="` + program + `"`
+	verb, _ := windows.UTF16PtrFromString("runas")
+	file, _ := windows.UTF16PtrFromString("cmd.exe")
+	args, _ := windows.UTF16PtrFromString(line)
+	if err := windows.ShellExecute(0, verb, file, args, nil, windows.SW_HIDE); err != nil {
+		return false, err.Error() // 사용자가 '아니요'를 누름
+	}
+	for range 20 {
+		time.Sleep(500 * time.Millisecond)
+		if check() {
+			return true, ""
+		}
+	}
+	return false, "규칙이 보이지 않음"
+}
+
+// appleBackups 는 Apple 의 프로그램들이 백업을 찾는 폴더다. Store 에서 받은 앱과 예전 iTunes 가 서로 다른 곳을 본다.
+func appleBackups() (out []string) {
+	if p := os.Getenv("USERPROFILE"); p != "" {
+		out = append(out, filepath.Join(p, "Apple", "MobileSync", "Backup"))
+	}
+	if p := os.Getenv("APPDATA"); p != "" {
+		if _, err := os.Stat(filepath.Join(p, "Apple Computer")); err == nil {
+			out = append(out, filepath.Join(p, "Apple Computer", "MobileSync", "Backup"))
+		}
+	}
+	return out
+}
+
+// junction 은 폴더 to 가 from 으로 이어지게 한다.
+func junction(to, from string) error {
+	out, err := hidden("cmd", "/c", "mklink", "/J", to, from).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("%w %s", err, out)
+	}
+	return nil
 }

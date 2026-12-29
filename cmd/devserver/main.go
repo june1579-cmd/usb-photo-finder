@@ -28,6 +28,7 @@ func (d desk) PickFolder(string, string) string { return d.pick }
 func (d desk) Title(string)                     {}
 func (d desk) Attention()                       {}
 func (d desk) Paint(r, g, b uint8)              {}
+func (d desk) Tray(bool)                        {}
 
 func main() {
 	count := flag.Int("count", 700, "사진 수")
