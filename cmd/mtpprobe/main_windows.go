@@ -19,7 +19,17 @@ import (
 
 func main() {
 	del := flag.String("delete", "", "이 이름의 파일을 지워 본다")
+	pull := flag.String("cut", "", "읽는 도중에 케이블을 뽑아 본다. 가상 갤럭시의 조작 주소")
+	guard := flag.String("watch", "", "이 프로그램이 멈추는지 지켜본다")
 	flag.Parse()
+	if *guard != "" {
+		watch(*guard, flag.Arg(0), flag.Arg(1))
+		return
+	}
+	if *pull != "" {
+		cut(*pull)
+		return
+	}
 	devices := []wpd.Device{}
 	for try := 0; try < 60; try++ {
 		err := wpd.Do(func() (err error) { devices, err = wpd.Devices(); return })

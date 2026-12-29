@@ -49,10 +49,15 @@ const hand = what => fetch(`${control}/${what}`);
   await sleep(1500);
   await shot('4-옮기는 중');
   await hand('unplug');
-  check('케이블이 빠지면 기다린다', await waitText('goingTitle', '갤럭시 연결이 끊겼습니다', 30000), await text('goingTitle'));
+  const waits = await waitText('goingTitle', '갤럭시 연결이 끊겼습니다', 30000);
+  check('케이블이 빠지면 기다린다', waits, await text('goingTitle'));
+  if (!waits) { // 멈춘 까닭을 남긴다
+    await sleep(15000);
+    console.log(await fetch(base + '/stacks', { signal: AbortSignal.timeout(8000) }).then(r => r.text(), String));
+  }
   await sleep(2000);
   await hand('plug');
-  check('다시 꽂으면 이어서 끝까지 옮긴다', await waitText('endTitle', '로 옮겼습니다', 240000) && await count('endTitle') === all, `${await text('endTitle')} ${all}`);
+  check('다시 꽂으면 이어서 끝까지 옮긴다', await waitText('endTitle', '로 옮겼습니다', waits ? 240000 : 40000) && await count('endTitle') === all, `${await text('endTitle')} ${all}`);
   await shot('5-끝');
   console.log('      ' + (await text('endText')) + ' ' + (await text('endMore')));
 

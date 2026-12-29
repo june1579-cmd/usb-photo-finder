@@ -26,8 +26,9 @@ jobs:
           mkdir -p /tmp/lab/oem /tmp/lab/shared /tmp/lab/out
           go build -o /tmp/lab/fakegalaxy ./cmd/fakegalaxy
           for x in mtpprobe labserver; do GOOS=windows CGO_ENABLED=0 go build -tags noasm -o /tmp/lab/oem/$x.exe ./cmd/$x; done
+          mkdir -p /tmp/lab/out; cp /tmp/lab/oem/labserver.exe /tmp/lab/out/
           cp tests/lab/install.bat /tmp/lab/oem/; cp -r frontend /tmp/lab/oem/frontend
-          (nohup /tmp/lab/fakegalaxy -root /tmp/lab/galaxy -fill 420 -addr 0.0.0.0:4000 -control 127.0.0.1:4001 -deny > /tmp/lab/shared/galaxy.log 2>&1 &)
+          (nohup /tmp/lab/fakegalaxy -root /tmp/lab/galaxy -fill 420 -addr 0.0.0.0:4000 -control 0.0.0.0:4001 -deny > /tmp/lab/shared/galaxy.log 2>&1 &)
           sleep 4; find /tmp/lab/galaxy -type f | wc -l; du -sh /tmp/lab/galaxy
       - name: Windows 켜기
         run: |
@@ -43,13 +44,14 @@ jobs:
           done
           docker logs --tail 40 win; exit 1
       - name: 갤럭시로 처음부터 끝까지
+        timeout-minutes: 12
         run: node tests/lab/galaxy.cjs http://127.0.0.1:9444 http://127.0.0.1:4001 /tmp/lab/galaxy /tmp/lab/out
       - name: 재어 보기
         if: always()
         run: |
           curl -s -m 5 http://127.0.0.1:9444/log > /tmp/lab/out/movebox_log.txt || true
           touch /tmp/lab/shared/probe.go
-          for i in $(seq 1 40); do sleep 5; [ -f /tmp/lab/shared/done.txt ] && break; done
+          for i in $(seq 1 80); do sleep 5; [ -f /tmp/lab/shared/done.txt ] && break; done
           sudo cp -r /tmp/lab/shared/. /tmp/lab/out/ || true; docker logs win > /tmp/lab/out/docker.log 2>&1 || true; sudo chmod -R a+r /tmp/lab/out
           tail -5 /tmp/lab/out/galaxy.log || true
       - uses: actions/upload-artifact@v4

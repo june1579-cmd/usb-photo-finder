@@ -11,9 +11,31 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"runtime"
+	"runtime/pprof"
+	"time"
 
 	"movebox/internal/app"
 )
+
+// tick 은 프로그램이 멈추지 않고 돌고 있는지 남긴다.
+func tick(file string) {
+	f, err := os.Create(file)
+	if err != nil {
+		return
+	}
+	last := time.Now()
+	for {
+		time.Sleep(200 * time.Millisecond)
+		var m runtime.MemStats
+		runtime.ReadMemStats(&m)
+		if now := time.Now(); now.Sub(last) > 700*time.Millisecond || now.Unix()%10 == 0 && now.Unix() != last.Unix() {
+			fmt.Fprintf(f, "%s 사이 %.1f초 고루틴 %d 메모리 %dMB\n", now.Format("15:04:05.000"), now.Sub(last).Seconds(), runtime.NumGoroutine(), m.Sys>>20)
+			_ = f.Sync()
+		}
+		last = time.Now()
+	}
+}
 
 type desk struct{}
 
@@ -30,7 +52,9 @@ func main() {
 	_ = os.MkdirAll(*home, 0o755)
 	a := app.New(*home)
 	a.Start(desk{})
+	go tick(*home + `\tick.txt`)
 	mux := http.NewServeMux()
+	mux.HandleFunc("/stacks", func(w http.ResponseWriter, _ *http.Request) { _ = pprof.Lookup("goroutine").WriteTo(w, 2) })
 	mux.Handle("/api/", a.Handler())
 	mux.Handle("/thumb/", a.Handler())
 	mux.HandleFunc("/log", func(w http.ResponseWriter, r *http.Request) { http.ServeFile(w, r, *home+`\movebox_log.txt`) })
