@@ -165,7 +165,7 @@ const check = (name, ok, more = '') => { console.log(`${ok ? '정상' : '문제'
   check('영어로 바뀐다', (await text('tabTodo')).startsWith('To move') && /^(Move to|Delete from)/.test(await text('go')), `${await text('tabTodo')} ${await text('go')}`);
   await p.keyboard.press('Escape');
   await snap('10-영어');
-  const korean = await p.evaluate(() => [...document.querySelectorAll('body *')].filter(e => !e.children.length && e.checkVisibility() && e.id !== 'phoneName' && !e.closest('#langs, #driveName, #driveMenu, #settings, #driveNote, #sheet') && /[가-힣]/.test(e.textContent)).map(e => e.id + ':' + e.textContent));
+  const korean = await p.evaluate(() => [...document.querySelectorAll('body *')].filter(e => !e.children.length && e.checkVisibility() && e.id !== 'phoneName' && !e.closest('#langs, #driveName, #driveMenu, #settings, #driveNote, #sheet') && /[가-힣]/.test([e.textContent, e.title, e.ariaLabel, e.alt].join(' '))).map(e => `${e.id}:${e.textContent}/${e.title}/${e.ariaLabel}`));
   check('영어 화면에 한국어가 남지 않는다', !korean.length, korean.join(' | '));
   await p.reload();
   await p.waitForSelector('#work:not([hidden])');

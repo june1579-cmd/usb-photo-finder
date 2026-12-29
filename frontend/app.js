@@ -334,7 +334,7 @@ function bar(box, parts, whole, label) {
 
 function route() {
   const p = S.phone, d = S.drive, busy = S.phase === 'moving' || S.phase === 'erasing';
-  put($('phoneName'), p ? p.name : L.phone['']);
+  put($('phoneName'), p ? p.name : L.noPhone);
   put($('phoneNote'), p ? [p.model, p.total ? L.free(size(p.free)) : ''].filter(Boolean).join(', ') : L.waiting);
   $('phoneButton').disabled = busy || (S.phones || []).length < 2;
   if (p && p.total) {

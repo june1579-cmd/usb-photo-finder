@@ -11,7 +11,7 @@ function josa(word, withFinal, without) {
 const KO = {
   // p: 휴대폰(아이폰, 갤럭시, 휴대폰), to: 넣을 곳(D: 드라이브, 네트워크 폴더)
   phone: { iphone: '아이폰', galaxy: '갤럭시', android: '휴대폰', '': '휴대폰' },
-  drive: root => `${root} 드라이브`, share: '네트워크 폴더', noDrive: '저장할 곳',
+  drive: root => `${root} 드라이브`, share: '네트워크 폴더', noPhone: '휴대폰', noDrive: '저장할 곳',
   num: n => n.toLocaleString('ko-KR'),
   count: n => `${KO.num(n)}개`, total: n => `${KO.num(n)}개`,
   span: (h, m) => h ? `약 ${h}시간${m ? ` ${m}분` : ''}` : m ? `약 ${m}분` : '1분',
@@ -56,7 +56,7 @@ const KO = {
 
   stopNote: '멈춰도 지금까지 옮긴 것은 그대로 남고, 다음에 이어서 옮깁니다.', eraseNote: p => `지우는 동안 ${p} 케이블을 빼지 마세요.`, stop: '멈추기',
   move: to => `${to}로 옮기기`, chooseSome: '옮길 것을 골라 주세요.', lack: s => `${s} 모자랍니다`, lackNote: to => `${to}의 남은 공간보다 많이 골랐습니다. 기간을 줄이거나 사진만 골라 보세요.`,
-  fat: n => `FAT32 드라이브라서 4GB가 넘는 동영상 ${n}는 옮기지 못합니다.`, estimate: (t, short) => short ? '옮기는 데 1분 안에 끝납니다.' : `옮기는 데 ${t} 걸립니다.`,
+  fat: n => `FAT32 드라이브라서 4GB가 넘는 동영상 ${n}는 옮기지 못합니다.`, estimate: (t, short) => short ? '옮기는 데 1분도 걸리지 않습니다.' : `옮기는 데 ${t} 걸립니다.`,
   erase: p => `${p}에서 지우기`, eraseReady: to => `${to}에 검사를 마친 복사본이 있습니다.`, eraseChoose: (p, to) => `${p}에서 지울 것을 골라 주세요. ${to}의 복사본은 그대로 있습니다.`,
   cannot: '지금은 할 수 없습니다. 휴대폰과 저장할 드라이브가 연결되어 있는지 확인해 주세요.',
 
@@ -95,7 +95,7 @@ const KO = {
 
 const EN = {
   phone: { iphone: 'iPhone', galaxy: 'Galaxy', android: 'phone', '': 'phone' },
-  drive: root => `drive ${root}`, share: 'the network folder', noDrive: 'Destination',
+  drive: root => `drive ${root}`, share: 'the network folder', noPhone: 'Phone', noDrive: 'Destination',
   num: n => n.toLocaleString('en-US'),
   count: n => n === 1 ? '1 item' : `${EN.num(n)} items`, total: n => EN.num(n),
   span: (h, m) => h ? `about ${h} hr${m ? ` ${m} min` : ''}` : m ? `about ${m} min` : '1 min',
