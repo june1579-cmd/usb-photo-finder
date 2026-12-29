@@ -3,6 +3,7 @@
 package wpd
 
 import (
+	"encoding/binary"
 	"fmt"
 	"io"
 	"runtime"
@@ -125,6 +126,22 @@ func (s *Session) Storages() ([]Storage, error) {
 		out = append(out, st)
 	}
 	return out, nil
+}
+
+// Space 는 저장 공간 하나의 크기와 남은 자리를 휴대폰에 바로 묻는다. Windows 가 들고 있는 값은 지운 뒤에 옛것일 수 있다.
+func (s *Session) Space(id string) (total, free int64, err error) {
+	var number uint32
+	if n, _ := fmt.Sscanf(id, "s%X", &number); n != 1 {
+		return 0, 0, Unsupported
+	}
+	b, err := s.MTP(opStorageInfo, []uint32{number}, 1<<16)
+	if err != nil {
+		return 0, 0, err
+	}
+	if len(b) < 22 {
+		return 0, 0, Unsupported
+	}
+	return int64(binary.LittleEndian.Uint64(b[6:])), int64(binary.LittleEndian.Uint64(b[14:])), nil
 }
 
 // List 는 폴더(또는 저장 공간) 바로 안에 있는 것들이다. 파일이 수천 개여도 속성을 한꺼번에 받아 빠르다.

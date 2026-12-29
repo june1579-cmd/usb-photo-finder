@@ -19,6 +19,7 @@ type Handset interface {
 	Device() (Device, bool) // 꽂혀 있지 않으면 거짓
 	Details() (Details, error)
 	Storages() ([]Storage, error)
+	Space(id string) (total, free int64, err error)
 	List(parent string) ([]Object, error)
 	Look(id string) (Object, error)
 	Stream(id string) (io.ReadCloser, error)
@@ -115,7 +116,10 @@ func (s *Session) Storages() ([]Storage, error)         { return s.h.Storages() 
 func (s *Session) List(parent string) ([]Object, error) { return s.h.List(parent) }
 func (s *Session) Look(id string) (Object, error)       { return s.h.Look(id) }
 func (s *Session) Slow() bool                           { return false }
-func (s *Session) Alive() bool                          { _, err := s.h.Details(); return err == nil }
+func (s *Session) Space(id string) (total, free int64, err error) {
+	return s.h.Space(id)
+}
+func (s *Session) Alive() bool { _, err := s.h.Details(); return err == nil }
 func (s *Session) Partial(id string, off int64, p []byte) (int, error) {
 	return s.h.Partial(id, off, p)
 }

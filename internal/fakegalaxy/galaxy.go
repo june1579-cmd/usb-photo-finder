@@ -41,12 +41,13 @@ type Galaxy struct {
 	objects map[uint32]*Object
 	kids    map[uint32][]uint32 // 부모 → 자식. 저장 공간 바로 아래는 저장 공간 번호로 찾는다
 	next    uint32
-	wire    *wire // 지금 꽂혀 있는 가상 케이블
+	wire    *wire            // 지금 꽂혀 있는 가상 케이블
+	freed   map[uint32]int64 // 지워서 비운 자리
 }
 
 // New 는 root 폴더로 휴대폰을 만든다.
 func New(root string) (*Galaxy, error) {
-	g := &Galaxy{Root: root, Allowed: true, Plugged: true}
+	g := &Galaxy{Root: root, Allowed: true, Plugged: true, freed: map[uint32]int64{}}
 	return g, g.Scan()
 }
 
@@ -113,6 +114,7 @@ func (g *Galaxy) remove(h uint32) bool {
 		return false
 	}
 	delete(g.objects, h)
+	g.freed[o.Storage] += o.Size
 	p := o.Parent
 	if p == 0 {
 		p = o.Storage
@@ -320,7 +322,7 @@ func (g *Galaxy) do(op uint16, a [5]uint32) answer {
 		}
 		p.n16(uint16(3+min(i, 1)), 2, 0)
 		p.n64(uint64(256e9))
-		p.n64(uint64(31e9))
+		p.n64(uint64(31e9 + g.freed[a[0]]))
 		p.n32(0xFFFFFFFF)
 		p.str(g.stores[i])
 		p.str("")

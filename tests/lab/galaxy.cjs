@@ -78,10 +78,14 @@ const hand = what => fetch(`${control}/${what}`);
   const originals = new Map(sources().map(f => [crypto.createHash('sha1').update(fs.readFileSync(f)).digest('hex'), f]));
   check('복사본이 모두 원본과 한 바이트도 다르지 않다', copies.size === all && [...copies.values()].every(h => originals.has(h)) && new Set(copies.values()).size === originals.size, `${copies.size}/${all}`);
 
+  const room = async () => parseFloat((await text('phoneNote')).match(/([\d.]+)GB 남음/)[1]);
+  const before = await room();
   await p.click('#endActs button:has-text("갤럭시에서 지우기")');
   await p.click('#askYes');
   check('갤럭시에서 지운다', await waitText('endTitle', `${all}개를 갤럭시에서 지웠습니다`, 120000), `${await text('endTitle')} ${await text('endText')} ${await text('endMore')}`);
   await shot('6-지움');
+  const cleared = parseFloat((await text('endText')).match(/([\d.]+)GB/)[1]);
+  check('지운 만큼 남은 용량이 늘어난다', Math.abs(await room() - before - cleared) < 0.11, `${before} → ${await room()} (${cleared})`);
   check('휴대폰에서 정말 사라졌다', sources().length === 0, String(sources().length));
   check('고르지 않은 것은 그대로다', walk(phone).length === 9, String(walk(phone)));
   check('화면 오류가 없다', !errors.length, errors.join('\n'));

@@ -104,11 +104,22 @@ func (p *Phone) Close() { p.line.close() }
 
 // Space 는 모든 저장 공간을 더한 크기와 남은 자리다.
 func (p *Phone) Space() (total, free int64, err error) {
-	var list []wpd.Storage
-	err = p.line.call("저장 공간", 40*time.Second, func(s *wpd.Session) (err error) { list, err = s.Storages(); return })
-	for _, st := range list {
-		total, free = total+st.Total, free+st.Free
-	}
+	err = p.line.call("저장 공간", 40*time.Second, func(s *wpd.Session) error {
+		for _, st := range p.stores {
+			t, f, err := s.Space(st.ID)
+			if err == nil && t > 0 && f >= 0 && f <= t {
+				total, free = total+t, free+f
+				continue
+			}
+			list, err := s.Storages() // 바로 묻지 못하면 Windows 가 아는 값으로
+			total, free = 0, 0
+			for _, st := range list {
+				total, free = total+st.Total, free+st.Free
+			}
+			return err
+		}
+		return nil
+	})
 	return total, free, err
 }
 

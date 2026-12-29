@@ -97,6 +97,7 @@ func (r Response) Error() string { return fmt.Sprintf("MTP 답 0x%04X", uint16(r
 // MTP 명령과 속성 번호
 const (
 	opStorages     = 0x1004
+	opStorageInfo  = 0x1005
 	opGetThumb     = 0x100A
 	opPartial      = 0x101B
 	opPropList     = 0x9805

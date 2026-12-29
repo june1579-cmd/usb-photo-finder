@@ -76,6 +76,18 @@ func (s *Session) Storages() (out []wpd.Storage, err error) {
 	return out, s.in()
 }
 
+// Space 는 저장 공간 하나의 크기와 남은 자리다. 휴대폰에 바로 묻는 것이다.
+func (s *Session) Space(id string) (total, free int64, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.stores {
+		if id == fmt.Sprintf("s%X", storeID(i)) {
+			return 256e9, 31e9 + s.freed[storeID(i)], s.in()
+		}
+	}
+	return 0, 0, wpd.NotFound
+}
+
 func (o *Object) view() wpd.Object {
 	return wpd.Object{ID: fmt.Sprintf("o%X", o.Handle), Name: o.Name, Size: o.Size, Dir: o.Dir, CanDelete: true,
 		Created: time.Date(o.Mod.Year(), o.Mod.Month(), o.Mod.Day(), o.Mod.Hour(), o.Mod.Minute(), o.Mod.Second(), 0, time.UTC)}

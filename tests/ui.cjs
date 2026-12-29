@@ -205,8 +205,12 @@ const check = (name, ok, more = '') => { console.log(`${ok ? '정상' : '문제'
   check('갤럭시가 거절하면 까닭을 알려 준다', await waitText('endText', '갤럭시가 지우기를 허락하지 않았습니다', 20000), await text('endText'));
   await dev_('gobey');
   await p.click('#endActs button'); await p.waitForSelector('#work:not([hidden])');
+  const room = async () => parseFloat((await text('phoneNote')).match(/([\d.]+)GB 남음/)[1]);
+  const roomBefore = await room();
   await p.click('#toggleAll'); await p.click('#go'); await p.click('#askYes');
   check('갤럭시에서 모두 지운다', await waitText('endTitle', `${g}개를 갤럭시에서 지웠습니다`, 30000), await text('endTitle'));
+  const cleared = parseFloat((await text('endText')).match(/([\d.]+)GB/)[1]);
+  check('지운 만큼 남은 용량이 늘어난다', Math.abs(await room() - roomBefore - cleared) < 0.11, `${roomBefore} → ${await room()} (${cleared})`);
   const months = fs.readdirSync(path.join(work, 'D:', '갤럭시 사진')).filter(n => /^\d{4}-\d{2}$/.test(n));
   const names = months.flatMap(m => fs.readdirSync(path.join(work, 'D:', '갤럭시 사진', m)));
   check('갤럭시의 파일 이름을 그대로 둔다', names.length === g && names.some(n => /^\d{8}_\d{6}\.jpg$/.test(n)) && !names.some(n => /^(\d{8}_\d{6}_){2}/.test(n)), `${names.length} ${names.slice(0, 3)}`);

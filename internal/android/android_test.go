@@ -191,6 +191,13 @@ func TestMoveAndErase(t *testing.T) {
 	if err != nil || len(res.Gone) != 59 || res.Unmatched != 1 || res.Refused != 0 {
 		t.Fatalf("%d %+v %v", len(res.Gone), res.Unmatched, err)
 	}
+	cleared := int64(0)
+	for _, it := range res.Gone {
+		cleared += it.Files[0].Size
+	}
+	if _, free, err := p.Space(); err != nil || free != 62e9+cleared {
+		t.Error("지운 만큼 남은 자리가 늘지 않음", free, cleared, err)
+	}
 	_, after := reopen(t)
 	if len(after.Items) != 61 {
 		t.Error("남은 수", len(after.Items), target)
