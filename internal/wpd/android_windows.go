@@ -134,7 +134,7 @@ func (s *Session) List(parent string) ([]Object, error) {
 		return nil, err
 	}
 	known := map[string]Object{}
-	if len(ids) > 3 && !s.slow {
+	if len(ids) > 3 && !s.slow && strings.HasPrefix(parent, "o") { // 저장 공간 바로 안은 몇 개 되지 않아 하나씩 묻는다
 		if known, err = s.many(parent); err != nil {
 			if Gone(err) {
 				return nil, err

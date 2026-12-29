@@ -231,6 +231,9 @@ func realPhoto(name string, seed int, s Shot) error {
 	return os.Chtimes(name, s.Taken, s.Taken)
 }
 
+// Scene 은 다른 가짜 휴대폰도 같은 그림을 쓰게 한다.
+func Scene(seed int, screen bool) image.Image { return scene(seed, Shot{Screen: screen}) }
+
 // scene 은 바다와 하늘 그림이다.
 func scene(seed int, s Shot) image.Image {
 	r := rand.New(rand.NewSource(int64(seed)*7919 + 13))

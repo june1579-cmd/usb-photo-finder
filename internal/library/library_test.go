@@ -55,12 +55,7 @@ func read(t *testing.T, list bool, set func(*fakephone.Phone)) *library.Library 
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err := p.Files(5 * time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer a.Close()
-	lib, err := library.Read(a, t.TempDir(), nil)
+	lib, err := library.Read(func() (*apple.AFC, error) { return p.Files(5 * time.Second) }, t.TempDir(), nil, t.Logf)
 	if err != nil {
 		t.Fatal(err)
 	}

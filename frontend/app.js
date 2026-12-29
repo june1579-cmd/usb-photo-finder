@@ -2,7 +2,8 @@
 // 화면. 프로그램의 상태(/api/state)를 되풀이해 읽어 그리고, 고른 것을 돌려보낸다.
 
 const $ = id => document.getElementById(id);
-const num = n => n.toLocaleString('ko-KR');
+const num = n => L.num(n);
+const some = n => L.count(n);
 
 function size(n) {
   const unit = ['B', 'KB', 'MB', 'GB', 'TB'];
@@ -13,19 +14,19 @@ function size(n) {
 
 function span(sec) {
   const m = Math.round(sec / 60);
-  if (sec < 50) return '1분 안에';
-  if (m < 60) return `약 ${Math.max(1, m)}분`;
-  return `약 ${Math.floor(m / 60)}시간${m % 60 ? ` ${m % 60}분` : ''}`;
+  return m < 60 ? L.span(0, Math.max(1, m)) : L.span(Math.floor(m / 60), m % 60);
 }
+const brief = sec => sec < 50;
 
 function put(node, text) { if (node.textContent !== text) node.textContent = text; }
 function show(node, on) { if (node.hidden === on) node.hidden = !on; }
 
-// 받침에 맞는 토씨
-function josa(word, withFinal, without) {
-  const c = word.charCodeAt(word.length - 1);
-  if (c >= 0xAC00 && c <= 0xD7A3) return word + ((c - 0xAC00) % 28 ? withFinal : without);
-  return word + (/[013678LMNRlmnr]$/.test(word) ? withFinal : without); // MB, GB 는 '바이트'라 받침이 없다
+// 지금 다루는 휴대폰과 넣을 곳을 부르는 말
+const kindNow = () => (S && S.phone ? S.phone.kind : '');
+const phoneWord = () => L.phone[kindNow()];
+function place(d = S.drive) {
+  if (!d) return L.noDrive;
+  return d.root.startsWith('\\\\') ? L.share : L.drive(d.root.replace(/\\$/, ''));
 }
 
 const VIDEO = 1, LIVE = 2, EDITED = 4, HIDDEN = 8;
@@ -90,7 +91,11 @@ function sortMonths() {
   month = month.map(k => at.get(k));
   months = all.map(k => ({ key: k, y: Math.floor(k / 12), m: k % 12 + 1 }));
   from = 0; to = Math.max(0, months.length - 1);
-  for (const id of ['from', 'to']) $(id).replaceChildren(...months.map((x, i) => new Option(`${x.y}년 ${x.m}월`, i)));
+  nameMonths();
+}
+
+function nameMonths() {
+  for (const id of ['from', 'to']) $(id).replaceChildren(...months.map((x, i) => new Option(L.month(x.y, x.m), i)));
 }
 
 // ---------------------------------------------------------------- 세기
@@ -175,10 +180,10 @@ function heading(row) {
   n.className = 'row month';
   n.style.cssText = `top:${row.y}px;height:${row.h}px`;
   const x = months[row.head], h = document.createElement('h2'), s = document.createElement('span'), b = document.createElement('button');
-  h.textContent = `${x.y}년 ${x.m}월`;
-  s.textContent = `${num(row.ids.length)}개, ${size(row.ids.reduce((t, i) => t + I[i][3], 0))}`;
+  h.textContent = L.month(x.y, x.m);
+  s.textContent = L.countSize(some(row.ids.length), size(row.ids.reduce((t, i) => t + I[i][3], 0)));
   const all = () => row.ids.every(isOn);
-  b.textContent = all() ? '이 달 모두 해제' : '이 달 모두 선택';
+  b.textContent = all() ? L.clearMonth : L.selectMonth;
   b.onclick = () => { const on = !all(); for (const i of row.ids) turnOn(i, on); repaint(); };
   n.append(h, s, b);
   return n;
@@ -187,7 +192,7 @@ function heading(row) {
 const pad = n => String(n).padStart(2, '0');
 function when(sec) {
   const d = new Date(sec * 1000);
-  return `${d.getUTCFullYear()}년 ${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일 ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
+  return L.when(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`);
 }
 
 let anchor = -1;
@@ -208,7 +213,7 @@ function pics(row) {
     img.onerror = () => { if (!img.src.includes('/thumb/')) return; const t = document.createElement('span'); t.className = 'no'; t.textContent = name.split('.').pop().toUpperCase(); img.replaceWith(t); };
     img.src = `/thumb/${itemsV}/${i}`;
     b.append(img);
-    const mark = flags & VIDEO ? `${Math.floor(len / 60)}:${pad(len % 60)}` : flags & LIVE ? '라이브' : flags & EDITED ? '편집함' : '';
+    const mark = flags & VIDEO ? len ? `${Math.floor(len / 60)}:${pad(len % 60)}` : L.video : flags & LIVE ? L.live : flags & EDITED ? L.edited : '';
     if (mark) { const s = document.createElement('small'); s.textContent = mark; b.append(s); }
     b.onclick = e => {
       const on = !isOn(i);
@@ -253,13 +258,13 @@ function chart(box, years, dim) {
     const left = i * step;
     if (left - lastX < 46) return [];
     lastX = left;
-    const s = document.createElement('span'); s.textContent = `${x.y}년`; s.style.left = left + 'px'; return [s];
+    const s = document.createElement('span'); s.textContent = L.year(x.y); s.style.left = left + 'px'; return [s];
   }));
 }
 
 function tip(i) {
   const x = months[i];
-  put($('tip'), x ? `${x.y}년 ${x.m}월  ${num(bars[i].n)}개, ${size(tab === 'done' ? bars[i].b : bars[i].a)}` : from || to < months.length - 1 ? '' : months.length > 1 ? '막대를 끌어 기간을 고를 수 있습니다' : '');
+  put($('tip'), x ? `${L.month(x.y, x.m)}  ${L.countSize(some(bars[i].n), size(tab === 'done' ? bars[i].b : bars[i].a))}` : from || to < months.length - 1 ? '' : months.length > 1 ? L.dragTip : '');
 }
 
 let drag = -1;
@@ -300,6 +305,7 @@ function view(name) { for (const v of views) show($(v), v === name); }
 
 function draw() {
   if (!S) return;
+  dress(wish.lang || S.settings.lang, wish.theme || S.settings.theme); speak();
   route();
   const busy = S.phase === 'moving' || S.phase === 'erasing';
   if (busy) { view('going'); going(); }
@@ -328,87 +334,87 @@ function bar(box, parts, whole, label) {
 
 function route() {
   const p = S.phone, d = S.drive, busy = S.phase === 'moving' || S.phase === 'erasing';
-  put($('phoneName'), p ? p.name : '아이폰');
-  put($('phoneNote'), p ? `${p.model}, ${size(p.free)} 남음` : '연결을 기다립니다');
-  if (p) {
+  put($('phoneName'), p ? p.name : L.phone['']);
+  put($('phoneNote'), p ? [p.model, p.total ? L.free(size(p.free)) : ''].filter(Boolean).join(', ') : L.waiting);
+  $('phoneButton').disabled = busy || (S.phones || []).length < 2;
+  if (p && p.total) {
     const todo = total.todo[1], done = total.done[1], used = p.total - p.free;
-    bar($('phoneTank'), [['other', Math.max(0, used - todo - done)], ['done', done], ['todo', todo]], p.total, `${size(p.total)} 중 ${size(used)} 사용, 그중 옮길 것 ${size(todo)}`);
+    bar($('phoneTank'), [['other', Math.max(0, used - todo - done)], ['done', done], ['todo', todo]], p.total, L.tankPhone(size(p.total), size(used), size(todo)));
   } else bar($('phoneTank'), [], 1, '');
-  put($('driveName'), d ? `${d.label || '외장하드'} (${d.root.replace(/\\$/, '')})` : '외장하드');
+  put($('driveName'), d ? driveName(d) : L.noDrive);
   const plan = S.phase === 'moving' ? Math.max(0, S.move.total - S.move.bytes) : S.phase === 'ready' && !S.result && tab === 'todo' && !$('work').hidden ? chosen().bytes : 0;
-  put($('driveNote'), d ? `${size(d.free)} 남음, '${S.settings.folder}' 폴더` : '연결을 기다립니다');
+  put($('driveNote'), !d ? L.pickPlace : S.phone && S.folder ? L.into(size(d.free), S.folder.split(/[\\/]/).pop()) : L.free(size(d.free)));
+  $('driveNote').title = d && S.folder ? d.root + S.folder : '';
   if (d) {
     const got = S.phase === 'moving' ? S.move.bytes : 0;
-    bar($('driveTank'), [['other', d.total - d.free], ['done', got], ['plan', Math.min(plan, d.free - got)]], d.total, `${size(d.total)} 중 ${size(d.total - d.free)} 사용`);
+    bar($('driveTank'), [['other', d.total - d.free], ['done', got], ['plan', Math.min(plan, d.free - got)]], d.total, L.tankDrive(size(d.total), size(d.total - d.free)));
   } else bar($('driveTank'), [], 1, '');
   $('driveButton').disabled = busy;
   $('gear').disabled = busy;
   const flow = S.phase === 'moving' && !S.move.wait && !S.move.checking && !S.move.stopping;
   document.body.dataset.link = p && d ? 'on' : 'off';
   document.body.dataset.flow = flow ? 'on' : 'off';
-  put($('speed'), flow && S.move.speed > 1e5 ? `초당 ${size(S.move.speed)}` : '');
+  put($('speed'), flow && S.move.speed > 1e5 ? L.perSecond(size(S.move.speed)) : '');
 }
 
-const reading = { folders: '폴더를 여는 중입니다.', files: '사진과 동영상을 세는 중입니다.', list: '찍은 날짜를 확인하는 중입니다.', edits: '편집한 사진을 찾는 중입니다.' };
+const kindOf = d => d.camera ? 'camera' : d.network ? 'network' : d.system ? 'system' : d.stick ? 'stick' : d.external ? 'usb' : 'inside';
+const driveName = d => d.root.startsWith('\\\\') ? d.label || d.root : `${d.label || L.noName[kindOf(d)]} (${d.root.replace(/\\$/, '')})`;
 
+// driveRows 는 고를 수 있는 드라이브들이다. 메뉴와 첫 화면에서 같이 쓴다.
+function driveRows() {
+  return (S.drives || []).map(d => {
+    const b = document.createElement('button'), left = document.createElement('span'), name = document.createElement('b'), note = document.createElement('small'), right = document.createElement('span');
+    name.textContent = driveName(d); note.textContent = L[kindOf(d)]; right.textContent = L.free(size(d.free));
+    left.append(name, note); b.append(left, right);
+    b.dataset.root = d.root;
+    b.setAttribute('role', 'menuitemradio');
+    b.setAttribute('aria-checked', !!S.drive && S.drive.root === d.root);
+    b.onclick = () => { closeMenus(); act(() => post('drive', { root: d.root })); };
+    return b;
+  });
+}
+
+let offered = '';
 function guide() {
-  let title, text, fine = '', button = '', action = null, progress = -1, step;
+  let says, button = '', action = null, progress = -1, step, choices = false;
   if (S.phase === 'apple') {
     step = 'apple';
-    if (S.starting) { title = "'Apple 기기' 앱을 여는 중입니다"; text = '이 앱이 열려 있어야 아이폰과 케이블로 통할 수 있습니다. 열린 창은 그대로 두세요.'; }
-    else {
-      title = "이 PC에 'Apple 기기' 앱이 필요합니다";
-      text = 'Apple이 만든 무료 앱입니다. 처음 한 번만 설치하고 열어 주세요. 열리면 여기서 저절로 이어집니다.';
-      button = 'Microsoft Store에서 받기'; action = () => post('install');
-      fine = '이미 설치했다면 시작 메뉴에서 한 번 열어 주세요. 아이튠즈가 있으면 그것도 됩니다.';
-    }
-  } else if (S.phase === 'trust') {
-    step = 'phone';
-    title = "아이폰에서 '신뢰'를 눌러 주세요";
-    text = "'이 컴퓨터를 신뢰하겠습니까?'가 나오면 '신뢰'를 누르고 암호를 입력해 주세요.";
-    fine = '창이 보이지 않으면 잠금을 풀고 케이블을 뺐다가 다시 꽂아 주세요.';
-  } else if (S.phase === 'locked') {
-    step = 'phone';
-    title = '아이폰 잠금을 풀어 주세요';
-    text = '잠금을 풀면 바로 사진 목록을 읽습니다.';
-  } else if (S.phase === 'reading') {
+    if (S.starting) says = L.appleStarting;
+    else { says = L.apple; button = L.appleGet; action = () => post('install'); }
+  } else if (S.phase === 'trust') { step = 'phone'; says = L.trust; }
+  else if (S.phase === 'allow') { step = 'phone'; says = L.allow(L.phone[waitingKind()]); }
+  else if (S.phase === 'locked') { step = 'phone'; says = L.locked(L.phone[waitingKind()]); }
+  else if (S.phase === 'reading') {
     step = 'reading';
     const r = S.reading || {};
-    title = '사진 목록을 읽는 중입니다';
-    text = reading[r.stage] || '아이폰과 이야기하는 중입니다.';
+    says = [L.readingTitle, (L.stages[r.stage] || L.stages['']) + (r.done && !r.total ? L.soFar(some(r.done)) : '')];
     progress = r.total ? r.done / r.total : 0;
   } else if (S.phase === 'phone' || !S.library) {
-    step = 'phone';
-    title = '아이폰을 케이블로 연결해 주세요';
-    text = '충전할 때 쓰는 케이블이면 됩니다. 연결하면 바로 사진 목록을 읽습니다.';
-    fine = '꽂았는데도 그대로면 아이폰 잠금을 풀고 케이블을 다시 꽂아 주세요.';
-  } else if (!S.drive) {
-    step = 'drive';
-    title = '외장하드를 PC에 꽂아 주세요';
-    text = '꽂으면 저절로 나타납니다.';
-    button = '폴더 직접 고르기'; action = () => post('folder');
-    fine = 'PC 안의 폴더로 옮기려면 폴더를 직접 골라 주세요.';
-  } else {
-    step = 'reading';
-    title = '외장하드를 살펴보는 중입니다';
-    text = '이미 옮긴 사진을 가려내고 있습니다.';
-  }
-  put($('guideTitle'), title); put($('guideText'), text); put($('guideFine'), fine); put($('guideButton'), button);
-  show($('guideButton'), !!button); $('guideButton').onclick = action;
+    step = 'phone'; says = L.connect;
+    if (S.noApple) { says = [says[0], says[1], L.connectApple]; button = L.appleOpen; action = () => post('install'); }
+  } else if (!S.drive) { step = 'drive'; says = L.choose; choices = true; button = L.pickFolder; action = () => post('folder'); }
+  else { step = 'reading'; says = L.checking; }
+  put($('guideTitle'), says[0]); put($('guideText'), says[1]); put($('guideFine'), says[2] || ''); put($('guideButton'), button);
+  $('guideButton').className = choices ? 'main quiet' : 'main';
+  show($('guideButton'), !!button); $('guideButton').onclick = () => act(action);
   show($('guideTrack'), progress >= 0); $('guideTrack').firstElementChild.style.width = progress * 100 + '%';
+  show($('guideDrives'), choices);
+  const list = choices ? JSON.stringify(S.drives) + document.documentElement.lang : '';
+  if (list !== offered) { offered = list; $('guideDrives').replaceChildren(...choices ? driveRows() : []); }
   const part = (name, on, want) => { const e = document.querySelector('.' + name); e.classList.toggle('on', on); e.classList.toggle('want', want); };
   const phoneOk = step === 'reading' || step === 'drive';
   part('g-phone', phoneOk, step === 'phone'); part('g-wire1', phoneOk, step === 'phone');
   part('g-pc', step !== 'apple', step === 'apple');
   part('g-wire2', !!S.drive, step === 'drive'); part('g-drive', !!S.drive, step === 'drive');
 }
+const waitingKind = () => { const p = (S.phones || []).find(p => S.phase === 'allow' ? p.kind !== 'iphone' : true); return p ? p.kind : ''; };
 
 function work() {
   for (const t of ['todo', 'done']) {
     const b = $(t === 'todo' ? 'tabTodo' : 'tabDone');
     b.setAttribute('aria-selected', tab === t);
-    put(b.children[1], num(total[t][0]) + '개');
-    put(b.children[2], !total[t][0] ? t === 'todo' ? '모두 옮겼습니다' : '아직 없습니다' : t === 'todo' ? size(total[t][1]) : `아이폰에 ${size(total[t][1])}`);
+    put(b.children[1], L.total(total[t][0]));
+    put(b.children[2], !total[t][0] ? t === 'todo' ? L.allMoved : L.noneYet : t === 'todo' ? size(total[t][1]) : L.onPhone(size(total[t][1]), phoneWord()));
   }
   $('grid').dataset.tab = tab;
   chart($('bars'), $('years'), true);
@@ -436,96 +442,79 @@ function thisMonth() {
 function turn(t) { if (tab === t) return; tab = t; flip = new Set(); $('grid').scrollTop = 0; tally(); layout(); draw(); }
 
 function blank() {
-  let t, p;
-  if (tab === 'done') {
-    if (total.done[0]) { t = '이 조건에 맞는 것이 없습니다'; p = '기간을 넓히거나 종류를 바꿔 보세요.'; }
-    else { t = '아직 옮긴 것이 없습니다'; p = '외장하드로 옮긴 사진은 여기에 모입니다. 여기서 골라 아이폰에서 지울 수 있습니다.'; }
-  } else if (total.todo[0]) { t = '이 조건에 맞는 것이 없습니다'; p = '기간을 넓히거나 종류를 바꿔 보세요.'; }
-  else if (total.done[0]) { t = '모두 외장하드에 있습니다'; p = '아이폰의 자리를 비우려면 위의 옮긴 것을 눌러 골라 지울 수 있습니다.'; }
-  else { t = '아이폰에 사진이 없습니다'; p = '사진을 찍은 뒤 다시 연결해 주세요.'; }
+  const p = phoneWord(), t = total[tab][0] ? L.blankFilter : tab === 'done' ? L.blankDone : total.done[0] ? L.blankAll(place()) : L.blankNone(p);
   $('empty').innerHTML = '<h2></h2><p></p>';
-  put($('empty').children[0], t); put($('empty').children[1], p);
+  put($('empty').children[0], t[0]); put($('empty').children[1], typeof t[1] === 'function' ? t[1](p) : t[1]);
 }
 
 function foot() {
-  const text = $('barText'), go = $('go');
+  const text = $('barText'), go = $('go'), p = phoneWord();
   text.className = '';
   if (S.phase === 'moving') {
-    text.textContent = S.move.stopping ? '' : '멈춰도 지금까지 옮긴 것은 그대로 남고, 다음에 이어서 옮깁니다.';
-    go.textContent = '멈추기'; go.className = 'main quiet'; go.disabled = S.move.stopping; go.onclick = () => post('stop');
+    text.textContent = S.move.stopping ? '' : L.stopNote;
+    go.textContent = L.stop; go.className = 'main quiet'; go.disabled = S.move.stopping; go.onclick = () => post('stop');
     return;
   }
   if (S.phase === 'erasing') {
-    text.textContent = '지우는 동안 아이폰 케이블을 빼지 마세요.';
-    go.textContent = '멈추기'; go.className = 'main quiet'; go.disabled = false; go.onclick = () => post('stop');
+    text.textContent = L.eraseNote(p);
+    go.textContent = L.stop; go.className = 'main quiet'; go.disabled = false; go.onclick = () => post('stop');
     return;
   }
   if ($('work').hidden) return;
-  const c = chosen(), n = c.ids.length, d = S.drive;
-  put($('toggleAll'), n ? '모두 해제' : '모두 선택');
+  const c = chosen(), n = c.ids.length, d = S.drive, to = place();
+  put($('toggleAll'), n ? L.clearAll : L.selectAll);
   $('toggleAll').onclick = () => { for (const i of seen) turnOn(i, !n); repaint(); };
   const say = (strong, rest) => { text.replaceChildren(); if (strong) { const b = document.createElement('b'); b.textContent = strong; text.append(b); } text.append(rest); };
   if (tab === 'todo') {
-    go.textContent = '외장하드로 옮기기'; go.className = 'main';
+    go.textContent = L.move(to); go.className = 'main';
     const lack = c.bytes * 1.002 + 50e6 - d.free;
     go.disabled = !n || lack > 0;
-    if (!n) say('', seen.length ? '옮길 것을 골라 주세요.' : '');
-    else if (lack > 0) { text.className = 'bad'; say(`${size(lack)} 모자랍니다`, '외장하드의 남은 공간보다 많이 골랐습니다. 기간을 줄이거나 사진만 골라 보세요.'); }
+    if (!n) say('', seen.length ? L.chooseSome : '');
+    else if (lack > 0) { text.className = 'bad'; say(L.lack(size(lack)), L.lackNote(to)); }
     else {
-      const fat = /^FAT/i.test(d.fs) && c.big;
-      say(`${num(n)}개, ${size(c.bytes)}`, fat ? `FAT32 드라이브라서 4GB가 넘는 동영상 ${c.big}개는 옮기지 못합니다.` : `옮기는 데 ${span(c.bytes / pace())} 걸립니다.`.replace('안에 걸립니다', '안에 끝납니다'));
+      const sec = c.bytes / pace(), fat = /^FAT/i.test(d.fs) && c.big;
+      say(L.countSize(some(n), size(c.bytes)), fat ? L.fat(some(c.big)) : L.estimate(span(sec), brief(sec)));
     }
     go.onclick = () => { lastMove = c.ids; act(() => post('move', { ids: c.ids })); };
   } else {
-    go.textContent = '아이폰에서 지우기'; go.className = 'main stop'; go.disabled = !n;
-    say(n ? `${num(n)}개, ${size(c.bytes)}` : '', n ? '외장하드에 검사를 마친 복사본이 있습니다.' : seen.length ? '아이폰에서 지울 것을 골라 주세요. 외장하드의 복사본은 그대로 있습니다.' : '');
+    go.textContent = L.erase(p); go.className = 'main stop'; go.disabled = !n;
+    say(n ? L.countSize(some(n), size(c.bytes)) : '', n ? L.eraseReady(to) : seen.length ? L.eraseChoose(p, to) : '');
     go.onclick = () => askErase(c.ids);
   }
-  if (sent) { text.className = 'bad'; text.textContent = sent; }
+  if (sent) { text.className = 'bad'; text.textContent = L.cannot; }
 }
 
 async function act(f) {
   sent = '';
-  try { await f(); } catch (e) { sent = '지금은 할 수 없습니다. 아이폰과 외장하드가 연결되어 있는지 확인해 주세요.'; foot(); setTimeout(() => { sent = ''; foot(); }, 6000); }
+  try { await f(); } catch (e) { sent = String(e); foot(); setTimeout(() => { sent = ''; foot(); }, 6000); }
 }
 
-// 예상 시간은 지난번에 잰 속도로 셈한다. 처음에는 라이트닝 케이블의 보통 속도로 본다.
-function pace() { const v = +remember('pace'); return v > 5e6 ? v : 30e6; }
-function remember(key, value) {
-  try { if (value === undefined) return localStorage.getItem(key); localStorage.setItem(key, value); } catch { /* 없어도 된다 */ }
-  return null;
-}
+// 예상 시간은 지난번에 잰 속도로 셈한다. 처음에는 USB 2 케이블의 보통 속도로 본다.
+function pace() { const v = +remember('pace-' + kindNow()); return v > 5e6 ? v : 30e6; }
 
 function askErase(ids) {
   const bytes = ids.reduce((t, i) => t + I[i][3], 0);
-  $('askTitle').textContent = `아이폰에서 ${num(ids.length)}개를 지울까요?`;
-  $('askText').textContent = `${size(bytes)}가 비워집니다. 외장하드의 복사본은 원본과 같은지 검사를 마쳤습니다.\n\nPC에서 지운 사진은 '최근 삭제된 항목'에 남지 않아 아이폰에서 되살릴 수 없습니다. 지운 뒤에는 외장하드에 있는 것이 하나뿐인 사본이 됩니다.`;
-  $('askYes').textContent = '지우기';
+  $('askTitle').textContent = L.ask(phoneWord(), some(ids.length));
+  $('askText').textContent = L.askText(size(bytes), place(), kindNow());
+  $('askYes').textContent = L.eraseYes;
   $('askYes').onclick = () => { $('ask').close(); act(() => post('erase', { ids })); };
   $('askNo').onclick = () => $('ask').close();
   $('ask').showModal();
   $('askNo').focus();
 }
 
-const waiting = {
-  phone: ['아이폰 연결이 끊겼습니다', '케이블을 다시 꽂으면 이어서 옮깁니다.'],
-  locked: ['아이폰이 잠겨 있습니다', '잠금을 풀면 이어서 옮깁니다.'],
-  trust: ["아이폰에서 '신뢰'를 눌러 주세요", '누르면 이어서 옮깁니다.'],
-  drive: ['외장하드 연결이 끊겼습니다', '다시 꽂으면 이어서 옮깁니다.'],
-};
-
 let stripped = -1;
 function going() {
-  const facts = [];
+  const facts = [], p = phoneWord(), to = place();
   let part = 0, title, name = '';
   if (S.phase === 'moving') {
     const m = S.move;
     part = m.total ? m.bytes / m.total : 0;
-    const w = waiting[m.wait];
-    title = m.stopping ? '멈추는 중입니다. 받은 파일의 검사를 마치고 끝냅니다' : w ? w[0] : m.checking ? '외장하드에 제대로 들어갔는지 검사하는 중' : '외장하드로 옮기는 중';
+    const w = m.wait === 'drive' ? L.waitDrive(to) : L.waits(p)[m.wait];
+    title = m.stopping ? L.stopping : w ? w[0] : m.checking ? L.verifying(to) : L.moving(to);
     name = w && !m.stopping ? w[1] : m.name;
-    facts.push(['옮긴 것', `${num(m.done)} / ${num(m.items)}개`], ['용량', `${size(m.bytes)} / ${size(m.total)}`]);
-    if (!w && !m.checking && !m.stopping && m.speed > 1e5) facts.push(['남은 시간', span(m.left)]);
+    facts.push([L.factDone, L.of(num(m.done), some(m.items))], [L.factSize, L.of(size(m.bytes), size(m.total))]);
+    if (!w && !m.checking && !m.stopping && m.speed > 1e5) facts.push([L.factLeft, brief(m.left) ? L.leftShort : span(m.left)]);
     chart($('bars2'), $('years2'), false);
     show($('strip'), true); show(document.querySelector('#going .slim'), true);
     if (m.last >= 0 && m.last !== stripped) {
@@ -538,8 +527,8 @@ function going() {
   } else {
     const e = S.erase;
     part = e.total ? e.done / e.total : 0;
-    title = e.done ? '아이폰에서 지우는 중' : '지울 사진을 아이폰에서 찾는 중';
-    facts.push(e.done ? ['지운 것', `${num(e.done)} / ${num(e.total)}개`] : ['살펴본 파일', `${num(e.found)}개`]);
+    title = e.done ? L.erasing(p) : L.finding(p);
+    facts.push(e.done ? [L.factErased, L.of(num(e.done), some(e.total))] : [L.factFound, some(e.found)]);
     show($('strip'), false); show(document.querySelector('#going .slim'), false);
   }
   const n = Math.floor(part * 100);
@@ -555,58 +544,38 @@ function going() {
   });
 }
 
-const why = {
-  missing: '그사이 아이폰에서 사라졌습니다', changed: '옮기는 동안 파일이 바뀌었습니다', read: '아이폰이 파일을 내주지 않았습니다',
-  toobig: 'FAT32 드라이브에는 4GB가 넘는 파일을 넣을 수 없습니다', mismatch: '두 번 받았지만 원본과 달랐습니다',
-};
-const stuck = {
-  full: '외장하드가 가득 찼습니다. 자리를 비우거나 다른 외장하드를 골라 이어서 옮겨 주세요.',
-  denied: '외장하드에 쓸 수 없습니다. 쓰기 금지가 걸려 있는지, 백신이 막고 있는지 확인해 주세요.',
-  disk: '외장하드에 쓰다가 문제가 생겼습니다. 케이블을 다시 꽂고 한 번 더 해 보세요.',
-  toobig: '이 드라이브에는 이렇게 큰 파일을 넣을 수 없습니다.',
-};
-const kept = {
-  denied: "아이폰이 지우기를 허락하지 않았습니다. 잠금을 풀고, 아이폰의 설정 > 맨 위 이름 > iCloud > 사진이 꺼져 있는지 확인한 뒤 다시 눌러 주세요.",
-  nophone: '케이블을 다시 꽂고 아이폰 잠금을 푼 뒤 다시 눌러 주세요.',
-  empty: '아이폰이 잠겨 있어 사진이 보이지 않습니다. 잠금을 풀고 다시 눌러 주세요.',
-  many: '아이폰이나 아이패드가 둘 이상 연결되어 있습니다. 지울 것 하나만 남기고 빼 주세요.',
-  phone: '아이폰과 연결이 끊겼습니다. 케이블을 다시 꽂고 다시 눌러 주세요.',
-};
-
 let ended = null;
 function ending() {
-  const r = S.result, key = JSON.stringify(r) + movedV + itemsV + S.phase;
+  const r = S.result, key = JSON.stringify(r) + movedV + itemsV + S.phase + document.documentElement.lang;
   if (ended === key) return;
   ended = key; stripped = -1; $('strip').replaceChildren();
-  const more = [], acts = [];
-  let title, text = '', bad = false;
+  const more = [], acts = [], p = phoneWord(), k = kindNow(), to = place();
+  let title, text = '';
   if (r.kind === 'move') {
-    if (r.items && r.speed > 5e6 && r.bytes > 200e6) remember('pace', r.speed);
-    title = r.problem ? '옮기다가 멈췄습니다' : r.stopped ? '멈췄습니다' : r.items ? `${num(r.items)}개를 외장하드로 옮겼습니다` : r.already ? '이미 모두 외장하드에 있습니다' : '옮기지 못했습니다';
-    if (r.problem) { text = stuck[r.problem] || stuck.disk; bad = true; }
+    if (r.items && r.speed > 5e6 && r.bytes > 200e6) remember('pace-' + k, r.speed);
+    title = r.problem ? L.endProblem : r.stopped ? L.endStopped : r.items ? L.endMoved(some(r.items), to) : r.already ? L.endAlready(to) : L.endNothing;
+    if (r.problem) text = L.stuck(to)[r.problem] || L.stuck(to).disk;
     if (r.items) {
-      const m = Math.round(r.seconds / 60), took = r.seconds < 60 ? `${Math.max(1, Math.round(r.seconds))}초` : m < 60 ? `${m}분` : `${Math.floor(m / 60)}시간 ${m % 60}분`;
-      const sum = `${r.problem || r.stopped ? `그때까지 ${num(r.items)}개, ${josa(size(r.bytes), '을', '를')} 옮겼습니다.` : `${josa(size(r.bytes), '을', '를')} 옮기는 데`} ${took} 걸렸고 초당 ${size(r.speed)}였습니다.`;
-      const check = r.byPhone ? '모든 파일을 외장하드에서 다시 읽어, 아이폰이 계산한 원본의 값과 같은 것을 확인했습니다.' : '모든 파일을 외장하드에서 다시 읽어, 받은 내용과 같은 것을 확인했습니다.';
+      const m = Math.round(r.seconds / 60), took = r.seconds < 60 ? L.took(0, 0, Math.max(1, Math.round(r.seconds))) : m < 60 ? L.took(0, m, 0) : L.took(Math.floor(m / 60), m % 60, 0);
+      const sum = r.problem || r.stopped ? L.sumUntil(some(r.items), size(r.bytes), took, size(r.speed)) : L.sum(size(r.bytes), took, size(r.speed));
       if (text) more.push(sum); else text = sum;
-      more.push(check);
+      more.push(r.byPhone ? L.byPhone : L.byStream);
     }
-    if (r.unseen) more.push(`편집한 사진 ${num(r.unseen)}개는 아이폰이 편집본을 보여 주지 않아 원본만 옮겼습니다.`);
-    if (r.already && r.items) more.push(`${num(r.already)}개는 이미 외장하드에 있어 건너뛰었습니다.`);
-    const ids = lastMove.filter(i => moved(i));
-    if (S.phase === 'ready' && ids.length) acts.push(['아이폰에서 지우기', 'main stop', () => askErase(ids)]);
-    acts.push(['폴더 열기', ids.length && S.phase === 'ready' ? '' : 'main', () => post('open')]);
-    acts.push([r.problem || r.stopped ? '목록으로' : '지우지 않고 닫기', '', () => { ended = null; tab = 'todo'; post('dismiss'); }]);
-    if (!ids.length || S.phase !== 'ready') acts[acts.length - 1][0] = '목록으로';
+    if (r.unseen) more.push(L.unseen(some(r.unseen)));
+    if (r.already && r.items) more.push(L.skipped(some(r.already)));
+    const ids = lastMove.filter(i => moved(i)), ready = ids.length && S.phase === 'ready';
+    if (ready) acts.push([L.erase(p), 'main stop', () => askErase(ids)]);
+    acts.push([L.openFolder, ready ? '' : 'main', () => post('open')]);
+    acts.push([!ready || r.problem || r.stopped ? L.toList : L.keepThem, '', () => { ended = null; tab = 'todo'; post('dismiss'); }]);
   } else {
-    title = r.items ? `${num(r.items)}개를 아이폰에서 지웠습니다` : r.stopped ? '지우지 않고 멈췄습니다' : '지우지 못했습니다';
-    if (r.items) text = `${size(r.bytes)}를 비웠습니다.`;
-    if (r.problem) { const t = kept[r.problem] || kept.phone; if (text) more.push(t); else text = t; bad = !r.items; }
-    if (r.unmatched) more.push(`${num(r.unmatched)}개는 Windows에 보이는 아이폰 목록에서 같은 사진인지 확인하지 못해 남겨 두었습니다. 아이폰의 설정 > 앱 > 사진에서 'Mac 또는 PC로 전송'을 '원본 유지'로 바꾸고 케이블을 다시 꽂은 뒤 해 보세요.`);
-    if (r.uncopied) more.push(`${num(r.uncopied)}개는 편집한 모습까지 복사하지 못해 남겨 두었습니다. 아이폰의 사진 앱에서 확인하고 지워 주세요.`);
-    if (r.edited) more.push(`편집한 사진 ${num(r.edited)}개는 아이폰이 케이블로는 지우지 못하게 합니다. 사진 앱에서 직접 지워 주세요. 옮긴 것에 그대로 표시해 두었습니다.`);
-    if (r.refused > r.edited) more.push(`${num(r.refused - r.edited)}개는 아직 아이폰에 남아 있습니다. 케이블을 다시 꽂고 한 번 더 해 보세요.`);
-    acts.push(['목록으로', 'main', () => { ended = null; post('dismiss'); }]);
+    title = r.items ? L.erased(some(r.items), p) : r.stopped ? L.eraseStopped : L.eraseFailed;
+    if (r.items) text = L.emptied(size(r.bytes));
+    if (r.problem) { const t = L.kept(p, k)[r.problem] || L.kept(p, k).phone; if (text) more.push(t); else text = t; }
+    if (r.unmatched) more.push(L.unmatched(some(r.unmatched), k));
+    if (r.uncopied) more.push(L.uncopied(some(r.uncopied)));
+    if (r.edited) more.push(L.editedLeft(some(r.edited)));
+    if (r.refused > r.edited) more.push(L.refused(some(r.refused - r.edited), p));
+    acts.push([L.toList, 'main', () => { ended = null; post('dismiss'); }]);
   }
   put($('endTitle'), title); put($('endText'), text);
   $('endMore').textContent = more.join(' ');
@@ -614,9 +583,55 @@ function ending() {
   const f = r.failures || [];
   show($('endFails'), f.length > 0);
   if (f.length) {
-    $('endFails').firstElementChild.textContent = `옮기지 못한 것 ${num(r.failed)}개`;
-    $('endFails').lastElementChild.replaceChildren(...f.map(x => { const li = document.createElement('li'), s = document.createElement('span'); s.textContent = why[x.reason] || x.reason; li.append(x.name, s); return li; }));
+    $('endFails').firstElementChild.textContent = L.failedList(some(r.failed));
+    $('endFails').lastElementChild.replaceChildren(...f.map(x => { const li = document.createElement('li'), s = document.createElement('span'); s.textContent = L.why[x.reason] || x.reason; li.append(x.name, s); return li; }));
   }
+}
+
+// ---------------------------------------------------------------- 언어와 색상
+
+// speak 는 늘 보이는 말을 고른 언어로 바꾼다.
+let spoken = '';
+function speak() {
+  const lang = document.documentElement.lang;
+  if (spoken === lang) return;
+  spoken = lang;
+  document.title = L === KO ? '무브박스' : 'MoveBox';
+  for (const e of document.querySelectorAll('[data-t]')) put(e, L[e.dataset.t]);
+  for (const e of document.querySelectorAll('[data-a]')) e.setAttribute('aria-label', L[e.dataset.a]);
+  $('themes').replaceChildren(...Object.keys(L.themes).map(name => {
+    const b = document.createElement('button'), chip = document.createElement('i');
+    chip.dataset.swatch = name;
+    b.dataset.theme_ = name;
+    b.setAttribute('role', 'radio');
+    b.append(chip, L.themes[name]);
+    b.onclick = () => change({ theme: name });
+    return b;
+  }));
+  mark();
+  nameMonths(); ended = null;
+  if (S) { layout(); }
+}
+
+// mark 는 고른 언어와 색상을 표시한다.
+function mark() {
+  const root = document.documentElement;
+  for (const b of $('langs').children) { b.setAttribute('aria-checked', b.dataset.lang === root.lang); b.setAttribute('aria-pressed', b.dataset.lang === root.lang); }
+  for (const b of $('themes').children) b.setAttribute('aria-checked', b.dataset.theme_ === root.dataset.theme);
+}
+
+$('langs').onclick = e => {
+  const lang = e.target.dataset.lang;
+  if (!lang) return;
+  change({ lang });
+};
+
+// change 는 고른 것을 바로 입히고 프로그램에 알린다. 알리는 동안 온 옛 상태에 되돌아가지 않게 한다.
+let wish = {};
+function change(to) {
+  const mine = wish = { ...wish, ...to };
+  dress(wish.lang || S.settings.lang, wish.theme); speak(); mark(); fillSettings(); draw();
+  act(async () => { try { await post('settings', to); } finally { if (wish === mine) wish = {}; } });
 }
 
 // ---------------------------------------------------------------- 누르기
@@ -637,41 +652,50 @@ function menu(button, box, fill) {
   };
   box.onclick = e => e.stopPropagation();
 }
+const menus = [['phoneButton', 'phoneMenu'], ['driveButton', 'driveMenu'], ['gear', 'settings']];
 function closeMenus() {
-  for (const [b, m] of [['driveButton', 'driveMenu'], ['gear', 'settings']]) { $(m).hidden = true; $(b).setAttribute('aria-expanded', 'false'); }
+  for (const [b, m] of menus) { $(m).hidden = true; $(b).setAttribute('aria-expanded', 'false'); }
 }
 document.addEventListener('click', closeMenus);
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMenus(); });
 document.addEventListener('contextmenu', e => e.preventDefault());
 
-menu($('driveButton'), $('driveMenu'), () => {
-  const list = S.drives.filter(d => !d.system).map(d => {
-    const b = document.createElement('button');
-    b.innerHTML = '<span></span><span></span>';
-    b.children[0].textContent = `${d.label || (d.external ? '외장하드' : '디스크')} (${d.root.replace(/\\$/, '')})`;
-    const s = document.createElement('small'); s.textContent = d.camera ? '카메라 메모리 카드로 보입니다' : d.external ? 'USB로 연결됨' : 'PC 안의 디스크'; b.children[0].append(s);
-    b.children[1].textContent = size(d.free) + ' 남음';
-    b.setAttribute('role', 'menuitemradio');
-    b.setAttribute('aria-checked', S.drive && S.drive.root === d.root);
-    b.onclick = () => { closeMenus(); act(() => post('drive', { root: d.root })); };
-    return b;
-  });
+function fillDrives() {
   const pick = document.createElement('button');
-  pick.textContent = '폴더 직접 고르기';
+  pick.textContent = L.pickFolder;
   pick.onclick = () => { closeMenus(); act(() => post('folder')); };
+  const list = driveRows();
   $('driveMenu').replaceChildren(...list, ...(list.length ? [document.createElement('hr')] : []), pick);
+}
+menu($('driveButton'), $('driveMenu'), () => {
+  fillDrives();
+  post('drives').then(() => { if (!$('driveMenu').hidden) fillDrives(); }).catch(() => {}); // 남은 공간을 새로 읽는다
 });
-menu($('gear'), $('settings'), () => {
+menu($('phoneButton'), $('phoneMenu'), () => {
+  $('phoneMenu').replaceChildren(...(S.phones || []).map(p => {
+    const b = document.createElement('button'), left = document.createElement('span'), name = document.createElement('b');
+    name.textContent = p.name || L.phone[p.kind]; left.append(name); b.append(left);
+    if (p.name) { const s = document.createElement('small'); s.textContent = L.phone[p.kind]; left.append(s); }
+    b.setAttribute('role', 'menuitemradio');
+    b.setAttribute('aria-checked', p.on);
+    b.onclick = () => { closeMenus(); act(() => post('phone', { id: p.id })); };
+    return b;
+  }));
+});
+function fillSettings() {
   $('setDate').checked = !S.settings.keepNames;
   $('setHidden').checked = S.settings.hidden;
   const n = S.library ? S.library.hidden : 0;
-  $('hiddenNote').textContent = S.library ? n ? `지금 ${num(n)}개가 숨겨져 있습니다` : '숨긴 사진이 없습니다' : '';
-  $('version').textContent = `무브박스 ${S.version}`;
-});
+  show($('hiddenLine'), kindNow() === 'iphone' || !S.phone); // 갤럭시는 숨긴 사진을 케이블로 보여 주지 않는다
+  put($('hiddenNote'), S.library ? n ? L.hiddenSome(some(n)) : L.hiddenNone : '');
+  put($('version'), L.version(S.version));
+}
+menu($('gear'), $('settings'), () => { fillSettings(); mark(); });
 $('setDate').onchange = e => act(() => post('settings', { keepNames: !e.target.checked }));
 $('setHidden').onchange = e => act(async () => { await post('settings', { hidden: e.target.checked }); tally(); layout(); draw(); });
 $('reread').onclick = () => { closeMenus(); act(() => post('refresh')); };
 
+speak();
 (async function loop() {
   for (;;) {
     try { await tick(); } catch { /* 창이 닫히는 중 */ }

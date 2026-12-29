@@ -186,12 +186,7 @@ func open(t *testing.T, shots []fakephone.Shot) (*view, *apple.Phone) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err := p.Files(5 * time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer a.Close()
-	lib, err := library.Read(a, t.TempDir(), nil)
+	lib, err := library.Read(func() (*apple.AFC, error) { return p.Files(5 * time.Second) }, t.TempDir(), nil, nil)
 	if err != nil || len(lib.Items) != len(shots) {
 		t.Fatal(err, len(lib.Items))
 	}

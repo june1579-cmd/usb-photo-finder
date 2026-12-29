@@ -1,20 +1,12 @@
 package app
 
 import (
-	"bytes"
-	"encoding/binary"
 	"encoding/json"
-	"errors"
 	"net/http"
+	"os"
 	"path"
-	"path/filepath"
-	"sort"
 	"strconv"
-	"strings"
-	"time"
 
-	"movebox/internal/apple"
-	"movebox/internal/drive"
 	"movebox/internal/library"
 	"movebox/internal/preview"
 )
@@ -27,6 +19,16 @@ const (
 	flagHidden
 	flagShot
 )
+
+type request struct {
+	IDs       []int   `json:"ids"`
+	Root      string  `json:"root"`
+	ID        string  `json:"id"`
+	KeepNames *bool   `json:"keepNames"`
+	Hidden    *bool   `json:"hidden"`
+	Lang      *string `json:"lang"`
+	Theme     *string `json:"theme"`
+}
 
 // Handler 는 화면이 쓰는 창구다. 프로그램 창 안에서만 닿으며, 네트워크에는 열지 않는다.
 func (a *App) Handler() http.Handler {
@@ -79,35 +81,56 @@ func (a *App) Handler() http.Handler {
 		a.lookDrives()
 		return nil
 	})
+	post("drives", func(request) error { a.lookDrives(); return nil })
 	post("drive", func(in request) error { return a.useDrive(in.Root) })
 	post("folder", func(request) error { return a.chooseFolder() })
+	post("phone", func(in request) error { return a.usePhone(in.ID) })
 	post("open", func(request) error {
 		a.mu.Lock()
 		root := a.root()
 		a.mu.Unlock()
 		return openFolder(root)
 	})
-	post("settings", func(in request) error {
-		a.mu.Lock()
-		if in.KeepNames != nil {
-			a.st.Settings.KeepNames = *in.KeepNames
+	post("settings", a.change)
+	post("install", func(request) error { // 설치되어 있으면 열고, 없으면 Store 를 연다
+		if a.openApple() {
+			return nil
 		}
-		if in.Hidden != nil {
-			a.st.Settings.Hidden = *in.Hidden
-		}
-		s := a.st.Settings
-		a.mu.Unlock()
-		return s.save(a.home)
+		return openStore()
 	})
-	post("install", func(request) error { return openStore() })
 	return mux
 }
 
-type request struct {
-	IDs       []int  `json:"ids"`
-	Root      string `json:"root"`
-	KeepNames *bool  `json:"keepNames"`
-	Hidden    *bool  `json:"hidden"`
+// change 는 설정을 바꾸고 기억한다.
+func (a *App) change(in request) error {
+	a.mu.Lock()
+	s := &a.st.Settings
+	was := *s
+	if in.KeepNames != nil {
+		s.KeepNames = *in.KeepNames
+	}
+	if in.Hidden != nil {
+		s.Hidden = *in.Hidden
+	}
+	if in.Lang != nil && (*in.Lang == "ko" || *in.Lang == "en") {
+		s.Lang = *in.Lang
+	}
+	if in.Theme != nil {
+		s.Theme = Themes[themed(*in.Theme)].Name
+	}
+	err := s.save(a.home)
+	lang, theme := was.Lang != s.Lang, was.Theme != s.Theme
+	a.mu.Unlock()
+	if theme && a.desk != nil {
+		a.desk.Paint(a.Color())
+	}
+	if lang {
+		if a.desk != nil {
+			a.desk.Title("")
+		}
+		go a.settle() // 아직 쓰지 않은 폴더의 이름이 바뀐다
+	}
+	return err
 }
 
 func reply(w http.ResponseWriter, body []byte, err error) {
@@ -144,67 +167,7 @@ func (a *App) items(w http.ResponseWriter, _ *http.Request) {
 	reply(w, body, err)
 }
 
-func (a *App) useDrive(root string) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.busy {
-		return errBusy
-	}
-	for i := range a.st.Drives {
-		if d := a.st.Drives[i]; d.Root == root {
-			a.st.Drive = &d
-			a.st.Settings.Serial = d.Serial
-			a.moved, a.st.Counted = nil, false
-			a.log.Printf("외장하드 고름: %s", describe(&d))
-			go a.recount()
-			return a.st.Settings.save(a.home)
-		}
-	}
-	return errors.New("그 드라이브가 없음")
-}
-
-// chooseFolder 는 폴더 고르기 창을 띄운다.
-func (a *App) chooseFolder() error {
-	a.mu.Lock()
-	start, busy := a.root(), a.busy
-	if a.st.Drive != nil {
-		start = a.st.Drive.Root
-	}
-	a.mu.Unlock()
-	if busy || a.desk == nil {
-		return errBusy
-	}
-	picked := a.desk.PickFolder("사진을 넣을 폴더", start)
-	if picked == "" {
-		return nil
-	}
-	picked = filepath.Clean(picked)
-	for _, d := range drive.List() {
-		if !strings.HasPrefix(strings.ToLower(picked)+string(filepath.Separator), strings.ToLower(d.Root)) {
-			continue
-		}
-		rel, err := filepath.Rel(d.Root, picked)
-		if err != nil {
-			return err
-		}
-		if rel == "." { // 드라이브 맨 위를 고르면 그 안에 사진 폴더를 만든다
-			rel = defaultFolder
-		}
-		a.mu.Lock()
-		defer a.mu.Unlock()
-		c := d
-		a.st.Drive = &c
-		a.st.Settings.Serial, a.st.Settings.Folder = d.Serial, rel
-		a.moved, a.st.Counted = nil, false
-		a.log.Printf("폴더 고름: %s", a.root())
-		go a.recount()
-		return a.st.Settings.save(a.home)
-	}
-	return errors.New("그 폴더에는 넣을 수 없음")
-}
-
-// ---------------------------------------------------------------- 작은 사진
-
+// thumb 은 작은 사진이다. 휴대폰이 주지 않으면 이미 옮긴 파일로 만든다.
 func (a *App) thumb(w http.ResponseWriter, r *http.Request) {
 	i, _ := strconv.Atoi(r.PathValue("i"))
 	v, _ := strconv.Atoi(r.PathValue("v"))
@@ -213,36 +176,25 @@ func (a *App) thumb(w http.ResponseWriter, r *http.Request) {
 	if a.lib != nil && a.st.Library != nil && a.st.Library.V == v && i >= 0 && i < len(a.lib.Items) {
 		it = a.lib.Items[i]
 	}
-	files, phone, busy := a.thumbs, a.phone, a.st.Phase == PhaseMoving
+	h, ledger, busy := a.phone, a.ledger, a.st.Phase == PhaseMoving
 	a.mu.Unlock()
-	if it == nil {
+	if it == nil || h == nil {
 		http.NotFound(w, r)
 		return
 	}
-	if files == nil || files.Err() != nil { // 오래 쉬어 끊겼으면 다시 연다
-		a.thumbLock.Lock()
-		a.mu.Lock()
-		files = a.thumbs
-		a.mu.Unlock()
-		if (files == nil || files.Err() != nil) && phone != nil && time.Since(a.thumbTry) > 3*time.Second {
-			a.thumbTry = time.Now()
-			if f, err := phone.Files(20 * time.Second); err == nil {
-				files = f
-				a.mu.Lock()
-				if a.phone == phone {
-					a.thumbs = f
-				}
-				a.mu.Unlock()
+	body, kind, err := h.Picture(it, busy)
+	if err != nil && ledger != nil {
+		if at := ledger.Where(it.Files[0]); at != "" {
+			if b, k, e := a.fromCopy(at); e == nil {
+				body, kind, err = b, k, nil
 			}
 		}
-		a.thumbLock.Unlock()
-		if files == nil || files.Err() != nil {
-			http.Error(w, "연결 없음", http.StatusServiceUnavailable)
+	}
+	if err != nil {
+		if busy || !h.Alive() { // 나중에는 보일 수 있다
+			http.Error(w, "지금은 볼 수 없음", http.StatusServiceUnavailable)
 			return
 		}
-	}
-	body, kind := a.smallPicture(files, it, busy)
-	if body == nil {
 		w.Header().Set("Cache-Control", "max-age=600")
 		http.NotFound(w, r)
 		return
@@ -252,123 +204,22 @@ func (a *App) thumb(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(body)
 }
 
-var shown = map[string]string{".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".gif": "image/gif", ".webp": "image/webp"}
-
-// smallPicture 는 사진 앱이 만들어 둔 작은 사진을 가져온다. 없으면 사진 속에 든 것을 쓴다.
-func (a *App) smallPicture(files *apple.AFC, it *library.Item, busy bool) ([]byte, string) {
-	names, err := files.Names(it.ThumbAt)
-	if err == nil {
-		sort.Slice(names, func(i, j int) bool { return rank(names[i]) < rank(names[j]) })
-		for _, n := range names {
-			if !strings.EqualFold(path.Ext(n), ".jpg") {
-				continue
-			}
-			var b bytes.Buffer
-			if files.ReadFile(it.ThumbAt+"/"+n, 4<<20, &b, nil) == nil && b.Len() > 100 {
-				a.fromPhone.Add(1)
-				return b.Bytes(), "image/jpeg"
-			}
-		}
-	}
-	a.noThumb.Do(func() { a.log.Printf("사진 앱의 작은 사진이 없음: %s (%v)", it.ThumbAt, err) })
-	f := it.Files[0]
-	ext := strings.ToLower(path.Ext(f.Path))
-	if ext == ".jpg" || ext == ".jpeg" {
-		var b bytes.Buffer
-		if files.ReadHead(f.Path, 128<<10, &b) == nil {
-			if t := embedded(b.Bytes()); t != nil {
-				return t, "image/jpeg"
-			}
-		}
-	}
-	if kind := shown[ext]; kind != "" && f.Size < 6<<20 && !busy {
-		var b bytes.Buffer
-		if files.ReadFile(f.Path, 6<<20, &b, nil) == nil {
-			return b.Bytes(), kind
-		}
-	}
-	if busy && it.Video { // 옮기는 동안에는 동영상을 푸는 데 힘을 쓰지 않는다
-		return nil, ""
-	}
-	a.making <- struct{}{} // 한꺼번에 둘까지만 만들어 PC 가 버벅이지 않게 한다
+// fromCopy 는 드라이브에 옮겨 둔 파일로 작은 사진을 만든다.
+func (a *App) fromCopy(at string) ([]byte, string, error) {
+	a.making <- struct{}{}
 	defer func() { <-a.making }()
-	src, err := files.Open(f.Path)
+	f, err := os.Open(at)
+	if err != nil {
+		return nil, "", err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return nil, "", err
+	}
+	b, kind, err := preview.Small(path.Base(at), f, st.Size(), false)
 	if err == nil {
-		defer src.Close()
-		var b []byte
-		if b, err = preview.Make(f.Path, src, f.Size); err == nil {
-			a.fromFile.Add(1)
-			return b, "image/jpeg"
-		}
+		a.pics.file.Add(1)
 	}
-	if a.without.Add(1) <= 5 {
-		a.log.Printf("작은 사진을 만들지 못함: %s (%v)", f.Path, err)
-	}
-	return nil, ""
-}
-
-// rank 는 화면에 쓰기 좋은 크기부터 고른다. 5005 는 짧은 쪽이 256점 안팎이다.
-func rank(name string) string {
-	for i, want := range []string{"5005", "5003", "5002"} {
-		if strings.HasPrefix(name, want) {
-			return strconv.Itoa(i)
-		}
-	}
-	return "9" + name
-}
-
-// embedded 는 JPEG 머리(EXIF)에 들어 있는 작은 사진을 꺼낸다.
-func embedded(b []byte) []byte {
-	if len(b) < 4 || b[0] != 0xFF || b[1] != 0xD8 {
-		return nil
-	}
-	for i := 2; i+4 <= len(b) && b[i] == 0xFF; {
-		n := int(binary.BigEndian.Uint16(b[i+2:]))
-		if b[i+1] == 0xE1 && i+2+n <= len(b) && bytes.HasPrefix(b[i+4:], []byte("Exif\x00\x00")) {
-			return fromTIFF(b[i+10 : i+2+n])
-		}
-		if b[i+1] == 0xDA {
-			return nil
-		}
-		i += 2 + n
-	}
-	return nil
-}
-
-func fromTIFF(t []byte) []byte {
-	if len(t) < 8 {
-		return nil
-	}
-	var o binary.ByteOrder = binary.LittleEndian
-	if t[0] == 'M' {
-		o = binary.BigEndian
-	}
-	at := int(o.Uint32(t[4:]))
-	for table := 0; table < 2; table++ { // 두 번째 표에 작은 사진이 있다
-		if at <= 0 || at+2 > len(t) {
-			return nil
-		}
-		n := int(o.Uint16(t[at:]))
-		if at+2+n*12+4 > len(t) {
-			return nil
-		}
-		if table == 1 {
-			var off, size int
-			for i := 0; i < n; i++ {
-				e := t[at+2+i*12:]
-				switch o.Uint16(e) {
-				case 0x0201:
-					off = int(o.Uint32(e[8:]))
-				case 0x0202:
-					size = int(o.Uint32(e[8:]))
-				}
-			}
-			if off > 0 && size > 100 && off+size <= len(t) && t[off] == 0xFF && t[off+1] == 0xD8 {
-				return t[off : off+size]
-			}
-			return nil
-		}
-		at = int(o.Uint32(t[at+2+n*12:]))
-	}
-	return nil
+	return b, kind, err
 }

@@ -72,12 +72,7 @@ func setup(t *testing.T, list []fakephone.Shot) *bench {
 	t.Cleanup(b.fake.Close)
 	t.Setenv("USBMUXD_SOCKET_ADDRESS", b.fake.Address())
 	b.open()
-	a, err := b.phone.Files(5 * time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer a.Close()
-	if b.lib, err = library.Read(a, t.TempDir(), nil); err != nil || !b.lib.ByList {
+	if b.lib, err = library.Read(func() (*apple.AFC, error) { return b.phone.Files(5 * time.Second) }, t.TempDir(), nil, nil); err != nil || !b.lib.ByList {
 		t.Fatal(err, b.lib.ListErr)
 	}
 	return b

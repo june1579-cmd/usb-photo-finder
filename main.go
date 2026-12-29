@@ -1,6 +1,6 @@
 //go:build windows
 
-// 무브박스: 아이폰의 사진과 동영상을 케이블로 외장하드에 옮기고, 검사를 마친 것을 아이폰에서 지운다.
+// 무브박스: 아이폰과 갤럭시의 사진과 동영상을 케이블로 고른 드라이브에 옮기고, 검사를 마친 것을 휴대폰에서 지운다.
 package main
 
 import (
@@ -24,10 +24,7 @@ import (
 //go:embed all:frontend
 var files embed.FS
 
-const (
-	title       = "무브박스"
-	windowClass = "MoveBoxWindow"
-)
+const windowClass = "MoveBoxWindow"
 
 func main() {
 	exe, err := os.Executable()
@@ -40,11 +37,12 @@ func main() {
 	if base, err := os.UserCacheDir(); err == nil {
 		data = filepath.Join(base, "MoveBox", "WebView")
 	}
-	d := &desk{ready: make(chan struct{})}
-	core.Start(d) // 창이 그려지는 동안 아이폰 목록을 읽어 둔다
+	d := &desk{core: core, ready: make(chan struct{})}
+	core.Start(d) // 창이 그려지는 동안 사진 목록을 읽어 둔다
+	r, g, b := core.Color()
 	err = wails.Run(&options.App{
-		Title: title, Width: 1180, Height: 780, MinWidth: 960, MinHeight: 600,
-		BackgroundColour:   options.NewRGB(7, 59, 64),
+		Title: core.Say("title"), Width: 1180, Height: 780, MinWidth: 960, MinHeight: 600,
+		BackgroundColour:   options.NewRGB(r, g, b),
 		AssetServer:        &assetserver.Options{Assets: page, Handler: core.Handler()},
 		SingleInstanceLock: &options.SingleInstanceLock{UniqueId: "movebox-5b1f7f0e", OnSecondInstanceLaunch: func(options.SecondInstanceData) { d.front() }},
 		OnStartup:          func(ctx context.Context) { d.ctx = ctx; close(d.ready) },
@@ -52,16 +50,15 @@ func main() {
 			if !core.Busy() {
 				return false
 			}
-			answer, err := runtime.MessageDialog(ctx, runtime.MessageDialogOptions{Type: runtime.QuestionDialog, Title: title, DefaultButton: "No",
-				Message: "아직 일하는 중입니다. 지금 닫으면 여기서 멈춥니다.\n지금까지 옮긴 것은 그대로 남고, 다음에 이어서 할 수 있습니다.\n\n닫을까요?"})
+			answer, err := runtime.MessageDialog(ctx, runtime.MessageDialogOptions{Type: runtime.QuestionDialog, Title: core.Say("title"), DefaultButton: "No", Message: core.Say("closing")})
 			return err == nil && answer != "Yes"
 		},
 		OnShutdown: func(context.Context) { core.Close() },
 		Windows:    &wopt.Options{WindowClassName: windowClass, WebviewUserDataPath: data, Theme: wopt.SystemDefault, DisablePinchZoom: true, IsZoomControlEnabled: false},
 	})
 	if err != nil {
-		text, _ := windows.UTF16PtrFromString("창을 열지 못했습니다.\n" + err.Error() + "\n\nMicrosoft Edge WebView2 가 있는지 확인해 주세요.")
-		head, _ := windows.UTF16PtrFromString(title)
+		text, _ := windows.UTF16PtrFromString(core.Say("window") + "\n" + err.Error())
+		head, _ := windows.UTF16PtrFromString(core.Say("title"))
 		_, _ = windows.MessageBox(0, text, head, windows.MB_ICONERROR)
 		os.Exit(1)
 	}
@@ -69,6 +66,7 @@ func main() {
 
 // desk 는 창이 해 주는 일이다. 창이 열리기 전에 부르면 열릴 때까지 기다린다.
 type desk struct {
+	core  *app.App
 	ready chan struct{}
 	ctx   context.Context
 }
@@ -90,12 +88,18 @@ func (d *desk) PickFolder(head, start string) string {
 
 func (d *desk) Title(text string) {
 	<-d.ready
-	if text == "" {
-		text = title
+	if name := d.core.Say("title"); text == "" {
+		text = name
 	} else {
-		text += " - " + title
+		text += " - " + name
 	}
 	runtime.WindowSetTitle(d.ctx, text)
+}
+
+// Paint 는 고른 색상으로 창의 바탕을 바꾼다. 창 크기를 바꿀 때 잠깐 보이는 색이다.
+func (d *desk) Paint(r, g, b uint8) {
+	<-d.ready
+	runtime.WindowSetBackgroundColour(d.ctx, r, g, b, 255)
 }
 
 var (

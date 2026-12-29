@@ -1,15 +1,17 @@
 <!doctype html>
-<html lang="ko">
+<html lang="ko" data-theme="sea">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>무브박스</title>
+<title>MoveBox</title>
+<link rel="stylesheet" href="themes.css">
 <link rel="stylesheet" href="app.css">
+<script src="text.js"></script>
 </head>
 <body>
 <header class="route">
-  <section class="end" id="phone" aria-label="아이폰">
-    <h1 id="phoneName">아이폰</h1>
+  <section class="end" id="phone">
+    <h1><button class="pick" id="phoneButton" aria-haspopup="true" aria-expanded="false" disabled><span id="phoneName"></span><i class="caret"></i></button></h1>
     <p id="phoneNote"></p>
     <div class="tank" id="phoneTank" role="img"></div>
   </section>
@@ -17,19 +19,24 @@
     <svg viewBox="0 0 220 40" preserveAspectRatio="none"><path class="wire" d="M0 20H220"/><path class="flow" d="M0 20H220"/></svg>
     <span id="speed"></span>
   </div>
-  <section class="end" id="drive" aria-label="외장하드">
-    <button id="driveButton" aria-haspopup="true" aria-expanded="false"><span id="driveName">외장하드</span><i class="caret"></i></button>
+  <section class="end" id="drive">
+    <button class="pick" id="driveButton" aria-haspopup="true" aria-expanded="false"><span id="driveName"></span><i class="caret"></i></button>
     <p id="driveNote"></p>
     <div class="tank" id="driveTank" role="img"></div>
   </section>
-  <button class="gear" id="gear" aria-label="설정" aria-haspopup="true" aria-expanded="false">
+  <button class="gear" id="gear" data-a="settings" aria-haspopup="true" aria-expanded="false">
     <svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>
   </button>
-  <div class="menu" id="driveMenu" hidden></div>
+  <div class="menu" id="phoneMenu" data-a="phoneMenu" hidden></div>
+  <div class="menu" id="driveMenu" data-a="driveMenu" hidden></div>
   <div class="menu settings" id="settings" hidden>
-    <label><input type="checkbox" id="setDate"><span>파일 이름 앞에 찍은 날짜 붙이기<small>20261229_113000_IMG_0001.HEIC</small></span></label>
-    <label><input type="checkbox" id="setHidden"><span>숨긴 사진도 옮기기<small id="hiddenNote"></small></span></label>
-    <button id="reread">아이폰 목록 다시 읽기</button>
+    <div class="setting"><span data-t="language"></span><div class="seg" id="langs" role="radiogroup" data-a="language"><button role="radio" data-lang="ko" lang="ko">한국어</button><button role="radio" data-lang="en" lang="en">English</button></div></div>
+    <div class="setting"><span data-t="color"></span><div class="swatches" id="themes" role="radiogroup" data-a="color"></div></div>
+    <hr>
+    <label><input type="checkbox" id="setDate"><span><span data-t="dates"></span><small data-t="datesNote"></small></span></label>
+    <label id="hiddenLine"><input type="checkbox" id="setHidden"><span><span data-t="hidden"></span><small id="hiddenNote"></small></span></label>
+    <hr>
+    <button id="reread" data-t="reread"></button>
     <p id="version"></p>
   </div>
 </header>
@@ -46,25 +53,26 @@
     <h2 id="guideTitle"></h2>
     <p id="guideText"></p>
     <div class="track" id="guideTrack" hidden><b></b></div>
+    <div class="choices" id="guideDrives" hidden></div>
     <button class="main" id="guideButton" hidden></button>
     <p class="fine" id="guideFine"></p>
   </section>
 
   <section id="work" hidden>
     <div class="top">
-      <div class="tabs" role="tablist" aria-label="무엇을 볼지">
-        <button role="tab" id="tabTodo" class="todo"><span>옮길 것</span><strong></strong><em></em></button>
-        <button role="tab" id="tabDone" class="done"><span>옮긴 것</span><strong></strong><em></em></button>
+      <div class="tabs" role="tablist" data-a="tabs">
+        <button role="tab" id="tabTodo" class="todo"><span data-t="todo"></span><strong></strong><em></em></button>
+        <button role="tab" id="tabDone" class="done"><span data-t="done"></span><strong></strong><em></em></button>
       </div>
-      <div class="chart" id="chart" aria-label="달마다 차지하는 용량. 끌어서 기간을 고릅니다."><div class="bars" id="bars"></div><div class="years" id="years"></div><output id="tip"></output></div>
+      <div class="chart" id="chart" data-a="chart"><div class="bars" id="bars"></div><div class="years" id="years"></div><output id="tip"></output></div>
     </div>
     <div class="tools">
-      <div class="seg" id="kinds" role="group" aria-label="종류"><button data-kind="all">모두</button><button data-kind="photo">사진</button><button data-kind="video">동영상</button></div>
-      <div class="span"><select id="from" aria-label="시작 달"></select><span>부터</span><select id="to" aria-label="끝 달"></select><span>까지</span></div>
-      <div class="quick" id="quick" role="group" aria-label="기간"><button data-span="1">이번 달</button><button data-span="3">최근 3개월</button><button data-span="12">최근 1년</button><button data-span="0">전체 기간</button></div>
+      <div class="seg" id="kinds" role="group" data-a="kinds"><button data-kind="all" data-t="all"></button><button data-kind="photo" data-t="photos"></button><button data-kind="video" data-t="videos"></button></div>
+      <div class="span"><select id="from" data-a="fromLabel"></select><span data-t="from"></span><select id="to" data-a="toLabel"></select><span data-t="to"></span></div>
+      <div class="quick" id="quick" role="group" data-a="period"><button data-span="1" data-t="thisMonth"></button><button data-span="3" data-t="months3"></button><button data-span="12" data-t="year1"></button><button data-span="0" data-t="whole"></button></div>
       <button class="plain" id="toggleAll"></button>
     </div>
-    <div class="grid" id="grid" tabindex="0" aria-label="사진 고르기"><div class="sheet" id="sheet"></div><div class="empty" id="empty" hidden></div></div>
+    <div class="grid" id="grid" tabindex="0" data-a="grid"><div class="sheet" id="sheet"></div><div class="empty" id="empty" hidden></div></div>
   </section>
 
   <section id="going" class="going" hidden>
@@ -72,7 +80,7 @@
     <div class="meter">
       <strong id="percent" aria-live="off"></strong>
       <h2 id="goingTitle" aria-live="polite"></h2>
-      <div class="track" role="progressbar" aria-label="진행률" aria-valuemin="0" aria-valuemax="100" id="track"><b></b></div>
+      <div class="track" role="progressbar" data-a="progress" aria-valuemin="0" aria-valuemax="100" id="track"><b></b></div>
       <dl id="facts"></dl>
       <p id="goingName"></p>
     </div>
@@ -96,7 +104,7 @@
 <dialog id="ask">
   <h2 id="askTitle"></h2>
   <p id="askText"></p>
-  <div class="acts"><button class="main stop" id="askYes"></button><button id="askNo">취소</button></div>
+  <div class="acts"><button class="main stop" id="askYes"></button><button id="askNo" data-t="cancel"></button></div>
 </dialog>
 <script src="app.js"></script>
 </body>

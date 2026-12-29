@@ -18,6 +18,14 @@ func osVersion() string {
 	return fmt.Sprintf("%d.%d.%d", v.MajorVersion, v.MinorVersion, v.BuildNumber)
 }
 
+// systemLang 은 처음 열 때 쓸 언어다. Windows 가 한국어면 한국어, 아니면 영어.
+func systemLang() string {
+	if list, err := windows.GetUserPreferredUILanguages(windows.MUI_LANGUAGE_NAME); err == nil && len(list) > 0 && !strings.HasPrefix(strings.ToLower(list[0]), "ko") {
+		return "en"
+	}
+	return "ko"
+}
+
 func hidden(name string, args ...string) *exec.Cmd {
 	c := exec.Command(name, args...)
 	c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
@@ -43,7 +51,7 @@ func openFolder(root string) error {
 	if root == "" {
 		return errBusy
 	}
-	if _, err := os.Stat(root); err != nil {
+	if _, err := os.Stat(root); err != nil { // 아직 옮긴 적이 없어 폴더가 없다
 		root = filepath.VolumeName(root) + `\`
 	}
 	return exec.Command("explorer.exe", root).Start()

@@ -41,6 +41,7 @@ type Galaxy struct {
 	objects map[uint32]*Object
 	kids    map[uint32][]uint32 // 부모 → 자식. 저장 공간 바로 아래는 저장 공간 번호로 찾는다
 	next    uint32
+	wire    *wire // 지금 꽂혀 있는 가상 케이블
 }
 
 // New 는 root 폴더로 휴대폰을 만든다.
@@ -90,6 +91,9 @@ func (g *Galaxy) Scan() error {
 		}
 		return nil
 	}
+	sort.SliceStable(entries, func(i, j int) bool {
+		return !strings.HasPrefix(entries[i].Name(), "SD") && strings.HasPrefix(entries[j].Name(), "SD")
+	}) // SD 카드는 뒤에
 	for _, e := range entries {
 		if e.IsDir() {
 			g.stores = append(g.stores, e.Name())

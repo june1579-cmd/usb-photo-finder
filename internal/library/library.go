@@ -8,6 +8,7 @@ import (
 	"path"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"movebox/internal/apple"
@@ -67,12 +68,22 @@ type Progress func(stage string, done, total int64)
 
 const photoData = "/PhotoData"
 
-var videoExt = map[string]bool{".mov": true, ".mp4": true, ".m4v": true, ".3gp": true, ".avi": true, ".mpg": true, ".mpeg": true, ".mkv": true, ".mts": true}
+var videoExt = map[string]bool{".mov": true, ".mp4": true, ".m4v": true, ".3gp": true, ".avi": true, ".mpg": true, ".mpeg": true, ".mkv": true, ".mts": true, ".webm": true, ".3g2": true, ".wmv": true}
 var rawExt = map[string]bool{".dng": true, ".arw": true, ".cr2": true, ".cr3": true, ".nef": true, ".raf": true, ".orf": true, ".rw2": true, ".raw": true}
 var skipExt = map[string]bool{".aae": true, ".thm": true, ".plist": true, ".sqlite": true, ".xmp": true} // 편집 지시문. 편집한 결과는 따로 가져온다
 
+var photoExt = map[string]bool{".jpg": true, ".jpeg": true, ".heic": true, ".heif": true, ".hif": true, ".png": true, ".gif": true, ".webp": true, ".bmp": true, ".avif": true, ".tif": true, ".tiff": true, ".jxl": true}
+
 // IsVideo 는 이름으로 동영상인지 본다.
 func IsVideo(name string) bool { return videoExt[strings.ToLower(path.Ext(name))] }
+
+// IsRaw 는 이름으로 RAW 인지 본다.
+func IsRaw(name string) bool { return rawExt[strings.ToLower(path.Ext(name))] }
+
+// IsMedia 는 이름으로 사진이나 동영상인지 본다.
+func IsMedia(name string) bool {
+	return photoExt[strings.ToLower(path.Ext(name))] || IsVideo(name) || IsRaw(name)
+}
 
 type dirFile struct {
 	dir, name string
@@ -80,11 +91,21 @@ type dirFile struct {
 }
 
 // Read 는 아이폰의 사진 목록을 읽는다. temp 는 사진 앱의 목록을 잠시 내려받을 자리로, 다 읽으면 지운다.
-func Read(a *apple.AFC, temp string, progress Progress) (*Library, error) {
+// 파일 목록, 사진 앱의 목록, 편집한 결과를 창구 셋으로 한꺼번에 읽는다. 사진이 수천 장이면 차례로 읽을 때보다 훨씬 빠르다.
+func Read(open func() (*apple.AFC, error), temp string, progress Progress, log func(string, ...any)) (*Library, error) {
 	if progress == nil {
 		progress = func(string, int64, int64) {}
 	}
+	if log == nil {
+		log = func(string, ...any) {}
+	}
 	progress("folders", 0, 0)
+	began := time.Now()
+	a, err := open()
+	if err != nil {
+		return nil, err
+	}
+	defer a.Close()
 	folders, err := a.Names("/DCIM")
 	if err != nil {
 		if apple.IsMissing(err) { // 사진을 한 장도 찍지 않은 폰
@@ -99,18 +120,63 @@ func Read(a *apple.AFC, temp string, progress Progress) (*Library, error) {
 			dirs = append(dirs, "/DCIM/"+f)
 		}
 	}
+
+	meter := &meter{report: progress, part: map[string]float64{}}
+	var took [3]time.Duration
+	var wg sync.WaitGroup
+	aside := func(i int, f func(*apple.AFC)) { // 창구를 더 열지 못하면 앞선 것이 끝난 뒤 같은 창구로 한다
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			at := time.Now()
+			w, err := open()
+			if err != nil {
+				w = nil
+			}
+			if f(w); w != nil {
+				w.Close()
+			}
+			took[i] = time.Since(at)
+		}()
+	}
+	var rows map[string]map[string]row
+	var listErr, editErr error
+	edits := map[string][]File{}
+	listed, edited := false, false
+	aside(1, func(w *apple.AFC) {
+		if w != nil {
+			rows, listErr = readList(w, temp, meter.set)
+			listed = true
+		}
+	})
+	aside(2, func(w *apple.AFC) {
+		if w != nil {
+			edits, editErr = readEdits(w, dirs, meter.set)
+			edited = true
+		}
+	})
 	notes := map[string]bool{} // 편집 기록(.AAE)이 있는 사진
-	files, err := listFiles(a, dirs, notes, progress)
+	files, err := listFiles(a, dirs, notes, meter.set)
+	took[0] = time.Since(began)
+	wg.Wait()
 	if err != nil {
 		return nil, err
 	}
-
-	lib := &Library{}
-	rows, listErr := readList(a, temp, progress)
+	if !listed {
+		rows, listErr = readList(a, temp, meter.set)
+	}
+	if !edited {
+		edits, editErr = readEdits(a, dirs, meter.set)
+	}
+	if editErr != nil {
+		return nil, editErr
+	}
 	if apple.CodeOf(listErr) == apple.Unplugged {
 		return nil, listErr
 	}
-	lib.ByList, lib.ListErr = listErr == nil, listErr
+	log("목록 읽기: 파일 %d개 %.1f초 · 사진 앱의 목록 %.1f초 · 편집한 결과 %d개 %.1f초", len(files), took[0].Seconds(), took[1].Seconds(), len(edits), took[2].Seconds())
+
+	lib := &Library{ByList: listErr == nil, ListErr: listErr}
 	if lib.ByList { // iCloud 에서 내려받은 원본은 DCIM 밖에 있기도 하다
 		extra := map[string]bool{}
 		for dir := range rows {
@@ -135,11 +201,6 @@ func Read(a *apple.AFC, temp string, progress Progress) (*Library, error) {
 			}
 		}
 	}
-
-	edits, err := readEdits(a, dirs, progress)
-	if err != nil {
-		return nil, err
-	}
 	lib.build(files, rows, edits)
 	if _, err := a.Names(photoData); err != nil && a.Err() == nil { // 편집한 결과가 있는 폴더를 볼 수 없다
 		for _, it := range lib.Items {
@@ -148,6 +209,29 @@ func Read(a *apple.AFC, temp string, progress Progress) (*Library, error) {
 		}
 	}
 	return lib, nil
+}
+
+// meter 는 한꺼번에 하는 세 가지 일을 하나의 막대로 보여 준다.
+type meter struct {
+	mu     sync.Mutex
+	report Progress
+	part   map[string]float64
+}
+
+var share = map[string]float64{"files": .25, "list": .5, "edits": .25}
+
+func (m *meter) set(stage string, done, total int64) {
+	if total <= 0 {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.part[stage] = max(m.part[stage], min(float64(done)/float64(total), 1))
+	sum := 0.0
+	for s, w := range share {
+		sum += w * m.part[s]
+	}
+	m.report("photos", int64(sum*1000), 1000)
 }
 
 func hasSibling(rows map[string]row, name string) bool {

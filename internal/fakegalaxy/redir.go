@@ -7,6 +7,7 @@ import (
 	"log"
 	"net"
 	"os"
+	"sync"
 )
 
 // 가상 휴대폰을 QEMU 에 꽂는다. QEMU 의 usb-redir 이 쓰는 규격(usbredirproto.h 0.7)을 따르고, 생김새는 안드로이드의 MTP 장치와 같다.
@@ -31,6 +32,7 @@ const (
 	pkCancel      = 21
 	pkControl     = 100
 	pkBulk        = 101
+	pkIntrData    = 103
 	statusOK      = 0
 	statusCancel  = 1
 	statusStall   = 4
@@ -65,6 +67,7 @@ var (
 
 type wire struct {
 	g    *Galaxy
+	lock sync.Mutex // 보내기
 	c    net.Conn
 	w    *bufio.Writer
 	wide bool     // 요청 번호를 64비트로 주고받는다(USB 3 자리에 꽂으려면 있어야 한다)
@@ -83,17 +86,65 @@ type transfer struct {
 	end  bool // 빈 꾸러미를 보내야 함
 }
 
-// Serve 는 QEMU 가 연결해 오기를 기다린다.
+// Serve 는 QEMU 가 연결해 오기를 기다린다. 케이블을 빼 둔 동안에는 받아 주지 않는다.
 func (g *Galaxy) Serve(l net.Listener) error {
 	for {
 		c, err := l.Accept()
 		if err != nil {
 			return err
 		}
+		g.mu.Lock()
+		in := g.Plugged
 		w := &wire{g: g, c: c, w: bufio.NewWriterSize(c, 1<<20), Log: log.Printf}
-		log.Printf("QEMU 연결: %v", w.run())
+		if in {
+			g.wire = w
+		}
+		g.mu.Unlock()
+		if in {
+			log.Printf("QEMU 연결: %v", w.run())
+		}
 		c.Close()
 	}
+}
+
+// Cable 은 가상 USB 케이블을 빼거나 꽂는다. 다시 꽂으면 안드로이드처럼 파일 번호가 바뀐다.
+func (g *Galaxy) Cable(in bool) {
+	if in {
+		_ = g.Scan()
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.Plugged = in
+	if !in && g.wire != nil {
+		g.wire.c.Close()
+		g.wire = nil
+	}
+}
+
+// Permit 은 휴대폰의 '허용'을 누른다. 저장 공간이 생겼다고 컴퓨터에 알린다.
+func (g *Galaxy) Permit(yes bool) {
+	g.mu.Lock()
+	g.Allowed = yes
+	w := g.wire
+	var ids []uint32
+	for i := range g.stores {
+		ids = append(ids, storeID(i))
+	}
+	g.mu.Unlock()
+	if w == nil || !yes {
+		return
+	}
+	for _, id := range ids {
+		e := binary.LittleEndian.AppendUint32(nil, 16)
+		e = binary.LittleEndian.AppendUint16(e, 4)      // 사건
+		e = binary.LittleEndian.AppendUint16(e, 0x4004) // 저장 공간이 생김
+		e = binary.LittleEndian.AppendUint32(e, 0)
+		e = binary.LittleEndian.AppendUint32(e, id)
+		w.send(pkIntrData, 0, []byte{epEvent, statusOK, 16, 0}, e)
+	}
+	w.lock.Lock()
+	_ = w.w.Flush()
+	w.lock.Unlock()
 }
 
 func (w *wire) send(kind uint32, id uint64, head, data []byte) {
@@ -104,6 +155,8 @@ func (w *wire) send(kind uint32, id uint64, head, data []byte) {
 	} else {
 		h = binary.LittleEndian.AppendUint32(h, uint32(id))
 	}
+	w.lock.Lock()
+	defer w.lock.Unlock()
 	_, _ = w.w.Write(h)
 	_, _ = w.w.Write(head)
 	_, _ = w.w.Write(data)
@@ -136,7 +189,10 @@ func (w *wire) run() error {
 		}
 		w.handle(kind, id, b)
 		if r.Buffered() == 0 {
-			if err := w.w.Flush(); err != nil {
+			w.lock.Lock()
+			err := w.w.Flush()
+			w.lock.Unlock()
+			if err != nil {
 				return err
 			}
 		}

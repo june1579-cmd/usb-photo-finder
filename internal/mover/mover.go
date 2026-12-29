@@ -437,11 +437,10 @@ func (m *Mover) same(hasher phone.Port, f library.File, rel string) bool {
 
 func (m *Mover) stem(it *library.Item) string {
 	name := clean(strings.TrimSuffix(it.Name, path.Ext(it.Name)))
-	at := it.Wall.Format("20060102_150405")
-	if m.opt.KeepNames || strings.HasPrefix(name, at) { // 갤럭시는 이름이 이미 찍은 시각이다
+	if m.opt.KeepNames || strings.Contains(name, it.Wall.Format("20060102")) || strings.Contains(name, it.Wall.Format("2006-01-02")) { // 갤럭시는 이름에 이미 찍은 날짜가 있다
 		return name
 	}
-	return at + "_" + name
+	return it.Wall.Format("20060102_150405") + "_" + name
 }
 
 func (m *Mover) suffix(f library.File) string {

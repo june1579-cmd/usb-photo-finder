@@ -5,10 +5,13 @@ package drive
 import (
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unsafe"
@@ -22,48 +25,167 @@ func Letters() uint32 {
 	return n
 }
 
-// List 는 파일을 넣을 수 있는 드라이브들이다.
-func List() []Drive {
+// List 는 파일을 넣을 수 있는 드라이브들이다. places 는 드라이브 문자 없이 직접 고른 네트워크 폴더다.
+func List(places []string) []Drive {
 	// 빈 카드 리더에 '디스크를 넣으세요' 창이 뜨지 않게 한다
 	old := windows.SetErrorMode(windows.SEM_FAILCRITICALERRORS)
 	defer windows.SetErrorMode(old)
 	mask := Letters()
-	system := strings.ToUpper(os.Getenv("SystemDrive"))
 	var out []Drive
+	var far []string
 	for i := 0; i < 26; i++ {
 		if mask&(1<<i) == 0 {
 			continue
 		}
 		root := string(rune('A'+i)) + `:\`
 		p, _ := windows.UTF16PtrFromString(root)
-		kind := windows.GetDriveType(p)
-		if kind != windows.DRIVE_FIXED && kind != windows.DRIVE_REMOVABLE {
-			continue
-		}
-		label, fs := make([]uint16, 261), make([]uint16, 261)
-		var serial, flags uint32
-		if windows.GetVolumeInformation(p, &label[0], uint32(len(label)), &serial, nil, &flags, &fs[0], uint32(len(fs))) != nil {
-			continue // 카드가 없는 리더
-		}
-		const readOnly = 0x00080000
-		if flags&readOnly != 0 {
-			continue
-		}
-		d := Drive{Root: root, Label: windows.UTF16ToString(label), FS: windows.UTF16ToString(fs), Serial: fmt.Sprintf("%08X", serial), System: root[:2] == system}
-		var avail, total uint64
-		if windows.GetDiskFreeSpaceEx(p, &avail, &total, nil) != nil || total == 0 {
-			continue
-		}
-		d.Total, d.Free = int64(total), int64(avail)
-		d.External = !d.System && (kind == windows.DRIVE_REMOVABLE || overUSB(root[:2]))
-		for _, name := range []string{`PRIVATE\M4ROOT`, `PRIVATE\AVCHD`, "DCIM", `AVF_INFO`} {
-			if st, err := os.Stat(root + name); err == nil && st.IsDir() {
-				d.Camera = true
+		switch windows.GetDriveType(p) {
+		case windows.DRIVE_FIXED, windows.DRIVE_REMOVABLE, windows.DRIVE_RAMDISK:
+			if d, ok := look(root); ok {
+				out = append(out, d)
 			}
+		case windows.DRIVE_REMOTE:
+			far = append(far, root)
 		}
-		out = append(out, d)
+	}
+	for _, d := range lookFar(append(far, places...)) {
+		if !slices.ContainsFunc(out, func(o Drive) bool { return o.Network && o.Serial == d.Serial }) { // 같은 곳을 문자와 주소로 두 번 보이지 않는다
+			out = append(out, d)
+		}
 	}
 	return out
+}
+
+func look(root string) (Drive, bool) {
+	p, err := windows.UTF16PtrFromString(root)
+	if err != nil {
+		return Drive{}, false
+	}
+	kind := windows.GetDriveType(p)
+	label, fs := make([]uint16, 261), make([]uint16, 261)
+	var serial, flags uint32
+	if windows.GetVolumeInformation(p, &label[0], uint32(len(label)), &serial, nil, &flags, &fs[0], uint32(len(fs))) != nil {
+		return Drive{}, false // 카드가 없는 리더, 꺼져 있는 네트워크 드라이브
+	}
+	const readOnly = 0x00080000
+	if flags&readOnly != 0 {
+		return Drive{}, false
+	}
+	d := Drive{Root: root, Label: windows.UTF16ToString(label), FS: windows.UTF16ToString(fs), Serial: fmt.Sprintf("%08X", serial)}
+	var avail, total uint64
+	if windows.GetDiskFreeSpaceEx(p, &avail, &total, nil) != nil || total == 0 {
+		return Drive{}, false
+	}
+	d.Total, d.Free = int64(total), int64(avail)
+	if d.Network = kind == windows.DRIVE_REMOTE || strings.HasPrefix(root, `\\`); d.Network {
+		at := root
+		if !strings.HasPrefix(root, `\\`) {
+			at = remote(root[:2])
+		}
+		h := fnv.New64a()
+		h.Write([]byte(strings.ToLower(strings.Trim(at, `\`))))
+		d.Serial = fmt.Sprintf("N%016X", h.Sum64())
+		if d.Label == "" {
+			d.Label = at[strings.LastIndex(strings.TrimRight(at, `\`), `\`)+1:]
+			d.Label = strings.Trim(d.Label, `\`)
+		}
+		return d, true
+	}
+	d.System = root[:2] == strings.ToUpper(os.Getenv("SystemDrive"))
+	d.Stick = kind == windows.DRIVE_REMOVABLE
+	d.External = !d.System && (d.Stick || overUSB(root[:2]))
+	for _, name := range []string{`PRIVATE\M4ROOT`, `PRIVATE\AVCHD`, "DCIM", `AVF_INFO`} {
+		if st, err := os.Stat(root + name); err == nil && st.IsDir() {
+			d.Camera = d.External
+		}
+	}
+	return d, true
+}
+
+// 꺼져 있는 네트워크 드라이브는 답하는 데 수십 초가 걸리기도 한다. 따로 물어 두고, 화면은 아는 것만 먼저 보여 준다.
+var far struct {
+	mu    sync.Mutex
+	known map[string]*farDrive
+}
+
+type farDrive struct {
+	d    Drive
+	ok   bool
+	busy bool
+	at   time.Time
+}
+
+func lookFar(roots []string) (out []Drive) {
+	if len(roots) == 0 {
+		return nil
+	}
+	far.mu.Lock()
+	if far.known == nil {
+		far.known = map[string]*farDrive{}
+	}
+	var wait sync.WaitGroup
+	for _, r := range roots {
+		k := far.known[r]
+		if k == nil {
+			k = &farDrive{}
+			far.known[r] = k
+		}
+		if k.busy || time.Since(k.at) < 8*time.Second && k.ok {
+			continue
+		}
+		k.busy = true
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			d, ok := look(r)
+			far.mu.Lock()
+			k.d, k.ok, k.busy, k.at = d, ok, false, time.Now()
+			far.mu.Unlock()
+		}()
+	}
+	far.mu.Unlock()
+	done := make(chan struct{})
+	go func() { wait.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(1500 * time.Millisecond):
+	}
+	far.mu.Lock()
+	defer far.mu.Unlock()
+	for _, r := range roots {
+		if k := far.known[r]; k.ok {
+			out = append(out, k.d)
+		}
+	}
+	return out
+}
+
+var getConnection = windows.NewLazySystemDLL("mpr.dll").NewProc("WNetGetConnectionW")
+
+// remote 는 네트워크 드라이브의 원래 주소다.
+func remote(letter string) string {
+	p, _ := windows.UTF16PtrFromString(letter)
+	buf := make([]uint16, 1024)
+	n := uint32(len(buf))
+	if r, _, _ := getConnection.Call(uintptr(unsafe.Pointer(p)), uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&n))); r != 0 {
+		return letter
+	}
+	return windows.UTF16ToString(buf)
+}
+
+// Own 은 Windows 가 깔린 드라이브에서 사용자의 사진 폴더가 있는 자리다(Users\이름\Pictures).
+// OneDrive 로 옮겨 둔 사진 폴더는 쓰지 않는다. 사진이 모두 인터넷에 올라가 용량을 다 쓰게 된다.
+func Own(root string) string {
+	for _, id := range []*windows.KNOWNFOLDERID{windows.FOLDERID_Pictures, windows.FOLDERID_Profile} {
+		p, err := windows.KnownFolderPath(id, 0)
+		if err != nil || strings.Contains(strings.ToLower(p), "onedrive") {
+			continue
+		}
+		if rel, ok := Under(root, p); ok && rel != "." {
+			return rel
+		}
+	}
+	return ""
 }
 
 // overUSB 는 드라이브가 USB 로 이어져 있는지 묻는다.
@@ -94,8 +216,14 @@ func ReadBack(path string, off, n int64, w io.Writer) error {
 	if err != nil {
 		return err
 	}
-	h, err := windows.CreateFile(p, windows.GENERIC_READ, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil,
-		windows.OPEN_EXISTING, windows.FILE_FLAG_NO_BUFFERING|windows.FILE_FLAG_SEQUENTIAL_SCAN, 0)
+	open := func(more uint32) (windows.Handle, error) {
+		return windows.CreateFile(p, windows.GENERIC_READ, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil,
+			windows.OPEN_EXISTING, more|windows.FILE_FLAG_SEQUENTIAL_SCAN, 0)
+	}
+	h, err := open(windows.FILE_FLAG_NO_BUFFERING)
+	if errors.Is(err, windows.ERROR_INVALID_PARAMETER) || errors.Is(err, windows.ERROR_NOT_SUPPORTED) { // 직접 읽기를 모르는 네트워크 드라이브
+		h, err = open(0)
+	}
 	if err != nil {
 		return &os.PathError{Op: "readback", Path: path, Err: err}
 	}
@@ -133,8 +261,11 @@ func aligned(n int) []byte {
 
 // long 은 260자가 넘는 자리도 다룰 수 있게 한다.
 func long(path string) string {
-	if len(path) < 240 || strings.HasPrefix(path, `\\`) {
+	if len(path) < 240 || strings.HasPrefix(path, `\\?\`) {
 		return path
+	}
+	if strings.HasPrefix(path, `\\`) {
+		return `\\?\UNC` + filepath.Clean(path)[1:]
 	}
 	return `\\?\` + filepath.Clean(path)
 }
@@ -207,7 +338,8 @@ func Kind(err error) string {
 	switch windows.Errno(code) {
 	case windows.ERROR_DISK_FULL, windows.ERROR_HANDLE_DISK_FULL:
 		return "full"
-	case windows.ERROR_NOT_READY, windows.ERROR_DEVICE_NOT_CONNECTED, windows.ERROR_NO_SUCH_DEVICE, windows.ERROR_DEV_NOT_EXIST, windows.ERROR_PATH_NOT_FOUND,
+	case windows.ERROR_BAD_NETPATH, windows.ERROR_NETNAME_DELETED, windows.ERROR_UNEXP_NET_ERR, windows.ERROR_NETWORK_UNREACHABLE, windows.ERROR_BAD_NET_NAME, windows.ERROR_SEM_TIMEOUT, // 네트워크가 끊김
+		windows.ERROR_NOT_READY, windows.ERROR_DEVICE_NOT_CONNECTED, windows.ERROR_NO_SUCH_DEVICE, windows.ERROR_DEV_NOT_EXIST, windows.ERROR_PATH_NOT_FOUND,
 		windows.ERROR_IO_DEVICE, windows.ERROR_GEN_FAILURE, windows.ERROR_INVALID_DRIVE, windows.ERROR_FILE_INVALID, windows.ERROR_DEVICE_REMOVED:
 		return "gone"
 	case windows.ERROR_WRITE_PROTECT, windows.ERROR_ACCESS_DENIED:

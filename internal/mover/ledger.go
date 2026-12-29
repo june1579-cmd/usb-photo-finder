@@ -15,7 +15,7 @@ import (
 	"movebox/internal/library"
 )
 
-// 옮긴 기록은 외장하드 안에 둔다. 다른 PC 에 꽂아도 이미 옮긴 것을 알아본다.
+// 옮긴 기록은 드라이브 안에 둔다. 다른 PC 에 꽂아도 이미 옮긴 것을 알아본다.
 const ledgerDir, ledgerName = ".movebox", "moved.jsonl"
 
 // record 는 검사까지 마친 파일 하나의 기록이다.
@@ -24,7 +24,7 @@ type record struct {
 	From  string    `json:"from"`  // 아이폰 안의 자리
 	Size  int64     `json:"size"`
 	SHA1  string    `json:"sha1"`
-	To    string    `json:"to"`    // 외장하드 안의 자리
+	To    string    `json:"to"`    // 드라이브 안의 자리
 	Check string    `json:"check"` // phone: 아이폰이 계산한 값과 같음, stream: 받으면서 계산한 값과 같음
 	At    time.Time `json:"at"`
 }
@@ -34,13 +34,13 @@ type fileKey struct {
 	size int64
 }
 
-// Ledger 는 외장하드 한 폴더의 옮긴 기록이다.
+// Ledger 는 드라이브 한 폴더의 옮긴 기록이다.
 type Ledger struct {
 	root  string
 	phone string
 	mu    sync.Mutex
 	done  map[fileKey]record
-	dirs  map[string]map[string]int64 // 외장하드의 폴더 → 파일 이름(소문자) → 크기
+	dirs  map[string]map[string]int64 // 드라이브의 폴더 → 파일 이름(소문자) → 크기
 	f     *os.File
 }
 
@@ -125,7 +125,7 @@ func (l *Ledger) sync() {
 	}
 }
 
-// folder 는 외장하드의 폴더 하나를 읽어 둔다. l.mu 를 쥔 채 부른다.
+// folder 는 드라이브의 폴더 하나를 읽어 둔다. l.mu 를 쥔 채 부른다.
 func (l *Ledger) folder(rel string) map[string]int64 {
 	if m, ok := l.dirs[rel]; ok {
 		return m
@@ -154,7 +154,7 @@ func slashSplit(rel string) (dir, name string) {
 	return "", rel
 }
 
-// refresh 는 폴더를 다시 읽게 한다. 사용자가 그사이 외장하드를 정리했을 수 있다.
+// refresh 는 폴더를 다시 읽게 한다. 사용자가 그사이 드라이브를 정리했을 수 있다.
 func (l *Ledger) refresh() {
 	l.mu.Lock()
 	l.dirs = map[string]map[string]int64{}
@@ -173,7 +173,17 @@ func (l *Ledger) find(f library.File) (record, bool) {
 	return rec, there && size == rec.Size // 기록만 있고 파일이 없으면 옮기지 않은 것으로 본다
 }
 
-// Moved 는 이 사진의 모든 파일이 외장하드에 검사까지 마친 채 있는지 본다.
+// Where 는 이 파일의 복사본이 있는 자리다. 없으면 빈 글이다.
+func (l *Ledger) Where(f library.File) string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if rec, ok := l.done[fileKey{f.Path, f.Size}]; ok {
+		return filepath.Join(l.root, filepath.FromSlash(rec.To))
+	}
+	return ""
+}
+
+// Moved 는 이 사진의 모든 파일이 드라이브에 검사까지 마친 채 있는지 본다.
 func (l *Ledger) Moved(it *library.Item) bool {
 	for _, f := range it.Files {
 		if _, ok := l.find(f); !ok {
@@ -183,7 +193,7 @@ func (l *Ledger) Moved(it *library.Item) bool {
 	return len(it.Files) > 0
 }
 
-// Safe 는 지우기 바로 전에 외장하드의 파일을 하나하나 다시 확인한다.
+// Safe 는 지우기 바로 전에 드라이브의 파일을 하나하나 다시 확인한다.
 func (l *Ledger) Safe(it *library.Item) bool {
 	for _, f := range it.Files {
 		l.mu.Lock()

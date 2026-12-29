@@ -1,4 +1,4 @@
-// 화면 시험: 가짜 아이폰과 외장하드를 붙인 개발용 서버에서, 사람이 누르는 순서대로 처음부터 끝까지 해 본다.
+// 화면 시험: 가짜 휴대폰과 드라이브를 붙인 개발용 서버에서, 사람이 누르는 순서대로 처음부터 끝까지 해 본다. 아이폰, 갤럭시, 언어와 색상 순서다.
 //   node tests/ui.cjs <devserver 실행 파일> [그림을 저장할 폴더]
 const { spawn } = require('child_process');
 const fs = require('fs'), os = require('os'), path = require('path');
@@ -70,7 +70,7 @@ const check = (name, ok, more = '') => { console.log(`${ok ? '정상' : '문제'
 
   await p.click('#quick [data-span="3"]');
   await p.click('#go');
-  check('최근 3개월을 옮긴다', await waitText('endTitle', `${recent}개를 외장하드로 옮겼습니다`), await text('endTitle'));
+  check('최근 3개월을 옮긴다', await waitText('endTitle', `${recent}개를 D: 드라이브로 옮겼습니다`), await text('endTitle'));
   check('아이폰이 계산한 값으로 검사했다고 알린다', (await text('endMore')).includes('아이폰이 계산한 원본의 값'));
   await snap('2-끝');
   await p.click('#endActs button:has-text("닫기")');
@@ -86,7 +86,7 @@ const check = (name, ok, more = '') => { console.log(`${ok ? '정상' : '문제'
   check('케이블이 빠지면 기다린다', await waitText('goingTitle', '아이폰 연결이 끊겼습니다', 15000), await text('goingTitle'));
   await snap('4-끊김');
   await dev_('plug');
-  check('다시 꽂으면 이어서 옮긴다', await waitText('goingTitle', '외장하드로 옮기는 중', 15000), await text('goingTitle'));
+  check('다시 꽂으면 이어서 옮긴다', await waitText('goingTitle', 'D: 드라이브로 옮기는 중', 15000), await text('goingTitle'));
   await p.waitForTimeout(700);
   await p.click('#go');
   check('멈추면 옮긴 만큼 알려 준다', await waitText('endTitle', '멈췄습니다', 20000), await text('endTitle'));
@@ -96,7 +96,7 @@ const check = (name, ok, more = '') => { console.log(`${ok ? '정상' : '문제'
   const rest = await count('tabTodo');
   check('남은 것만 옮길 것으로 남는다', rest > 0 && rest < all - recent, String(rest));
   await p.click('#go');
-  check('나머지를 옮긴다', await waitText('endTitle', '외장하드로 옮겼습니다'), await text('endTitle'));
+  check('나머지를 옮긴다', await waitText('endTitle', 'D: 드라이브로 옮겼습니다'), await text('endTitle'));
 
   await p.click('#endActs button:has-text("아이폰에서 지우기")');
   check('지우기 전에 되돌릴 수 없다고 묻는다', (await text('askText')).includes('되살릴 수 없습니다'));
@@ -124,22 +124,94 @@ const check = (name, ok, more = '') => { console.log(`${ok ? '정상' : '문제'
   check('지운 것은 목록에서 빠진다', await count('tabDone') === before - erase, `${await count('tabDone')} ${before} ${erase}`);
 
   await dev_('nodrive');
-  check('외장하드를 빼면 꽂으라고 안내한다', await waitText('guideTitle', '외장하드를 PC에 꽂아 주세요', 10000));
+  check('외장하드를 빼면 어디에 옮길지 묻는다', await waitText('guideTitle', '어디에 옮길까요?', 10000));
+  check('PC 안의 드라이브를 보여 준다', await p.locator('#guideDrives button').count() === 2, await text('guideDrives'));
+  await snap('9-어디에');
+  await p.click('#guideDrives button >> nth=1');
+  await p.waitForSelector('#work:not([hidden])');
+  check('PC 안의 드라이브를 골라 쓴다', (await text('driveName')).includes('데이터 (E:)') && (await text('go')).includes('E: 드라이브로 옮기기') || await p.getAttribute('#tabDone', 'aria-selected') === 'true', await text('driveName'));
   await dev_('drive');
+  await p.waitForTimeout(1500);
+  check('외장하드를 다시 꽂아도 고른 곳을 바꾸지 않는다', (await text('driveName')).includes('E:'), await text('driveName'));
+  await p.click('#driveButton');
+  check('모든 드라이브를 고를 수 있다', await p.locator('#driveMenu button').count() === 6, await text('driveMenu'));
+  await p.click('#driveMenu button[data-root="D:"]');
+  await p.waitForFunction(() => document.getElementById('driveName').innerText.includes('D:'));
   await p.waitForSelector('#work:not([hidden])');
   await p.click('#gear'); await p.click('#setHidden'); await p.waitForTimeout(500);
   await p.keyboard.press('Escape');
   check('숨긴 사진을 포함하면 옮길 것이 늘어난다', await count('tabTodo') > 0, await text('tabTodo'));
   await dev_('unplug');
-  check('아이폰을 빼면 연결하라고 안내한다', await waitText('guideTitle', '아이폰을 케이블로 연결해 주세요', 10000));
+  check('휴대폰을 빼면 연결하라고 안내한다', await waitText('guideTitle', '휴대폰을 케이블로 연결해 주세요', 10000));
   await dev_('untrust'); await dev_('plug');
   check('신뢰하지 않았으면 누르라고 안내한다', await waitText('guideTitle', "'신뢰'를 눌러 주세요", 10000));
   await dev_('trust');
   await p.waitForSelector('#work:not([hidden])');
   check('신뢰하면 저절로 이어진다', true);
   check('화면 오류가 없다', !errors.length, errors.join('\n'));
-  const copied = fs.readdirSync(path.join(work, '외장하드', '아이폰 사진')).filter(n => /^\d{4}-\d{2}$/.test(n));
+  const copied = fs.readdirSync(path.join(work, 'D:', '아이폰 사진')).filter(n => /^\d{4}-\d{2}$/.test(n));
   check('연-월 폴더로 들어간다', copied.length >= 8, copied.join());
+
+  // ---- 언어와 색상
+  await p.click('#gear');
+  const colors = new Set([await p.evaluate(() => getComputedStyle(document.querySelector('.route')).backgroundColor)]);
+  check('색상이 다섯 가지다', await p.locator('#themes button').count() === 5);
+  for (const n of [2, 3, 4, 5]) {
+    await p.click(`#themes button:nth-child(${n})`); await p.waitForTimeout(700);
+    colors.add(await p.evaluate(() => getComputedStyle(document.querySelector('.route')).backgroundColor));
+  }
+  check('고르면 바로 색이 바뀐다', colors.size === 5, [...colors].join());
+  await p.click('#langs [data-lang="en"]'); await p.waitForTimeout(700);
+  check('영어로 바뀐다', (await text('tabTodo')).startsWith('To move') && /^(Move to|Delete from)/.test(await text('go')), `${await text('tabTodo')} ${await text('go')}`);
+  await p.keyboard.press('Escape');
+  await snap('10-영어');
+  const korean = await p.evaluate(() => [...document.querySelectorAll('body *')].filter(e => !e.children.length && e.checkVisibility() && e.id !== 'phoneName' && !e.closest('#langs, #driveName, #driveMenu, #settings, #driveNote, #sheet') && /[가-힣]/.test(e.textContent)).map(e => e.id + ':' + e.textContent));
+  check('영어 화면에 한국어가 남지 않는다', !korean.length, korean.join(' | '));
+  await p.reload();
+  await p.waitForSelector('#work:not([hidden])');
+  check('다시 열어도 언어와 색상을 기억한다', await p.evaluate(() => document.documentElement.lang + document.documentElement.dataset.theme) === 'enmono');
+  check('언어를 바꿔도 앞서 옮긴 폴더를 쓴다', await p.getAttribute('#driveNote', 'title') === 'D:아이폰 사진', await p.getAttribute('#driveNote', 'title'));
+  const saved = JSON.parse(fs.readFileSync(path.join(work, 'settings.json')));
+  check('설정 파일에 적는다', saved.lang === 'en' && saved.theme === 'mono', JSON.stringify(saved));
+  await p.click('#gear'); await p.click('#langs [data-lang="ko"]'); await p.click('#themes button:nth-child(1)'); await p.keyboard.press('Escape');
+
+  // ---- 갤럭시
+  await dev_('gdeny'); await dev_('gplug'); await p.waitForTimeout(1500);
+  check('휴대폰이 둘이면 고를 수 있다', await p.isEnabled('#phoneButton'));
+  await dev_('unplug');
+  check("갤럭시에서 '허용'을 누르라고 안내한다", await waitText('guideTitle', "갤럭시에서 '허용'을 눌러 주세요", 10000), await text('guideTitle'));
+  await snap('11-허용');
+  await dev_('gallow');
+  await p.waitForSelector('#work:not([hidden]) .pic img');
+  const g = await count('tabTodo');
+  check('갤럭시의 사진이 나온다', g > 150 && (await text('phoneName')) === '바다의 S24' && (await text('driveNote')).includes('갤럭시 사진'), `${g} ${await text('phoneName')} ${await text('driveNote')}`);
+  await snap('12-갤럭시');
+  await p.click('#go');
+  await waitText('goingTitle', '옮기는 중'); await p.waitForTimeout(1200);
+  await snap('13-갤럭시 옮기는 중');
+  check('옮긴 사진이 차례로 보인다', await p.locator('#strip img').count() > 0);
+  await dev_('gunplug');
+  check('갤럭시도 케이블이 빠지면 기다린다', await waitText('goingTitle', '갤럭시 연결이 끊겼습니다', 15000), await text('goingTitle'));
+  await dev_('gdeny'); await dev_('gplug');
+  check("다시 꽂고 '허용'을 누르기를 기다린다", await waitText('goingTitle', "'허용'을 눌러 주세요", 15000), await text('goingTitle'));
+  await dev_('gallow');
+  check('이어서 끝까지 옮긴다', await waitText('endTitle', '개를 D: 드라이브로 옮겼습니다') && await count('endTitle') === g, `${await text('endTitle')} ${g}`);
+  check('받은 내용으로 검사했다고 알린다', (await text('endMore')).includes('휴대폰에서 받은 내용과 같은 것'), await text('endMore'));
+  await snap('14-갤럭시 끝');
+  await dev_('grefuse');
+  await p.click('#endActs button:has-text("갤럭시에서 지우기")');
+  check('갤러리 휴지통에 남지 않는다고 알린다', (await text('askText')).includes('갤러리 휴지통'), await text('askText'));
+  await p.click('#askYes');
+  check('갤럭시가 거절하면 까닭을 알려 준다', await waitText('endText', '갤럭시가 지우기를 허락하지 않았습니다', 20000), await text('endText'));
+  await dev_('gobey');
+  await p.click('#endActs button'); await p.waitForSelector('#work:not([hidden])');
+  await p.click('#toggleAll'); await p.click('#go'); await p.click('#askYes');
+  check('갤럭시에서 모두 지운다', await waitText('endTitle', `${g}개를 갤럭시에서 지웠습니다`, 30000), await text('endTitle'));
+  const months = fs.readdirSync(path.join(work, 'D:', '갤럭시 사진')).filter(n => /^\d{4}-\d{2}$/.test(n));
+  const names = months.flatMap(m => fs.readdirSync(path.join(work, 'D:', '갤럭시 사진', m)));
+  check('갤럭시의 파일 이름을 그대로 둔다', names.length === g && names.some(n => /^\d{8}_\d{6}\.jpg$/.test(n)) && !names.some(n => /^(\d{8}_\d{6}_){2}/.test(n)), `${names.length} ${names.slice(0, 3)}`);
+  check('화면 오류가 끝까지 없다', !errors.length, errors.join('\n'));
+
   await b.close();
   dev.kill();
   fs.rmSync(work, { recursive: true, force: true });

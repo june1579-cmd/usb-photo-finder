@@ -1,0 +1,196 @@
+'use strict';
+// 화면의 말. 한국어와 영어를 나란히 둔다. 고른 언어와 색상은 화면이 뜨기 전에 입혀 깜박이지 않게 한다.
+
+// 받침에 맞는 토씨
+function josa(word, withFinal, without) {
+  const c = word.charCodeAt(word.length - 1);
+  if (c >= 0xAC00 && c <= 0xD7A3) return word + ((c - 0xAC00) % 28 ? withFinal : without);
+  return word + (/[013678LMNRlmnr]$/.test(word) ? withFinal : without); // MB, GB 는 '바이트'라 받침이 없다
+}
+
+const KO = {
+  // p: 휴대폰(아이폰, 갤럭시, 휴대폰), to: 넣을 곳(D: 드라이브, 네트워크 폴더)
+  phone: { iphone: '아이폰', galaxy: '갤럭시', android: '휴대폰', '': '휴대폰' },
+  drive: root => `${root} 드라이브`, share: '네트워크 폴더', noDrive: '저장할 곳',
+  num: n => n.toLocaleString('ko-KR'),
+  count: n => `${KO.num(n)}개`, total: n => `${KO.num(n)}개`,
+  span: (h, m) => h ? `약 ${h}시간${m ? ` ${m}분` : ''}` : m ? `약 ${m}분` : '1분',
+  took: (h, m, s) => h ? `${h}시간 ${m}분` : m ? `${m}분` : `${s}초`,
+  month: (y, m) => `${y}년 ${m}월`, year: y => `${y}년`,
+  when: (y, m, d, t) => `${y}년 ${m}월 ${d}일 ${t}`,
+  countSize: (n, s) => `${n}, ${s}`,
+
+  free: s => `${s} 남음`, waiting: '연결을 기다립니다', pickPlace: '저장할 곳을 골라 주세요',
+  into: (s, f) => `${s} 남음, '${f}' 폴더`, perSecond: s => `초당 ${s}`,
+  tankPhone: (all, used, todo) => `${all} 중 ${used} 사용, 그중 옮길 것 ${todo}`, tankDrive: (all, used) => `${all} 중 ${used} 사용`,
+
+  todo: '옮길 것', done: '옮긴 것', allMoved: '모두 옮겼습니다', noneYet: '아직 없습니다', onPhone: (s, p) => `${p}에 ${s}`,
+  tabs: '무엇을 볼지', chart: '달마다 차지하는 용량. 끌어서 기간을 고릅니다.', dragTip: '막대를 끌어 기간을 고를 수 있습니다',
+  kinds: '종류', all: '모두', photos: '사진', videos: '동영상', from: '부터', to: '까지', fromLabel: '시작 달', toLabel: '끝 달',
+  period: '기간', thisMonth: '이번 달', months3: '최근 3개월', year1: '최근 1년', whole: '전체 기간',
+  selectMonth: '이 달 모두 선택', clearMonth: '이 달 모두 해제', selectAll: '모두 선택', clearAll: '모두 해제', grid: '사진 고르기',
+  live: '라이브', edited: '편집함', video: '동영상',
+
+  settings: '설정', language: '언어', color: '색상', themes: { sea: '바다', night: '밤하늘', forest: '숲', plum: '자두', mono: '흑백' },
+  dates: '파일 이름 앞에 찍은 날짜 붙이기', datesNote: '20261229_113000_IMG_0001.HEIC. 이름에 날짜가 있으면 그대로 둡니다.',
+  hidden: '숨긴 사진도 옮기기', hiddenSome: n => `지금 ${n}가 숨겨져 있습니다`, hiddenNone: '숨긴 사진이 없습니다',
+  reread: '사진 목록 다시 읽기', version: v => `무브박스 ${v}`, cancel: '취소',
+
+  system: 'Windows가 깔린 드라이브. 내 사진 폴더에 넣습니다', inside: 'PC 안의 디스크', usb: 'USB로 연결한 외장하드', stick: 'USB 메모리나 메모리 카드', network: '네트워크 드라이브', camera: '카메라 메모리 카드로 보입니다',
+  noName: { system: 'Windows', inside: '디스크', usb: '외장하드', stick: 'USB 메모리', network: '네트워크', camera: '메모리 카드' },
+  pickFolder: '폴더 직접 고르기', driveMenu: '저장할 곳 고르기', phoneMenu: '휴대폰 고르기',
+
+  appleStarting: ["'Apple 기기' 앱을 여는 중입니다", '이 앱이 열려 있어야 아이폰과 케이블로 통할 수 있습니다. 열린 창은 그대로 두세요.'],
+  apple: ["이 PC에 'Apple 기기' 앱이 필요합니다", 'Apple이 만든 무료 앱입니다. 처음 한 번만 설치하고 열어 주세요. 열리면 여기서 저절로 이어집니다.', '이미 설치했다면 시작 메뉴에서 한 번 열어 주세요. 아이튠즈가 있으면 그것도 됩니다.'], appleGet: 'Microsoft Store에서 받기',
+  trust: ["아이폰에서 '신뢰'를 눌러 주세요", "'이 컴퓨터를 신뢰하겠습니까?'가 나오면 '신뢰'를 누르고 암호를 입력해 주세요.", '창이 보이지 않으면 잠금을 풀고 케이블을 뺐다가 다시 꽂아 주세요.'],
+  allow: p => [`${p}에서 '허용'을 눌러 주세요`, "'휴대전화 데이터에 접근 허용' 창이 나오면 '허용'을 눌러 주세요. 화면이 잠겨 있으면 먼저 풀어 주세요.", "창이 보이지 않으면 케이블을 다시 꽂거나, 화면 위를 쓸어내려 USB 알림에서 '파일 전송'을 골라 주세요."],
+  locked: p => [`${p} 잠금을 풀어 주세요`, '잠금을 풀면 바로 사진 목록을 읽습니다.', ''],
+  connect: ['휴대폰을 케이블로 연결해 주세요', '아이폰도 갤럭시도 충전할 때 쓰는 케이블이면 됩니다. 연결하면 바로 사진 목록을 읽습니다.', "꽂았는데도 그대로면 화면 잠금을 풀고 케이블을 다시 꽂아 주세요. 갤럭시는 '허용'을, 아이폰은 '신뢰'를 눌러야 보입니다."],
+  connectApple: "아이폰은 이 PC에 'Apple 기기' 앱이 열려 있어야 보입니다.", appleOpen: "'Apple 기기' 열기",
+  readingTitle: '사진 목록을 읽는 중입니다', stages: { folders: '폴더를 여는 중입니다.', files: '사진과 동영상을 찾는 중입니다.', photos: '찍은 날짜와 편집한 사진을 확인하는 중입니다.', '': '휴대폰과 이야기하는 중입니다.' }, soFar: n => ` 지금까지 ${n}`,
+  choose: ['어디에 옮길까요?', '외장하드나 USB 메모리를 꽂으면 저절로 골라집니다. PC 안의 드라이브를 골라도 됩니다.'],
+  checking: ['옮길 곳을 살펴보는 중입니다', '이미 옮긴 사진을 가려내고 있습니다.'],
+
+  blankDone: ['아직 옮긴 것이 없습니다', p => `옮긴 사진은 여기에 모입니다. 여기서 골라 ${p}에서 지울 수 있습니다.`], blankFilter: ['이 조건에 맞는 것이 없습니다', '기간을 넓히거나 종류를 바꿔 보세요.'],
+  blankAll: to => [`모두 ${to}에 있습니다`, p => `${p}의 자리를 비우려면 위의 옮긴 것을 눌러 골라 지울 수 있습니다.`], blankNone: p => [`${p}에 사진이 없습니다`, '사진을 찍은 뒤 다시 연결해 주세요.'],
+
+  stopNote: '멈춰도 지금까지 옮긴 것은 그대로 남고, 다음에 이어서 옮깁니다.', eraseNote: p => `지우는 동안 ${p} 케이블을 빼지 마세요.`, stop: '멈추기',
+  move: to => `${to}로 옮기기`, chooseSome: '옮길 것을 골라 주세요.', lack: s => `${s} 모자랍니다`, lackNote: to => `${to}의 남은 공간보다 많이 골랐습니다. 기간을 줄이거나 사진만 골라 보세요.`,
+  fat: n => `FAT32 드라이브라서 4GB가 넘는 동영상 ${n}는 옮기지 못합니다.`, estimate: (t, short) => short ? '옮기는 데 1분 안에 끝납니다.' : `옮기는 데 ${t} 걸립니다.`,
+  erase: p => `${p}에서 지우기`, eraseReady: to => `${to}에 검사를 마친 복사본이 있습니다.`, eraseChoose: (p, to) => `${p}에서 지울 것을 골라 주세요. ${to}의 복사본은 그대로 있습니다.`,
+  cannot: '지금은 할 수 없습니다. 휴대폰과 저장할 드라이브가 연결되어 있는지 확인해 주세요.',
+
+  ask: (p, n) => `${p}에서 ${n}를 지울까요?`, eraseYes: '지우기',
+  askText: (s, to, k) => `${josa(s, '이', '가')} 비워집니다. ${to}의 복사본은 원본과 같은지 검사를 마쳤습니다.\n\n${k === 'iphone' ? "PC에서 지운 사진은 '최근 삭제된 항목'에 남지 않아 아이폰에서 되살릴 수 없습니다." : `PC에서 지운 사진은 갤러리 휴지통에 남지 않아 ${KO.phone[k]}에서 되살릴 수 없습니다.`} 지운 뒤에는 ${to}에 있는 것이 하나뿐인 사본이 됩니다.`,
+
+  waits: p => ({
+    phone: [`${p} 연결이 끊겼습니다`, '케이블을 다시 꽂으면 이어서 옮깁니다.'], locked: [`${josa(p, '이', '가')} 잠겨 있습니다`, '잠금을 풀면 이어서 옮깁니다.'],
+    trust: ["아이폰에서 '신뢰'를 눌러 주세요", '누르면 이어서 옮깁니다.'], allow: [`${p}에서 '허용'을 눌러 주세요`, '누르면 이어서 옮깁니다.'],
+  }), waitDrive: to => [`${to} 연결이 끊겼습니다`, '다시 연결되면 이어서 옮깁니다.'],
+  stopping: '멈추는 중입니다. 받은 파일의 검사를 마치고 끝냅니다', verifying: to => `${to}에 제대로 들어갔는지 검사하는 중`, moving: to => `${to}로 옮기는 중`,
+  factDone: '옮긴 것', factSize: '용량', factLeft: '남은 시간', factFound: '살펴본 파일', factErased: '지운 것', leftShort: '1분 안에', of: (a, b) => `${a} / ${b}`,
+  erasing: p => `${p}에서 지우는 중`, finding: p => `지울 사진을 ${p}에서 찾는 중`, progress: '진행률',
+
+  why: { missing: '그사이 휴대폰에서 사라졌습니다', changed: '옮기는 동안 파일이 바뀌었습니다', read: '휴대폰이 파일을 내주지 않았습니다', toobig: 'FAT32 드라이브에는 4GB가 넘는 파일을 넣을 수 없습니다', mismatch: '두 번 받았지만 원본과 달랐습니다' },
+  stuck: to => ({
+    full: `${josa(to, '이', '가')} 가득 찼습니다. 자리를 비우거나 다른 드라이브를 골라 이어서 옮겨 주세요.`, denied: `${to}에 쓸 수 없습니다. 쓰기 금지가 걸려 있는지, 백신이 막고 있는지 확인하거나 다른 폴더를 골라 주세요.`,
+    disk: `${to}에 쓰다가 문제가 생겼습니다. 다시 연결하고 한 번 더 해 보세요.`, toobig: '이 드라이브에는 이렇게 큰 파일을 넣을 수 없습니다.',
+  }),
+  kept: (p, k) => ({
+    denied: k === 'iphone' ? '아이폰이 지우기를 허락하지 않았습니다. 잠금을 풀고, 아이폰의 설정 > 맨 위 이름 > iCloud > 사진이 꺼져 있는지 확인한 뒤 다시 눌러 주세요.' : `${josa(p, '이', '가')} 지우기를 허락하지 않았습니다. 케이블을 다시 꽂아 '허용'을 누른 뒤 다시 해 보세요. SD 카드라면 쓰기 금지가 걸려 있는지도 확인해 주세요.`,
+    nophone: `케이블을 다시 꽂고 ${p} 잠금을 푼 뒤 다시 눌러 주세요.`, empty: '아이폰이 잠겨 있어 사진이 보이지 않습니다. 잠금을 풀고 다시 눌러 주세요.',
+    many: '아이폰이나 아이패드가 둘 이상 연결되어 있습니다. 지울 것 하나만 남기고 빼 주세요.', phone: `${josa(p, '과', '와')} 연결이 끊겼습니다. 케이블을 다시 꽂고 다시 눌러 주세요.`,
+  }),
+
+  endProblem: '옮기다가 멈췄습니다', endStopped: '멈췄습니다', endMoved: (n, to) => `${n}를 ${to}로 옮겼습니다`, endAlready: to => `이미 모두 ${to}에 있습니다`, endNothing: '옮기지 못했습니다',
+  sum: (s, t, v) => `${josa(s, '을', '를')} 옮기는 데 ${t} 걸렸고 초당 ${v}였습니다.`, sumUntil: (n, s, t, v) => `그때까지 ${n}, ${josa(s, '을', '를')} 옮겼습니다. ${t} 걸렸고 초당 ${v}였습니다.`,
+  byPhone: '모든 파일을 드라이브에서 다시 읽어, 아이폰이 계산한 원본의 값과 같은 것을 확인했습니다.', byStream: '모든 파일을 드라이브에서 다시 읽어, 휴대폰에서 받은 내용과 같은 것을 확인했습니다.',
+  unseen: n => `편집한 사진 ${n}는 아이폰이 편집본을 보여 주지 않아 원본만 옮겼습니다.`, skipped: n => `${n}는 이미 있어 건너뛰었습니다.`,
+  openFolder: '폴더 열기', toList: '목록으로', keepThem: '지우지 않고 닫기', failedList: n => `옮기지 못한 것 ${n}`,
+  erased: (n, p) => `${n}를 ${p}에서 지웠습니다`, eraseStopped: '지우지 않고 멈췄습니다', eraseFailed: '지우지 못했습니다', emptied: s => `${josa(s, '을', '를')} 비웠습니다.`,
+  unmatched: (n, k) => k === 'iphone' ? `${n}는 Windows에 보이는 아이폰 목록에서 같은 사진인지 확인하지 못해 남겨 두었습니다. 아이폰의 설정 > 앱 > 사진에서 'Mac 또는 PC로 전송'을 '원본 유지'로 바꾸고 케이블을 다시 꽂은 뒤 해 보세요.` : `${n}는 그사이 바뀌었거나 복사본을 확인하지 못해 남겨 두었습니다. 사진 목록을 다시 읽고 해 보세요.`,
+  uncopied: n => `${n}는 편집한 모습까지 복사하지 못해 남겨 두었습니다. 아이폰의 사진 앱에서 확인하고 지워 주세요.`,
+  editedLeft: n => `편집한 사진 ${n}는 아이폰이 케이블로는 지우지 못하게 합니다. 사진 앱에서 직접 지워 주세요. 옮긴 것에 그대로 표시해 두었습니다.`, refused: (n, p) => `${n}는 아직 ${p}에 남아 있습니다. 케이블을 다시 꽂고 한 번 더 해 보세요.`,
+};
+
+const EN = {
+  phone: { iphone: 'iPhone', galaxy: 'Galaxy', android: 'phone', '': 'phone' },
+  drive: root => `drive ${root}`, share: 'the network folder', noDrive: 'Destination',
+  num: n => n.toLocaleString('en-US'),
+  count: n => n === 1 ? '1 item' : `${EN.num(n)} items`, total: n => EN.num(n),
+  span: (h, m) => h ? `about ${h} hr${m ? ` ${m} min` : ''}` : m ? `about ${m} min` : '1 min',
+  took: (h, m, s) => h ? `${h} hr ${m} min` : m ? `${m} min` : `${s} sec`,
+  month: (y, m) => `${EN.names[m - 1]} ${y}`, names: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], year: y => `${y}`,
+  when: (y, m, d, t) => `${EN.names[m - 1]} ${d}, ${y}, ${t}`,
+  countSize: (n, s) => `${n}, ${s}`,
+
+  free: s => `${s} free`, waiting: 'Waiting for a phone', pickPlace: 'Choose where to save',
+  into: (s, f) => `${s} free, saves to "${f}"`, perSecond: s => `${s}/s`,
+  tankPhone: (all, used, todo) => `${used} of ${all} used, ${todo} of it still to move`, tankDrive: (all, used) => `${used} of ${all} used`,
+
+  todo: 'To move', done: 'Moved', allMoved: 'All moved', noneYet: 'Nothing yet', onPhone: (s, p) => `${s} on ${p}`,
+  tabs: 'What to show', chart: 'Space used each month. Drag to choose a period.', dragTip: 'Drag across the bars to choose a period',
+  kinds: 'Type', all: 'All', photos: 'Photos', videos: 'Videos', from: 'to', to: '', fromLabel: 'First month', toLabel: 'Last month',
+  period: 'Period', thisMonth: 'This month', months3: 'Last 3 months', year1: 'Last year', whole: 'All time',
+  selectMonth: 'Select this month', clearMonth: 'Clear this month', selectAll: 'Select all', clearAll: 'Clear all', grid: 'Choose photos',
+  live: 'Live', edited: 'Edited', video: 'Video',
+
+  settings: 'Settings', language: 'Language', color: 'Color', themes: { sea: 'Sea', night: 'Night', forest: 'Forest', plum: 'Plum', mono: 'Mono' },
+  dates: 'Start file names with the date taken', datesNote: '20261229_113000_IMG_0001.HEIC. Names that already have the date stay as they are.',
+  hidden: 'Move hidden photos too', hiddenSome: n => `${n} hidden right now`, hiddenNone: 'There are no hidden photos',
+  reread: 'Read the photo list again', version: v => `MoveBox ${v}`, cancel: 'Cancel',
+
+  system: 'The drive Windows is on. Saves to your Pictures folder', inside: 'Disk inside this PC', usb: 'USB hard drive', stick: 'USB stick or memory card', network: 'Network drive', camera: 'Looks like a camera card',
+  noName: { system: 'Windows', inside: 'Disk', usb: 'External drive', stick: 'USB stick', network: 'Network', camera: 'Memory card' },
+  pickFolder: 'Choose a folder', driveMenu: 'Choose where to save', phoneMenu: 'Choose a phone',
+
+  appleStarting: ['Opening the Apple Devices app', 'It has to be open so this PC can talk to your iPhone over the cable. Leave its window open.'],
+  apple: ['This PC needs the Apple Devices app', 'It is a free app made by Apple. Install it once and open it. MoveBox continues by itself as soon as it is open.', 'Already installed? Open it once from the Start menu. iTunes works too.'], appleGet: 'Get it from Microsoft Store',
+  trust: ['Tap Trust on your iPhone', 'When "Trust This Computer?" appears, tap Trust and enter your passcode.', 'Nothing on the screen? Unlock the iPhone, then unplug the cable and plug it in again.'],
+  allow: p => [`Tap Allow on your ${p}`, 'When "Allow access to phone data?" appears, tap Allow. If the screen is locked, unlock it first.', 'Nothing on the screen? Plug the cable in again, or swipe down from the top and choose File transfer in the USB notification.'],
+  locked: p => [`Unlock your ${p}`, 'MoveBox reads the photo list as soon as it is unlocked.', ''],
+  connect: ['Connect your phone with a cable', 'The cable you charge with is enough, for iPhone and Galaxy alike. MoveBox reads the photo list right away.', 'Still waiting? Unlock the phone and plug the cable in again. A Galaxy asks you to tap Allow, an iPhone asks you to tap Trust.'],
+  connectApple: 'To see an iPhone, the Apple Devices app has to be open on this PC.', appleOpen: 'Open Apple Devices',
+  readingTitle: 'Reading the photo list', stages: { folders: 'Opening folders.', files: 'Finding photos and videos.', photos: 'Checking dates and edited photos.', '': 'Talking to the phone.' }, soFar: n => ` ${n} so far`,
+  choose: ['Where should they go?', 'Plug in a hard drive or USB stick and it is chosen for you. You can also pick a drive inside this PC.'],
+  checking: ['Looking at the destination', 'Finding the photos that are already there.'],
+
+  blankDone: ['Nothing moved yet', p => `Photos you have moved are collected here. You can then delete them from your ${p}.`], blankFilter: ['Nothing matches', 'Try a longer period or another type.'],
+  blankAll: to => [`Everything is on ${to}`, p => `To free up space on your ${p}, open Moved above and choose what to delete.`], blankNone: p => [`There are no photos on this ${p}`, 'Take some photos, then connect it again.'],
+
+  stopNote: 'If you stop, everything moved so far stays, and you can continue next time.', eraseNote: p => `Keep the ${p} plugged in while photos are being deleted.`, stop: 'Stop',
+  move: to => `Move to ${to}`, chooseSome: 'Choose what to move.', lack: s => `${s} short`, lackNote: to => `You chose more than ${to} has room for. Try a shorter period, or photos only.`,
+  fat: n => `This is a FAT32 drive, so ${n} over 4GB cannot be moved.`, estimate: (t, short) => short ? 'Takes less than a minute.' : `Takes ${t}.`,
+  erase: p => `Delete from ${p}`, eraseReady: to => `Verified copies are on ${to}.`, eraseChoose: (p, to) => `Choose what to delete from your ${p}. The copies on ${to} stay.`,
+  cannot: 'That is not possible right now. Check that the phone and the drive are both connected.',
+
+  ask: (p, n) => `Delete ${n} from your ${p}?`, eraseYes: 'Delete',
+  askText: (s, to, k) => `This frees up ${s}. The copies on ${to} have been checked against the originals.\n\n${k === 'iphone' ? 'Photos deleted from a PC do not go to Recently Deleted, so they cannot be recovered on the iPhone.' : `Photos deleted from a PC do not go to the Gallery trash, so they cannot be recovered on the ${EN.phone[k]}.`} Afterwards, the copy on ${to} is the only one.`,
+
+  waits: p => ({
+    phone: [`The ${p} was disconnected`, 'Plug the cable in again to continue.'], locked: [`The ${p} is locked`, 'Unlock it to continue.'],
+    trust: ['Tap Trust on your iPhone', 'Moving continues right after.'], allow: [`Tap Allow on your ${p}`, 'Moving continues right after.'],
+  }), waitDrive: to => [`${EN.cap(to)} was disconnected`, 'Connect it again to continue.'],
+  stopping: 'Stopping. Checking the files already received', verifying: to => `Checking the files on ${to}`, moving: to => `Moving to ${to}`,
+  factDone: 'Moved', factSize: 'Size', factLeft: 'Time left', factFound: 'Files checked', factErased: 'Deleted', leftShort: 'under a minute', of: (a, b) => `${a} / ${b}`,
+  erasing: p => `Deleting from your ${p}`, finding: p => `Finding the photos on your ${p}`, progress: 'Progress',
+
+  why: { missing: 'No longer on the phone', changed: 'The file changed while it was being moved', read: 'The phone did not hand over the file', toobig: 'A FAT32 drive cannot hold files over 4GB', mismatch: 'Received twice, but it did not match the original' },
+  stuck: to => ({
+    full: `${EN.cap(to)} is full. Free up space or choose another drive, then continue.`, denied: `${EN.cap(to)} cannot be written to. Check for write protection or antivirus software, or choose another folder.`,
+    disk: `Something went wrong while writing to ${to}. Connect it again and try once more.`, toobig: 'This drive cannot hold a file this large.',
+  }),
+  kept: (p, k) => ({
+    denied: k === 'iphone' ? 'The iPhone did not allow deleting. Unlock it, check that Settings > your name > iCloud > Photos is off, then try again.' : `The ${p} did not allow deleting. Plug the cable in again, tap Allow, then try once more. For an SD card, also check its write protection.`,
+    nophone: `Plug the cable in again, unlock the ${p}, then try once more.`, empty: 'The iPhone is locked, so its photos are not visible. Unlock it and try again.',
+    many: 'More than one iPhone or iPad is connected. Leave only the one to delete from.', phone: `The ${p} was disconnected. Plug the cable in again, then try once more.`,
+  }),
+
+  endProblem: 'Moving stopped', endStopped: 'Stopped', endMoved: (n, to) => `Moved ${n} to ${to}`, endAlready: to => `Everything is already on ${to}`, endNothing: 'Nothing could be moved',
+  sum: (s, t, v) => `${s} in ${t}, at ${v}/s.`, sumUntil: (n, s, t, v) => `Moved ${n} (${s}) until then, in ${t} at ${v}/s.`,
+  byPhone: 'Every file was read back from the drive and matches the checksum the iPhone calculated from its original.', byStream: 'Every file was read back from the drive and matches what the phone sent.',
+  unseen: n => `For ${n}, the iPhone did not show the edited version, so only the original was moved.`, skipped: n => `${n} already there, skipped.`,
+  openFolder: 'Open folder', toList: 'Back to the list', keepThem: 'Close without deleting', failedList: n => `Not moved: ${n}`,
+  erased: (n, p) => `Deleted ${n} from your ${p}`, eraseStopped: 'Stopped before deleting', eraseFailed: 'Nothing was deleted', emptied: s => `Freed up ${s}.`,
+  unmatched: (n, k) => k === 'iphone' ? `${n} could not be matched for certain in the list Windows sees, so nothing was deleted there. On the iPhone, set Settings > Apps > Photos > Transfer to Mac or PC to Keep Originals, plug the cable in again, then retry.` : `${n} changed in the meantime or had no confirmed copy, so nothing was deleted there. Read the photo list again, then retry.`,
+  uncopied: n => `${n} had an edited version that could not be copied, so nothing was deleted there. Check and delete in the Photos app on the iPhone.`,
+  editedLeft: n => `The iPhone does not let a cable delete ${n} edited in Photos. Delete those in the Photos app. They stay listed under Moved.`, refused: (n, p) => `${n} still on the ${p}. Plug the cable in again and try once more.`,
+  cap: s => s[0].toUpperCase() + s.slice(1),
+};
+
+const TEXT = { ko: KO, en: EN };
+let L = KO;
+
+function remember(key, value) {
+  try { if (value === undefined) return localStorage.getItem(key); localStorage.setItem(key, value); } catch { /* 없어도 된다 */ }
+  return null;
+}
+
+// dress 는 언어와 색상을 화면에 입힌다.
+function dress(lang, theme) {
+  const root = document.documentElement;
+  if (TEXT[lang] && root.lang !== lang) { root.lang = lang; remember('lang', lang); }
+  L = TEXT[root.lang] || KO;
+  if (theme && root.dataset.theme !== theme) { root.dataset.theme = theme; remember('theme', theme); }
+}
+dress(remember('lang') || (navigator.language.startsWith('ko') ? 'ko' : 'en'), remember('theme') || 'sea');

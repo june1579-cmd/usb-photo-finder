@@ -62,6 +62,9 @@ const (
 	SemTimeout   HRESULT = 0x80070079 // 답이 없음
 	Unsupported  HRESULT = 0x80070032
 	NotImpl      HRESULT = 0x80004001
+	NoObject     HRESULT = 0x80042009 // MTP 답 2009: 그 번호의 파일이 없다. MTP 답은 0x8004 뒤에 붙어 온다
+	MTPBusy      HRESULT = 0x80042019
+	MTPDenied    HRESULT = 0x8004200F
 )
 
 // Gone 은 휴대폰과의 연결이 끊겨서 난 오류인지 본다.

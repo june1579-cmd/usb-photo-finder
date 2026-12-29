@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io"
 	"os"
-	"path/filepath"
 	"syscall"
 	"time"
 )
@@ -17,7 +16,10 @@ var Fake []Drive
 
 func Letters() uint32 { return uint32(len(Fake)) }
 
-func List() []Drive {
+// Own 은 Windows 가 깔린 드라이브에서 사용자의 사진 폴더가 있는 자리다.
+func Own(root string) string { return "" }
+
+func List([]string) []Drive {
 	var out []Drive
 	for _, d := range Fake {
 		if _, err := os.Stat(d.Root); err == nil {
@@ -66,5 +68,3 @@ func Kind(err error) string {
 	}
 	return ""
 }
-
-var _ = filepath.Separator
