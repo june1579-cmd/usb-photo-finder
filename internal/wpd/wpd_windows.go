@@ -128,6 +128,20 @@ func Do(f func() error) error {
 	return f()
 }
 
+var interfaceWPD = guid("6ac27878-a6fa-4155-ba85-f98f491d4f33")
+
+// Present 는 지금 꽂혀 있는 장치들의 자리다. 장치를 깨우지 않아 자주 불러도 된다.
+func Present() []string {
+	list, _ := windows.CM_Get_Device_Interface_List("", &interfaceWPD, windows.CM_GET_DEVICE_INTERFACE_LIST_PRESENT)
+	out := list[:0]
+	for _, id := range list {
+		if low := strings.ToLower(id); id != "" && !strings.Contains(low, "wpdbusenum") && !strings.Contains(low, "umb#") {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
 // Devices 는 USB 로 연결된 휴대폰들이다. USB 메모리 같은 저장 장치는 뺀다.
 func Devices() ([]Device, error) {
 	m, err := create(&clsidManager, &iidManager)
@@ -297,6 +311,17 @@ func (s *Session) values(id string) (*com, error) {
 	v := &com{}
 	_, err = s.props.call(5, uintptr(unsafe.Pointer(w)), uintptr(unsafe.Pointer(s.keys.p)), uintptr(unsafe.Pointer(&v.p)))
 	return v, err
+}
+
+// Look 은 하나만 다시 본다. 지우기 바로 전에 그 번호가 아직 같은 파일인지 확인한다.
+func (s *Session) Look(id string) (Object, error) {
+	v, err := s.values(id)
+	defer v.release()
+	if err != nil {
+		return Object{}, err
+	}
+	o, _ := v.object(id, "")
+	return o, nil
 }
 
 func (o *com) text(k *key) string {

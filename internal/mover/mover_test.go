@@ -96,7 +96,7 @@ func (b *bench) open() {
 
 func (b *bench) run(ctx context.Context, tweak func(*mover.Mover, *mover.Options)) (mover.Result, error) {
 	opt := mover.Options{Root: b.disk, Log: func(f string, a ...any) { b.mu.Lock(); b.logs = append(b.logs, fmt.Sprintf(f, a...)); b.mu.Unlock() }}
-	probe := mover.New(nil, nil, opt)
+	probe := mover.New(b.phone, nil, opt)
 	if tweak != nil {
 		tweak(probe, &opt)
 	}

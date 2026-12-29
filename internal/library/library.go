@@ -24,7 +24,7 @@ const (
 	EditedVideo             // 편집한 라이브 포토의 동영상
 )
 
-// File 은 아이폰 안의 파일 하나다.
+// File 은 휴대폰 안의 파일 하나다.
 type File struct {
 	Path  string
 	Size  int64

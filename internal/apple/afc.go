@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"movebox/internal/phone"
 )
 
 // 파일 창구(AFC)의 일 번호
@@ -44,10 +46,13 @@ const (
 
 func (s Status) Error() string { return "AFC 결과 " + strconv.FormatUint(uint64(s), 10) }
 
-// IsMissing 은 그 파일이나 폴더가 없다는 뜻인지 본다.
-func IsMissing(err error) bool {
-	return errors.Is(err, NotFound) || errors.Is(err, ReadError)
+// Is 는 파일이 없다는 결과를 공통의 뜻으로 읽게 한다.
+func (s Status) Is(target error) bool {
+	return target == phone.ErrMissing && (s == NotFound || s == ReadError)
 }
+
+// IsMissing 은 그 파일이나 폴더가 없다는 뜻인지 본다.
+func IsMissing(err error) bool { return phone.IsMissing(err) }
 
 // AFC 는 아이폰의 파일 창구다. 요청마다 번호가 붙어서, 답을 기다리지 않고 여러 요청을 잇달아 보낼 수 있다.
 // 이렇게 하면 케이블이 쉬는 틈이 없어 한 번에 하나씩 묻는 것보다 빠르다.
@@ -61,24 +66,6 @@ type AFC struct {
 	err      error
 	patience time.Duration // 이만큼 아무 답이 없으면 끊긴 것으로 본다
 }
-
-// Call 은 보내 놓은 요청 하나다.
-type Call struct {
-	done chan struct{}
-	into []byte
-	kind uint64
-	Data []byte
-	err  error
-}
-
-// Wait 는 답이 올 때까지 기다린다.
-func (c *Call) Wait() ([]byte, error) {
-	<-c.done
-	return c.Data, c.err
-}
-
-// Done 은 답이 오면 닫힌다.
-func (c *Call) Done() <-chan struct{} { return c.done }
 
 func newAFC(c net.Conn, patience time.Duration) *AFC {
 	a := &AFC{conn: c, r: bufio.NewReaderSize(c, 64<<10), pending: map[uint64]*Call{}, patience: patience}
@@ -110,8 +97,7 @@ func (a *AFC) stop(err error) {
 	a.mu.Unlock()
 	a.conn.Close()
 	for _, c := range calls {
-		c.err = err
-		close(c.done)
+		c.Finish(nil, 0, err)
 	}
 }
 
@@ -134,8 +120,8 @@ func (a *AFC) listen() {
 		a.mu.Unlock()
 		size := int(total - afcHeader)
 		var body []byte
-		if call != nil && size <= cap(call.into) {
-			body = call.into[:size]
+		if call != nil && size <= cap(call.Into) {
+			body = call.Into[:size]
 		} else {
 			body = make([]byte, size)
 		}
@@ -155,23 +141,26 @@ func (a *AFC) listen() {
 		if call == nil {
 			continue
 		}
-		call.kind = kind
-		if kind == opStatus {
-			if len(body) < 8 {
-				call.err = fail(Broken, nil, "결과 번호가 없음")
-			} else if s := Status(binary.LittleEndian.Uint64(body)); s != 0 {
-				call.err = s
+		var trouble error
+		var handle uint64
+		switch {
+		case kind == opStatus && len(body) < 8:
+			trouble = fail(Broken, nil, "결과 번호가 없음")
+		case kind == opStatus:
+			if s := Status(binary.LittleEndian.Uint64(body)); s != 0 {
+				trouble = s
 			}
 			body = nil
+		case kind == opOpened && len(body) >= 8:
+			handle = binary.LittleEndian.Uint64(body)
 		}
-		call.Data = body
-		close(call.done)
+		call.Finish(body, handle, trouble)
 	}
 }
 
 // send 는 요청을 보내고 바로 돌아온다. into 가 있으면 답을 거기에 받는다.
 func (a *AFC) send(op uint64, head, into []byte) (*Call, error) {
-	c := &Call{done: make(chan struct{}), into: into}
+	c := phone.NewCall(into)
 	packet := make([]byte, afcHeader+len(head))
 	copy(packet, afcMagic)
 	binary.LittleEndian.PutUint64(packet[8:], uint64(len(packet)))
@@ -347,18 +336,6 @@ func (a *AFC) Space() (total, free int64, err error) {
 // OpenCall 은 파일 열기를 미리 보내 둔다. 답은 Handle 로 읽는다.
 func (a *AFC) OpenCall(path string) (*Call, error) {
 	return a.send(opOpen, append(words(1), cstring(path)...), nil)
-}
-
-// Handle 은 OpenCall 의 답에서 파일 번호를 꺼낸다.
-func (c *Call) Handle() (uint64, error) {
-	body, err := c.Wait()
-	if err != nil {
-		return 0, err
-	}
-	if c.kind != opOpened || len(body) < 8 {
-		return 0, fail(Broken, nil, "파일 열기 응답 %d", c.kind)
-	}
-	return binary.LittleEndian.Uint64(body), nil
 }
 
 // ReadAtCall 은 파일의 off 부터 len(into) 만큼 읽기를 보내 둔다. 자리를 함께 보내므로 답의 순서가 바뀌어도 섞이지 않는다.

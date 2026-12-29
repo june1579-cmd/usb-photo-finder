@@ -7,8 +7,6 @@ package apple
 
 import (
 	"encoding/binary"
-	"errors"
-	"fmt"
 	"io"
 	"net"
 	"os"
@@ -17,51 +15,31 @@ import (
 	"time"
 
 	"howett.net/plist"
+
+	"movebox/internal/phone"
 )
 
-// Code 는 화면에서 무엇을 안내할지 고르는 데 쓰는 짧은 까닭이다.
-type Code string
+// 오류의 모양은 안드로이드와 함께 쓴다.
+type (
+	Code  = phone.Code
+	Error = phone.Error
+	Call  = phone.Call
+)
 
 const (
-	NoService Code = "NoService" // 이 PC 에 Apple 창구가 없다
-	NotPaired Code = "NotPaired" // 아이폰에서 아직 '신뢰'를 누르지 않았다
-	Locked    Code = "Locked"    // 아이폰이 잠겨 있다
-	Unplugged Code = "Unplugged" // 케이블이 빠졌거나 끊겼다
-	Refused   Code = "Refused"   // 아이폰이 거절했다
-	Broken    Code = "Broken"    // 약속과 다른 응답
+	NoService = phone.NoService
+	NotPaired = phone.NotPaired
+	Locked    = phone.Locked
+	Unplugged = phone.Unplugged
+	Refused   = phone.Refused
+	Broken    = phone.Broken
 )
 
-// Error 는 아이폰과 이야기하다 생긴 오류다.
-type Error struct {
-	Code   Code
-	Detail string
-	Err    error
-}
-
-func (e *Error) Error() string {
-	s := string(e.Code)
-	if e.Detail != "" {
-		s += " " + e.Detail
-	}
-	if e.Err != nil {
-		s += ": " + e.Err.Error()
-	}
-	return s
-}
-
-func (e *Error) Unwrap() error { return e.Err }
-
-// CodeOf 는 오류의 까닭을 꺼낸다. 모르는 오류면 빈 글이다.
-func CodeOf(err error) Code {
-	var e *Error
-	if errors.As(err, &e) {
-		return e.Code
-	}
-	return ""
-}
+// CodeOf 는 오류의 까닭을 꺼낸다.
+func CodeOf(err error) Code { return phone.CodeOf(err) }
 
 func fail(code Code, err error, format string, args ...any) error {
-	return &Error{Code: code, Detail: fmt.Sprintf(format, args...), Err: err}
+	return phone.Fail(code, err, format, args...)
 }
 
 // Address 는 Apple 창구의 자리다. 시험할 때는 환경 변수로 가짜 아이폰을 가리킨다.

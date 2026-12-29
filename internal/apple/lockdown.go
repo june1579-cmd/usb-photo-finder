@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"howett.net/plist"
+
+	"movebox/internal/phone"
 )
 
 const lockdownPort = 62078
@@ -225,4 +227,18 @@ func (p *Phone) Files(patience time.Duration) (*AFC, error) {
 		return nil, err
 	}
 	return newAFC(c, patience), nil
+}
+
+// Port 는 옮기는 쪽이 쓰는 파일 창구다.
+func (p *Phone) Port(patience time.Duration) (phone.Port, error) {
+	a, err := p.Files(patience)
+	if err != nil {
+		return nil, err
+	}
+	return a, nil
+}
+
+// Traits 는 아이폰의 솜씨다.
+func (p *Phone) Traits() phone.Traits {
+	return phone.Traits{Lanes: 3, Ahead: 4, ReadAt: true, Hash: true}
 }

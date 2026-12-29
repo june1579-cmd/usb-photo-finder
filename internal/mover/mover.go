@@ -1,7 +1,8 @@
-// Package mover 는 아이폰의 사진을 외장하드로 옮긴다.
+// Package mover 는 휴대폰의 사진을 고른 드라이브로 옮긴다.
 //
 // 빠르게: 답을 기다리지 않고 여러 조각을 겹쳐 청해 케이블이 쉬지 않게 하고, 다음 파일을 미리 열어 둔다.
-// 안전하게: 다 받은 파일은 디스크에서 다시 읽어 아이폰이 직접 계산한 값과 견준 뒤에야 제 이름을 붙이고 기록한다.
+// 아이폰은 창구를 여러 개 열어 나눠 받으면 더 빠를 때가 있어, 큰 파일로 재어 보고 가장 빠른 갈래 수를 쓴다.
+// 안전하게: 다 받은 파일은 디스크에서 다시 읽어 휴대폰이 직접 계산한 값(없으면 받으면서 계산한 값)과 견준 뒤에야 제 이름을 붙이고 기록한다.
 package mover
 
 import (
@@ -11,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"hash"
+	"io"
 	"os"
 	"path"
 	"path/filepath"
@@ -19,24 +21,38 @@ import (
 	"sync/atomic"
 	"time"
 
-	"movebox/internal/apple"
 	"movebox/internal/drive"
 	"movebox/internal/library"
+	"movebox/internal/phone"
 )
 
 const (
 	chunk      = 1 << 20   // 한 번에 청하는 크기
-	depth      = 6         // 답을 기다리지 않고 겹쳐 보내는 조각 수
-	openAhead  = 4         // 미리 열어 두는 파일 수
+	depth      = 6         // 창구 하나에 답을 기다리지 않고 겹쳐 보내는 조각 수
 	buffers    = 128       // 디스크가 바쁠 때 메모리에 쌓아 두는 조각 수
 	verifyEach = 64 << 20  // 이만큼 적을 때마다 모아서 다시 읽는다. 파일마다 오가면 하드디스크 머리가 바빠 느려진다
 	partExt    = ".moving" // 받는 중인 파일
-	editedMark = "_편집본"
 )
+
+var editedMarks = []string{"_편집본", "_edited"} // 편집한 모습에 붙이는 말. 언어를 바꿔도 앞서 옮긴 것을 알아본다
+
+func trimEdited(stem string) string {
+	for _, m := range editedMarks {
+		stem = strings.TrimSuffix(stem, m)
+	}
+	return stem
+}
+
+// Phone 은 파일 창구를 열어 주는 휴대폰이다.
+type Phone interface {
+	Port(patience time.Duration) (phone.Port, error)
+	Traits() phone.Traits
+}
 
 // Options 는 옮기는 방법이다.
 type Options struct {
-	Root      string // 외장하드 안의 사진 폴더
+	Root      string // 사진을 넣을 폴더
+	English   bool   // 편집본에 붙이는 말을 영어로 쓴다
 	KeepNames bool   // 참이면 원래 이름만, 거짓이면 앞에 찍은 날짜와 시각을 붙인다
 	FAT       func(size int64) bool
 	Log       func(format string, args ...any)
@@ -69,8 +85,9 @@ type Result struct {
 	Already  int // 외장하드에 이미 같은 파일이 있어 다시 받지 않은 사진
 	Failures []Failure
 	Seconds  float64
-	ByPhone  int // 아이폰이 계산한 값과 견준 파일 수
-	ByStream int // 받으면서 계산한 값과 견준 파일 수
+	ByPhone  int    // 휴대폰이 계산한 값과 견준 파일 수
+	ByStream int    // 받으면서 계산한 값과 견준 파일 수
+	Detail   string // 어디서 시간이 걸렸는지(기록에 남긴다)
 }
 
 type task struct {
@@ -85,12 +102,15 @@ type task struct {
 	bad   string      // 잘못된 까닭
 	seen  int64       // 진행률에 넣은 양
 	first []byte      // 처음 받았을 때 디스크에 적힌 값
+	twin  string      // 이름과 크기가 같은 파일이 이미 있는 자리. 다 받아 보고 같으면 그것을 쓴다
+	width int         // 몇 갈래로 받는지
 }
 
 // Mover 는 옮기기 한 번이다.
 type Mover struct {
 	opt    Options
-	phone  *apple.Phone
+	phone  Phone
+	traits phone.Traits
 	ledger *Ledger
 
 	OnProgress func(Progress)
@@ -105,6 +125,9 @@ type Mover struct {
 	left    map[*library.Item]int
 	result  Result
 	noHash  atomic.Bool
+	tune    tuner
+	spent   struct{ phone, disk, write, check atomic.Int64 } // 기다리거나 일한 시간(나노초)
+	checked atomic.Int64                                     // 다시 읽은 양
 }
 
 // ErrDisk 는 외장하드 쪽 문제다. Kind 는 drive.Kind 의 값.
@@ -119,11 +142,14 @@ func (e *ErrDisk) Unwrap() error { return e.Err }
 func disk(err error) error { return &ErrDisk{Kind: drive.Kind(err), Err: err} }
 
 // New 는 옮기기를 준비한다.
-func New(phone *apple.Phone, ledger *Ledger, opt Options) *Mover {
+func New(p Phone, ledger *Ledger, opt Options) *Mover {
 	if opt.Log == nil {
 		opt.Log = func(string, ...any) {}
 	}
-	return &Mover{opt: opt, phone: phone, ledger: ledger, left: map[*library.Item]int{}}
+	m := &Mover{opt: opt, phone: p, traits: p.Traits(), ledger: ledger, left: map[*library.Item]int{}}
+	m.traits.Lanes, m.traits.Ahead = max(m.traits.Lanes, 1), max(m.traits.Ahead, 1)
+	m.noHash.Store(!m.traits.Hash)
+	return m
 }
 
 // Run 은 items 를 차례로 옮긴다. 이미 옮긴 파일은 건너뛰므로, 끊긴 뒤에 같은 목록으로 다시 부르면 이어서 한다.
@@ -136,17 +162,33 @@ func (m *Mover) Run(ctx context.Context, items []*library.Item) (result Result, 
 	defer m.ledger.Close()
 	m.ledger.refresh()
 
-	files, err := m.phone.Files(30 * time.Second)
+	files, err := m.phone.Port(30 * time.Second)
 	if err != nil {
 		return m.result, err
 	}
-	defer files.Close()
-	hasher, err := m.phone.Files(15 * time.Minute) // 검사값은 다른 연결로 받는다. 큰 동영상은 계산에 시간이 걸린다
-	if err != nil {
-		return m.result, err
+	lanes := []phone.Port{files}
+	defer func() {
+		for _, l := range lanes {
+			l.Close()
+		}
+	}()
+	for len(lanes) < m.traits.Lanes {
+		l, err := m.phone.Port(30 * time.Second)
+		if err != nil {
+			m.opt.Log("갈래를 %d개만 엶: %v", len(lanes), err)
+			break
+		}
+		lanes = append(lanes, l)
 	}
-	defer hasher.Close()
-	m.trial(files, hasher, items)
+	m.tune.max = len(lanes)
+	hasher := files
+	if m.traits.Hash {
+		if hasher, err = m.phone.Port(15 * time.Minute); err != nil { // 검사값은 다른 연결로 받는다. 큰 동영상은 계산에 시간이 걸린다
+			return m.result, err
+		}
+		defer hasher.Close()
+		m.trial(files, hasher, items)
+	}
 
 	tasks, err := m.plan(items, hasher)
 	if err != nil {
@@ -163,31 +205,42 @@ func (m *Mover) Run(ctx context.Context, items []*library.Item) (result Result, 
 	defer cancel()
 	go func() { // 멈추면 기다리던 답도 바로 끝낸다
 		<-ctx.Done()
-		files.Close()
+		for _, l := range lanes {
+			l.Close()
+		}
 		hasher.Close()
 	}()
 
-	again, err := m.pass(ctx, files, hasher, tasks, false)
+	again, err := m.pass(ctx, lanes, hasher, tasks, !m.traits.ReadAt)
 	if err == nil && len(again) > 0 { // 검사에 걸린 것은 가장 단순한 방법으로 한 번 더 받는다
 		for _, t := range again {
 			m.opt.Log("다시 받음: %s (%s)", t.file.Path, t.bad)
 			m.got.Add(-t.seen)
-			t.sum, t.disk, t.back, t.wrote, t.seen, t.bad = nil, nil, 0, 0, 0, ""
+			t.sum, t.disk, t.back, t.wrote, t.seen, t.bad, t.width = nil, nil, 0, 0, 0, "", 0
 			t.phone = make(chan []byte, 1)
 		}
-		again, err = m.pass(ctx, files, hasher, again, true)
+		again, err = m.pass(ctx, lanes[:1], hasher, again, true)
 		if err == nil {
 			for _, t := range again {
 				m.fail(t, t.bad)
 			}
 		}
 	}
+	m.result.Detail = m.detail(time.Since(began))
 	return m.result, err
+}
+
+// detail 은 어디서 시간이 걸렸는지 한 줄로 적는다. 느릴 때 까닭을 찾는 데 쓴다.
+func (m *Mover) detail(all time.Duration) string {
+	part := func(n int64) int { return int(100 * float64(n) / float64(max(all, 1))) }
+	rate := func(bytes, nanos int64) float64 { return float64(bytes) / 1e6 / max(float64(nanos)/1e9, .001) }
+	return fmt.Sprintf("휴대폰 기다림 %d%% · 드라이브 기다림 %d%% · 적기 초당 %.0fMB · 다시 읽기 초당 %.0fMB · %s",
+		part(m.spent.phone.Load()), part(m.spent.disk.Load()), rate(m.got.Load(), m.spent.write.Load()), rate(m.checked.Load(), m.spent.check.Load()), m.tune.String())
 }
 
 // trial 은 작은 파일 하나를 받아, 아이폰이 계산한 검사값이 우리가 아는 방식과 같은지 미리 본다.
 // 다른 방식이면 멀쩡한 파일을 모두 틀렸다고 할 수 있으므로 쓰지 않는다.
-func (m *Mover) trial(files, hasher *apple.AFC, items []*library.Item) {
+func (m *Mover) trial(files, hasher phone.Port, items []*library.Item) {
 	var small *library.File
 	for _, it := range items {
 		for i := range it.Files {
@@ -200,17 +253,49 @@ func (m *Mover) trial(files, hasher *apple.AFC, items []*library.Item) {
 		return
 	}
 	h := sha1.New()
-	if files.ReadFile(small.Path, 8<<20, h, nil) != nil {
+	if fetch(files, small.Path, small.Size, h) != nil {
 		return
 	}
 	sum, err := hasher.Hash(small.Path)
-	if apple.CodeOf(err) != "" || apple.IsMissing(err) {
+	if phone.CodeOf(err) != "" || phone.IsMissing(err) {
 		return
 	}
 	if err != nil || !bytes.Equal(sum, h.Sum(nil)) {
 		m.opt.Log("아이폰의 검사값을 쓰지 않습니다(%v). 받으면서 계산한 값으로 검사합니다", err)
 		m.noHash.Store(true)
 	}
+}
+
+// fetch 는 작은 파일 하나를 차례로 읽는다.
+func fetch(p phone.Port, key string, size int64, w io.Writer) error {
+	c, err := p.OpenCall(key)
+	if err != nil {
+		return err
+	}
+	h, err := c.Handle()
+	if err != nil {
+		return err
+	}
+	defer p.CloseCall(h)
+	buf := make([]byte, chunk)
+	for done := int64(0); done < size; {
+		c, err := p.ReadCall(h, buf[:min(chunk, size-done)])
+		if err != nil {
+			return err
+		}
+		body, err := c.Wait()
+		if err != nil {
+			return err
+		}
+		if len(body) == 0 {
+			return io.ErrUnexpectedEOF
+		}
+		if _, err = w.Write(body); err != nil {
+			return err
+		}
+		done += int64(len(body))
+	}
+	return nil
 }
 
 func (m *Mover) fail(t *task, reason string) {
@@ -222,7 +307,7 @@ func (m *Mover) fail(t *task, reason string) {
 }
 
 // plan 은 파일마다 외장하드의 자리를 정하고, 이미 있는 것을 뺀다.
-func (m *Mover) plan(items []*library.Item, hasher *apple.AFC) ([]*task, error) {
+func (m *Mover) plan(items []*library.Item, hasher phone.Port) ([]*task, error) {
 	var tasks []*task
 	claimed := map[string]bool{}
 	swept := map[string]bool{}
@@ -254,7 +339,7 @@ func (m *Mover) plan(items []*library.Item, hasher *apple.AFC) ([]*task, error) 
 		for _, f := range it.Files { // 지난번에 일부만 옮겼으면 그때의 이름을 따라 짝을 맞춘다
 			if rec, ok := m.ledger.find(f); ok {
 				d, n := slashSplit(rec.To)
-				dir, stem = d, strings.TrimSuffix(strings.TrimSuffix(n, path.Ext(n)), editedMark)
+				dir, stem = d, trimEdited(strings.TrimSuffix(n, path.Ext(n)))
 				break
 			}
 		}
@@ -274,12 +359,14 @@ func (m *Mover) plan(items []*library.Item, hasher *apple.AFC) ([]*task, error) 
 				if _, ok := m.ledger.find(f); ok { // 바로 앞에서 같은 파일로 확인됨
 					continue
 				}
-				rel := dir + "/" + try + suffix(f)
+				rel := dir + "/" + try + m.suffix(f)
 				size, there := m.ledger.existing(rel)
 				switch {
 				case claimed[strings.ToLower(rel)]:
 					clash = true
 				case there && size == f.Size && m.same(hasher, f, rel): // 기록은 없지만 같은 파일이 이미 있다
+				case there && size == f.Size && !m.traits.Hash: // 검사값을 모르는 휴대폰. 받아 보고 같으면 있던 것을 쓴다
+					picked = append(picked, &task{item: it, file: f, rel: rel, twin: rel, phone: make(chan []byte, 1)})
 				case there:
 					clash = true
 				default:
@@ -330,13 +417,13 @@ func (m *Mover) sweep(dir string) {
 }
 
 // same 은 이름과 크기가 같은 외장하드의 파일이 아이폰의 원본과 정말 같은지 검사값으로 견준다. 같으면 기록에 올린다.
-func (m *Mover) same(hasher *apple.AFC, f library.File, rel string) bool {
+func (m *Mover) same(hasher phone.Port, f library.File, rel string) bool {
 	if m.noHash.Load() {
 		return false
 	}
 	want, err := hasher.Hash(f.Path)
 	if err != nil {
-		if apple.CodeOf(err) == "" {
+		if phone.CodeOf(err) == "" {
 			m.noHash.Store(true)
 		}
 		return false
@@ -350,16 +437,21 @@ func (m *Mover) same(hasher *apple.AFC, f library.File, rel string) bool {
 
 func (m *Mover) stem(it *library.Item) string {
 	name := clean(strings.TrimSuffix(it.Name, path.Ext(it.Name)))
-	if m.opt.KeepNames {
+	at := it.Wall.Format("20060102_150405")
+	if m.opt.KeepNames || strings.HasPrefix(name, at) { // 갤럭시는 이름이 이미 찍은 시각이다
 		return name
 	}
-	return it.Wall.Format("20060102_150405") + "_" + name
+	return at + "_" + name
 }
 
-func suffix(f library.File) string {
+func (m *Mover) suffix(f library.File) string {
 	ext := path.Ext(f.Path)
 	if f.Role == library.Edited || f.Role == library.EditedVideo {
-		return editedMark + strings.ToUpper(ext)
+		mark := editedMarks[0]
+		if m.opt.English {
+			mark = editedMarks[1]
+		}
+		return mark + strings.ToUpper(ext)
 	}
 	return ext
 }
@@ -386,7 +478,7 @@ func clean(name string) string {
 // 받는 쪽에서 적는 쪽으로 넘기는 것
 type piece struct {
 	t    *task
-	call *apple.Call
+	call *phone.Call
 	buf  []byte
 	want int
 	end  bool   // 이 파일은 여기까지
@@ -394,11 +486,11 @@ type piece struct {
 }
 
 // pass 는 tasks 를 한 차례 받아 적고 검사한다. 다시 받아야 할 것들을 돌려준다.
-func (m *Mover) pass(ctx context.Context, files, hasher *apple.AFC, tasks []*task, simple bool) (again []*task, err error) {
+func (m *Mover) pass(ctx context.Context, lanes []phone.Port, hasher phone.Port, tasks []*task, simple bool) (again []*task, err error) {
 	if len(tasks) == 0 {
 		return nil, nil
 	}
-	if !simple && !readsAt(files, tasks[0]) {
+	if !simple && !readsAt(lanes[0], tasks[0]) {
 		m.opt.Log("자리 지정 읽기를 쓸 수 없어 차례로 읽습니다")
 		simple = true
 	}
@@ -418,8 +510,12 @@ func (m *Mover) pass(ctx context.Context, files, hasher *apple.AFC, tasks []*tas
 			return b[:chunk]
 		default:
 		}
-		m.waiting.Store(true) // 외장하드가 느려 메모리가 다 찼다
-		defer m.waiting.Store(false)
+		m.waiting.Store(true) // 드라이브가 느려 메모리가 다 찼다
+		began := time.Now()
+		defer func() {
+			m.waiting.Store(false)
+			m.spent.disk.Add(int64(time.Since(began)))
+		}()
 		select {
 		case b := <-pool:
 			if b == nil {
@@ -431,8 +527,8 @@ func (m *Mover) pass(ctx context.Context, files, hasher *apple.AFC, tasks []*tas
 		}
 	}
 
-	sent := make(chan piece, depth)       // 보내 놓고 답을 기다리는 조각들. 길이가 겹쳐 보내는 수를 정한다
-	ready := make(chan piece, buffers+64) // 받은 조각들
+	sent := make(chan piece, depth*len(lanes)) // 보내 놓고 답을 기다리는 조각들. 길이가 겹쳐 보내는 수를 정한다
+	ready := make(chan piece, buffers+64)      // 받은 조각들
 	hashing := make(chan *task, len(tasks))
 
 	var wg sync.WaitGroup
@@ -441,21 +537,25 @@ func (m *Mover) pass(ctx context.Context, files, hasher *apple.AFC, tasks []*tas
 		defer wg.Done()
 		defer close(sent)
 		defer close(hashing)
-		m.request(ctx, files, tasks, simple, take, sent, hashing)
+		m.request(ctx, lanes, tasks, simple, take, sent, hashing)
 	}()
 	go func() { // 받기
 		defer wg.Done()
 		defer close(ready)
+		var watch lap
 		for p := range sent {
 			if p.call != nil {
+				began := time.Now()
 				body, err := p.call.Wait()
-				if apple.CodeOf(err) != "" {
+				m.spent.phone.Add(int64(time.Since(began)))
+				if phone.CodeOf(err) != "" {
 					cancel(err)
 				}
+				watch.note(m, p)
 				switch {
 				case err != nil:
 					p.bad = "read"
-					if apple.IsMissing(err) {
+					if phone.IsMissing(err) {
 						p.bad = "missing"
 					}
 				case len(body) != p.want:
@@ -470,7 +570,7 @@ func (m *Mover) pass(ctx context.Context, files, hasher *apple.AFC, tasks []*tas
 			}
 		}
 	}()
-	go func() { // 아이폰에게 원본의 검사값을 계산하게 하기
+	go func() { // 휴대폰에게 원본의 검사값을 계산하게 하기
 		defer wg.Done()
 		for t := range hashing {
 			var sum []byte
@@ -478,7 +578,7 @@ func (m *Mover) pass(ctx context.Context, files, hasher *apple.AFC, tasks []*tas
 				var err error
 				if sum, err = hasher.Hash(t.file.Path); err != nil {
 					sum = nil
-					if apple.CodeOf(err) == "" && !apple.IsMissing(err) {
+					if phone.CodeOf(err) == "" && !phone.IsMissing(err) {
 						m.opt.Log("아이폰이 검사값을 계산하지 못합니다(%v). 받으면서 계산한 값으로 검사합니다", err)
 						m.noHash.Store(true)
 					}
@@ -504,12 +604,12 @@ func (m *Mover) pass(ctx context.Context, files, hasher *apple.AFC, tasks []*tas
 	return w.again, err
 }
 
-// readsAt 은 이 아이폰이 자리 지정 읽기를 아는지 미리 물어본다.
-func readsAt(a *apple.AFC, t *task) bool {
+// readsAt 은 이 휴대폰이 자리 지정 읽기를 아는지 미리 물어본다.
+func readsAt(p phone.Port, t *task) bool {
 	if t.file.Size == 0 {
 		return true
 	}
-	c, err := a.OpenCall(t.file.Path)
+	c, err := p.OpenCall(t.file.Path)
 	if err != nil {
 		return true
 	}
@@ -517,17 +617,23 @@ func readsAt(a *apple.AFC, t *task) bool {
 	if err != nil {
 		return true // 파일 하나의 문제다
 	}
-	defer a.CloseCall(h)
+	defer p.CloseCall(h)
 	n := min(t.file.Size, 16)
-	r, err := a.ReadAtCall(h, 0, make([]byte, n))
+	r, err := p.ReadAtCall(h, 0, make([]byte, n))
 	if err != nil {
 		return true
 	}
 	body, err := r.Wait()
-	return apple.CodeOf(err) != "" || (err == nil && int64(len(body)) == n)
+	return phone.CodeOf(err) != "" || (err == nil && int64(len(body)) == n)
 }
 
-func (m *Mover) request(ctx context.Context, files *apple.AFC, tasks []*task, simple bool, take func() []byte, sent chan<- piece, hashing chan<- *task) {
+// seat 는 창구 하나에 열어 둔 파일이다.
+type seat struct {
+	port phone.Port
+	call *phone.Call
+}
+
+func (m *Mover) request(ctx context.Context, lanes []phone.Port, tasks []*task, simple bool, take func() []byte, sent chan<- piece, hashing chan<- *task) {
 	put := func(p piece) bool {
 		select {
 		case sent <- p:
@@ -536,28 +642,60 @@ func (m *Mover) request(ctx context.Context, files *apple.AFC, tasks []*task, si
 			return false
 		}
 	}
-	opened := make([]*apple.Call, 0, openAhead)
+	turn := 0
+	open := func(t *task) (seats []seat, err error) { // 큰 파일은 여러 창구로 나눠 받고, 작은 파일은 창구를 번갈아 쓴다
+		t.width = 1
+		if !simple && t.file.Size > 4*chunk {
+			t.width = m.tune.pick(t.file.Size)
+		}
+		for i := range t.width {
+			lane := i
+			if t.width == 1 && m.tune.best() > 1 {
+				lane = turn % m.tune.best()
+			}
+			c, err := lanes[lane%len(lanes)].OpenCall(t.file.Path)
+			if err != nil {
+				return nil, err
+			}
+			seats = append(seats, seat{lanes[lane%len(lanes)], c})
+		}
+		turn++
+		return seats, nil
+	}
+	opened := make([][]seat, 0, m.traits.Ahead)
 	next := 0
 	for i, t := range tasks {
-		for next < len(tasks) && next-i < openAhead {
-			c, err := files.OpenCall(tasks[next].file.Path)
+		for next < len(tasks) && next-i < m.traits.Ahead {
+			seats, err := open(tasks[next])
 			if err != nil {
 				return
 			}
-			opened = append(opened, c)
+			opened = append(opened, seats)
 			next++
 		}
-		open := opened[0]
+		seats := opened[0]
 		opened = opened[1:]
-		h, err := open.Handle()
+		handles := make([]uint64, len(seats))
+		var err error
+		for k, s := range seats {
+			var e error
+			if handles[k], e = s.call.Handle(); e != nil && err == nil {
+				err = e
+			}
+		}
 		if err != nil {
-			if apple.CodeOf(err) != "" {
-				put(piece{t: t, call: open}) // 끊긴 것은 받는 쪽이 알아차린다
+			if phone.CodeOf(err) != "" {
+				put(piece{t: t, call: seats[0].call}) // 끊긴 것은 받는 쪽이 알아차린다
 				return
 			}
 			reason := "read"
-			if apple.IsMissing(err) {
+			if phone.IsMissing(err) {
 				reason = "missing"
+			}
+			for k, s := range seats {
+				if handles[k] != 0 {
+					s.port.CloseCall(handles[k])
+				}
 			}
 			t.phone <- nil
 			if !put(piece{t: t, end: true, bad: reason}) {
@@ -567,19 +705,20 @@ func (m *Mover) request(ctx context.Context, files *apple.AFC, tasks []*task, si
 		}
 		m.name.Store(path.Base(t.file.Path))
 		hashing <- t
-		for off := int64(0); off < t.file.Size; off += chunk {
+		for off, k := int64(0), 0; off < t.file.Size; off, k = off+chunk, k+1 {
 			buf := take()
 			if buf == nil {
 				return
 			}
 			n := int(min(chunk, t.file.Size-off))
-			var call *apple.Call
+			s, h := seats[k%len(seats)], handles[k%len(seats)]
+			var call *phone.Call
 			if simple {
-				if call, err = files.ReadCall(h, buf[:n]); err == nil {
+				if call, err = s.port.ReadCall(h, buf[:n]); err == nil && !m.traits.Queue {
 					<-call.Done() // 다음 자리는 이번 답이 온 뒤에 정해진다
 				}
 			} else {
-				call, err = files.ReadAtCall(h, off, buf[:n])
+				call, err = s.port.ReadAtCall(h, off, buf[:n])
 			}
 			if err != nil {
 				return
@@ -588,7 +727,9 @@ func (m *Mover) request(ctx context.Context, files *apple.AFC, tasks []*task, si
 				return
 			}
 		}
-		files.CloseCall(h)
+		for k, s := range seats {
+			s.port.CloseCall(handles[k])
+		}
 		if !put(piece{t: t, end: true}) {
 			return
 		}
@@ -646,9 +787,11 @@ func (w *writer) run(ready <-chan piece, pool chan<- []byte) (err error) {
 		}
 		if p.buf != nil {
 			if p.t.bad == "" {
+				began := time.Now()
 				if _, err = w.f.Write(p.buf[:p.want]); err != nil {
 					return disk(err)
 				}
+				w.m.spent.write.Add(int64(time.Since(began)))
 				p.t.sum.Write(p.buf[:p.want])
 				p.t.wrote += int64(p.want)
 				w.since += int64(p.want)
@@ -725,7 +868,7 @@ func (w *writer) verify() error {
 	w.since = 0
 	for len(w.batch) > 0 {
 		t := w.batch[0]
-		if err := drive.ReadBack(w.path(t, true), t.back, t.file.Size-t.back, t.disk); err != nil {
+		if err := w.reread(t, t.file.Size-t.back); err != nil {
 			return disk(err)
 		}
 		t.back = t.file.Size
@@ -736,7 +879,7 @@ func (w *writer) verify() error {
 	}
 	if w.cur != nil && w.f != nil && w.cur.bad == "" {
 		if n := w.cur.wrote - w.cur.wrote%chunk - w.cur.back; n > 0 {
-			if err := drive.ReadBack(w.path(w.cur, true), w.cur.back, n, w.cur.disk); err != nil {
+			if err := w.reread(w.cur, n); err != nil {
 				return disk(err)
 			}
 			w.cur.back += n
@@ -744,6 +887,14 @@ func (w *writer) verify() error {
 	}
 	w.m.ledger.sync()
 	return nil
+}
+
+func (w *writer) reread(t *task, n int64) error {
+	began := time.Now()
+	err := drive.ReadBack(w.path(t, true), t.back, n, t.disk)
+	w.m.spent.check.Add(int64(time.Since(began)))
+	w.m.checked.Add(n)
+	return err
 }
 
 // settle 은 검사값을 견주고, 맞으면 제 이름을 붙여 기록한다.
@@ -776,6 +927,13 @@ func (w *writer) settle(t *task) error {
 		return nil
 	}
 	part, rel := w.path(t, true), t.rel
+	if t.twin != "" { // 같은 이름의 파일이 이미 있다. 내용까지 같으면 받은 것을 버리고 있던 것을 쓴다
+		h := sha1.New()
+		if old := filepath.Join(w.m.opt.Root, filepath.FromSlash(t.twin)); drive.ReadBack(old, 0, t.file.Size, h) == nil && bytes.Equal(h.Sum(nil), stored) {
+			os.Remove(part)
+			return w.done(t, stored, check)
+		}
+	}
 	for n := 2; ; n++ {
 		err := drive.RenameNew(part, w.path(t, false))
 		if err == nil {
@@ -796,7 +954,12 @@ func (w *writer) settle(t *task) error {
 			w.m.opt.Log("날짜를 적지 못함: %s %v", t.rel, err)
 		}
 	}
-	if err := w.m.ledger.add(t.file.Path, t.file.Size, stored, t.rel, check); err != nil {
+	return w.done(t, stored, check)
+}
+
+// done 은 옮긴 것으로 기록한다.
+func (w *writer) done(t *task, sum []byte, check string) error {
+	if err := w.m.ledger.add(t.file.Path, t.file.Size, sum, t.rel, check); err != nil {
 		return disk(err)
 	}
 	m := w.m
