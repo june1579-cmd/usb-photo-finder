@@ -62,6 +62,15 @@ func watch(name, url, out string) {
 			}
 			bad = 0
 		}
+		at = time.Now()
+		if f, err := os.Create(`C:\watch.tmp`); err == nil {
+			_, _ = f.Write(make([]byte, 4096))
+			_ = f.Sync()
+			f.Close()
+		}
+		if gap := time.Since(at); gap > time.Second {
+			say("%s 디스크에 적는 데 %s", time.Now().Format("15:04:05"), took(at))
+		}
 		if bad != 2 && bad != 12 || dumps == 2 {
 			continue
 		}

@@ -206,6 +206,47 @@ func TestMoveAndErase(t *testing.T) {
 }
 
 // 번호가 다른 파일을 가리키게 되었으면 지우지 않는다.
+// 케이블이 빠졌는데도 Windows 가 읽기에서 돌아오지 않을 때, 붙들려 있지 않고 다시 꽂으면 이어서 옮긴다.
+func TestStuck(t *testing.T) {
+	s, p, lib := plug(t, 120)
+	disk := filepath.Join(t.TempDir(), "갤럭시 사진")
+	free := make(chan struct{})
+	n := 0
+	run := func() (mover.Result, error) {
+		m := mover.New(p, mover.OpenLedger(disk, p.Key()), mover.Options{Root: disk, Log: t.Logf})
+		m.OnItem = func(*library.Item) {
+			if n++; n == 10 {
+				s.Stuck.Store(&free)
+				s.Plug(false)
+			}
+		}
+		return m.Run(context.Background(), lib.Items)
+	}
+	at := time.Now()
+	r, err := run()
+	if phone.CodeOf(err) != phone.Unplugged || r.Items < 10 || r.Items == 120 || time.Since(at) > 9*time.Second {
+		t.Fatal(r.Items, err, time.Since(at))
+	}
+	if _, _, err := p.Picture(lib.Items[0]); phone.CodeOf(err) != phone.Unplugged {
+		t.Error("끊긴 뒤의 일은 바로 돌려준다", err)
+	}
+	p.Close()
+	first := r.Items
+	s.Stuck.Store(nil)
+	s.Plug(true)
+	p, _ = reopen(t)
+	if r, err = run(); err != nil || r.Items+first != 120 || len(r.Failures) > 0 {
+		t.Fatalf("처음 %d, 다음 %+v %v", first, r, err)
+	}
+	close(free) // 이제야 돌아온 옛 일꾼이 아무것도 망가뜨리지 않는다
+	time.Sleep(200 * time.Millisecond)
+	for _, it := range lib.Items {
+		if !mover.OpenLedger(disk, p.Key()).Safe(it) {
+			t.Fatal(it.Key)
+		}
+	}
+}
+
 func TestStaleNumbers(t *testing.T) {
 	s, p, lib := plug(t, 40)
 	_ = s.Scan() // 휴대폰이 번호를 새로 매겼는데 우리는 모른다

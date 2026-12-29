@@ -60,7 +60,7 @@ func (p *Phone) Read(progress library.Progress) (*library.Library, error) {
 		f := queue[0]
 		queue = queue[1:]
 		var list []wpd.Object
-		err := p.line.call("폴더 읽기", func(s *wpd.Session) (err error) { list, err = s.List(f.id); return })
+		err := p.line.call("폴더 읽기", 0, func(s *wpd.Session) (err error) { list, err = s.List(f.id); return })
 		if phone.CodeOf(err) != "" {
 			return nil, err
 		}

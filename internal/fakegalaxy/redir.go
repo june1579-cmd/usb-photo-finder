@@ -109,6 +109,12 @@ func (g *Galaxy) Serve(l net.Listener) error {
 
 // Cable 은 가상 USB 케이블을 빼거나 꽂는다. 다시 꽂으면 안드로이드처럼 파일 번호가 바뀐다.
 func (g *Galaxy) Cable(in bool) {
+	g.mu.Lock()
+	same := g.Plugged == in
+	g.mu.Unlock()
+	if same {
+		return
+	}
 	if in {
 		_ = g.Scan()
 	}

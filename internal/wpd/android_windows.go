@@ -163,6 +163,19 @@ func (s *Session) List(parent string) ([]Object, error) {
 	return out, nil
 }
 
+// Alive 는 휴대폰이 아직 답하는지 본다.
+func (s *Session) Alive() bool {
+	_, err := s.MTP(opStorages, nil, 1<<16)
+	if err == nil || Answered(err) {
+		return true
+	}
+	if Gone(err) {
+		return false
+	}
+	_, err = s.children("DEVICE")
+	return err == nil
+}
+
 // Slow 는 이 휴대폰이 한꺼번에 묻는 명령을 몰라 하나씩 물었는지 본다.
 func (s *Session) Slow() bool { return s.slow }
 
@@ -364,6 +377,7 @@ func (s *Session) Partial(id string, off int64, p []byte) (int, error) {
 
 // Stream 은 파일 하나를 처음부터 차례로 읽는 길이다.
 type Stream struct {
+	s    *Session
 	p    *com
 	Best int // 휴대폰이 권하는 한 번 읽는 크기
 }
@@ -379,12 +393,16 @@ func (s *Session) Stream(id string) (*Stream, error) {
 	if err != nil {
 		return nil, err
 	}
-	st := &Stream{p: &com{}}
+	st := &Stream{s: s, p: &com{}}
 	var best uint32
 	if _, err = res.call(5, uintptr(unsafe.Pointer(w)), uintptr(unsafe.Pointer(&resourceDefault)), 0, uintptr(unsafe.Pointer(&best)), uintptr(unsafe.Pointer(&st.p.p))); err != nil {
 		return nil, err
 	}
 	st.Best = int(best)
+	if s.open == nil {
+		s.open = map[*Stream]bool{}
+	}
+	s.open[st] = true
 	return st, nil
 }
 
@@ -416,4 +434,7 @@ func (st *Stream) Jump(off int64) error {
 }
 
 // Close 는 파일을 닫는다.
-func (st *Stream) Close() { st.p.release() }
+func (st *Stream) Close() {
+	st.p.release()
+	delete(st.s.open, st)
+}

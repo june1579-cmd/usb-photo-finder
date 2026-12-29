@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"sync"
 	"time"
@@ -121,4 +122,22 @@ func size(n int64) string {
 		return fmt.Sprintf("%d%s", n, units[0])
 	}
 	return fmt.Sprintf("%.1f%s", v, units[i])
+}
+
+// crashes 는 프로그램이 갑자기 꺼지면 그 까닭이 남게 해 두고, 지난번에 남은 것이 있으면 기록으로 옮긴다.
+func (l *Log) crashes() {
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		return
+	}
+	dir = filepath.Join(dir, "MoveBox")
+	_ = os.MkdirAll(dir, 0o755)
+	name := filepath.Join(dir, "crash.txt")
+	if b, _ := os.ReadFile(name); len(b) > 0 {
+		l.Printf("지난번에 갑자기 꺼졌습니다\n%s", b[:min(len(b), 8000)])
+	}
+	if f, err := os.Create(name); err == nil {
+		_ = debug.SetCrashOutput(f, debug.CrashOptions{})
+		f.Close()
+	}
 }

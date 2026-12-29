@@ -17,6 +17,7 @@ type Session struct {
 	ID, Maker, Name, Model, Serial string
 	Opened                         atomic.Int32 // 지금 열려 있는 파일 수. 둘이 되면 진짜 휴대폰에서는 막힌다
 	Overlap                        atomic.Bool
+	Stuck                          atomic.Pointer[chan struct{}] // 있으면 읽기가 이것이 닫힐 때까지 돌아오지 않는다
 }
 
 // NewSession 은 갤럭시 하나를 꽂는다.
@@ -117,6 +118,9 @@ type reader struct {
 }
 
 func (r *reader) Read(b []byte) (int, error) {
+	if c := r.s.Stuck.Load(); c != nil {
+		<-*c
+	}
 	r.s.mu.Lock()
 	err, rate := r.s.in(), r.s.Rate
 	r.s.mu.Unlock()

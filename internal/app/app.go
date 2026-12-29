@@ -175,6 +175,7 @@ type App struct {
 func New(dir string) *App {
 	h := home(dir)
 	a := &App{log: openLog(h), home: h, temp: os.TempDir(), quit: make(chan struct{}), making: make(chan struct{}, 2)}
+	a.log.crashes()
 	a.st = state{Phase: PhasePhone, Version: Version, Settings: loadSettings(h)}
 	a.log.Printf("시작: 무브박스 %s · %s · %s · %s · %s", Version, systemName(), h, a.st.Settings.Lang, a.st.Settings.Theme)
 	return a

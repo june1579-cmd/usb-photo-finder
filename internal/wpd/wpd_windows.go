@@ -209,6 +209,7 @@ func (o *com) about(i int, id string) string {
 type Session struct {
 	device, content, props, keys *com
 	slow                         bool
+	open                         map[*Stream]bool // 아직 닫지 않은 파일들
 }
 
 // Open 은 아이폰을 연다. 잠겨 있으면 열리더라도 안이 비어 보인다.
@@ -265,8 +266,11 @@ func Open(id string) (s *Session, err error) {
 	return
 }
 
-// Close 는 아이폰을 놓아준다.
+// Close 는 휴대폰을 놓아준다. 열어 둔 파일도 여기서 모두 닫는다. COM 을 거둔 뒤에 닫으면 프로그램이 통째로 꺼진다.
 func (s *Session) Close() {
+	for st := range s.open {
+		st.Close()
+	}
 	s.keys.release()
 	s.props.release()
 	s.content.release()

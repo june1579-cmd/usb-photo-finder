@@ -4,6 +4,7 @@ package phone
 import (
 	"errors"
 	"fmt"
+	"sync"
 )
 
 // Kind 는 휴대폰의 종류다. 화면의 말과 폴더 이름이 이것에 따라 달라진다.
@@ -73,19 +74,22 @@ func IsMissing(err error) bool { return errors.Is(err, ErrMissing) }
 // Call 은 보내 놓고 답을 기다리는 청 하나다.
 type Call struct {
 	Into   []byte // 답을 받을 그릇
+	once   sync.Once
 	done   chan struct{}
 	data   []byte
 	handle uint64
 	err    error
 }
 
-// NewCall 은 청을 만든다. 답이 오면 Finish 를 한 번 부른다.
+// NewCall 은 청을 만든다. 답이 오면 Finish 를 부른다.
 func NewCall(into []byte) *Call { return &Call{Into: into, done: make(chan struct{})} }
 
-// Finish 는 답을 적고 기다리던 쪽을 깨운다.
+// Finish 는 답을 적고 기다리던 쪽을 깨운다. 처음 온 답만 받는다. 끊긴 것으로 치고 포기한 뒤에 늦은 답이 올 수 있다.
 func (c *Call) Finish(data []byte, handle uint64, err error) {
-	c.data, c.handle, c.err = data, handle, err
-	close(c.done)
+	c.once.Do(func() {
+		c.data, c.handle, c.err = data, handle, err
+		close(c.done)
+	})
 }
 
 // Wait 는 답이 올 때까지 기다린다.

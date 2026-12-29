@@ -544,6 +544,8 @@ func (m *Mover) pass(ctx context.Context, lanes []phone.Port, hasher phone.Port,
 		defer wg.Done()
 		defer close(ready)
 		var watch lap
+		var noted *task // 까닭은 파일마다 한 번만 적는다
+		notes := 0
 		for p := range sent {
 			if p.call != nil {
 				began := time.Now()
@@ -558,6 +560,10 @@ func (m *Mover) pass(ctx context.Context, lanes []phone.Port, hasher phone.Port,
 					p.bad = "read"
 					if phone.IsMissing(err) {
 						p.bad = "missing"
+					}
+					if noted != p.t && notes < 30 {
+						noted, notes = p.t, notes+1
+						m.opt.Log("읽지 못함: %s (%v)", p.t.file.Path, err)
 					}
 				case len(body) != p.want:
 					p.bad = "changed"
@@ -647,7 +653,7 @@ func (m *Mover) request(ctx context.Context, lanes []phone.Port, tasks []*task, 
 			return false
 		}
 	}
-	turn := 0
+	turn, notes := 0, 0
 	open := func(t *task) (seats []seat, err error) { // 큰 파일은 여러 창구로 나눠 받고, 작은 파일은 창구를 번갈아 쓴다
 		t.width = 1
 		if !simple && t.file.Size > 4*chunk {
@@ -695,6 +701,9 @@ func (m *Mover) request(ctx context.Context, lanes []phone.Port, tasks []*task, 
 			reason := "read"
 			if phone.IsMissing(err) {
 				reason = "missing"
+			}
+			if notes++; notes <= 30 {
+				m.opt.Log("열지 못함: %s (%v)", t.file.Path, err)
 			}
 			for k, s := range seats {
 				if handles[k] != 0 {

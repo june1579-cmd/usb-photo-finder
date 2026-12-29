@@ -32,7 +32,10 @@ var Handsets []Handset
 
 var errOnly = errors.New("Windows 에서만")
 
-type Session struct{ h Handset }
+type Session struct {
+	h    Handset
+	open map[*Stream]bool
+}
 
 func Do(f func() error) error { return f() }
 
@@ -63,7 +66,7 @@ func Phones() ([]string, error) {
 func Open(id string) (*Session, error) {
 	for _, h := range Handsets {
 		if d, ok := h.Device(); ok && d.ID == id {
-			return &Session{h}, nil
+			return &Session{h: h, open: map[*Stream]bool{}}, nil
 		}
 	}
 	if Fake == nil || id != "fake" {
@@ -72,7 +75,11 @@ func Open(id string) (*Session, error) {
 	return &Session{}, nil
 }
 
-func (s *Session) Close() {}
+func (s *Session) Close() {
+	for st := range s.open {
+		st.Close()
+	}
+}
 
 func (s *Session) Walk(ctx context.Context, enter func(string) bool, each func(Object)) error {
 	asked := map[string]bool{} // 진짜처럼 폴더마다 한 번만 묻는다
@@ -108,11 +115,13 @@ func (s *Session) Storages() ([]Storage, error)         { return s.h.Storages() 
 func (s *Session) List(parent string) ([]Object, error) { return s.h.List(parent) }
 func (s *Session) Look(id string) (Object, error)       { return s.h.Look(id) }
 func (s *Session) Slow() bool                           { return false }
+func (s *Session) Alive() bool                          { _, err := s.h.Details(); return err == nil }
 func (s *Session) Partial(id string, off int64, p []byte) (int, error) {
 	return s.h.Partial(id, off, p)
 }
 
 type Stream struct {
+	s    *Session
 	r    io.ReadCloser
 	Best int
 }
@@ -122,8 +131,10 @@ func (s *Session) Stream(id string) (*Stream, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Stream{r: r, Best: 1 << 20}, nil
+	st := &Stream{s: s, r: r, Best: 1 << 20}
+	s.open[st] = true
+	return st, nil
 }
 
 func (st *Stream) Read(b []byte) (int, error) { return st.r.Read(b) }
-func (st *Stream) Close()                     { st.r.Close() }
+func (st *Stream) Close()                     { st.r.Close(); delete(st.s.open, st) }

@@ -57,6 +57,16 @@ const hand = what => fetch(`${control}/${what}`);
   }
   await sleep(2000);
   await hand('plug');
+  for (let i = 1; waits && i <= 9; i++) { // 아무 때나 뽑았다 꽂기를 되풀이한다
+    if (!await waitText('goingTitle', '드라이브로 옮기는 중', 40000)) { check(`${i}번째 이어 옮기기`, (await text('endTitle')).includes('옮겼습니다'), await text('goingTitle')); break; }
+    await sleep(300 + 900 * Math.random());
+    if ((await text('endTitle')).includes('옮겼습니다')) break;
+    await hand('unplug');
+    if (!await waitText('goingTitle', '갤럭시 연결이 끊겼습니다', 15000)) { check(`${i}번째 뽑기`, (await text('endTitle')).includes('옮겼습니다'), await text('goingTitle')); await hand('plug'); break; }
+    if (i % 3) await sleep(2500 * Math.random());
+    await hand('plug');
+    console.log(`      ${i}번째 뽑았다 꽂음 ${await text('facts')}`.replace(/\s+/g, ' '));
+  }
   check('다시 꽂으면 이어서 끝까지 옮긴다', await waitText('endTitle', '로 옮겼습니다', waits ? 240000 : 40000) && await count('endTitle') === all, `${await text('endTitle')} ${all}`);
   await shot('5-끝');
   console.log('      ' + (await text('endText')) + ' ' + (await text('endMore')));

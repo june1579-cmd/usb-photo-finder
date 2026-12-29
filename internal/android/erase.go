@@ -24,7 +24,7 @@ func (p *Phone) Erase(ctx context.Context, items []*library.Item, safe func(*lib
 		progress(len(items), i, len(items))
 		var ids []string
 		ok := true
-		err := p.line.call("지울 것 확인", func(s *wpd.Session) error {
+		err := p.line.call("지울 것 확인", 0, func(s *wpd.Session) error {
 			for _, f := range it.Files {
 				e, have := p.find(f.Path)
 				if !have {
@@ -55,7 +55,7 @@ func (p *Phone) Erase(ctx context.Context, items []*library.Item, safe func(*lib
 			continue
 		}
 		var each []error
-		err = p.line.call("지우기", func(s *wpd.Session) (err error) { each, err = s.Delete(ids); return })
+		err = p.line.call("지우기", 0, func(s *wpd.Session) (err error) { each, err = s.Delete(ids); return })
 		if phone.CodeOf(err) != "" {
 			return p.confirm(append(asked, it), result, log), &erase.Error{Reason: erase.NoDevice, Err: err}
 		}
@@ -87,7 +87,7 @@ func (p *Phone) confirm(asked []*library.Item, result erase.Result, log func(str
 		}
 		names, seen := here[e.folder]
 		if !seen {
-			err := p.line.call("지운 뒤 확인", func(s *wpd.Session) error {
+			err := p.line.call("지운 뒤 확인", 0, func(s *wpd.Session) error {
 				list, err := s.List(e.folder)
 				names = map[string]bool{}
 				for _, o := range list {

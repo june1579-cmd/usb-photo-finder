@@ -51,7 +51,7 @@ func Open(d wpd.Device) (*Phone, error) {
 		return nil, err
 	}
 	p := &Phone{Device: d, Kind: KindOf(d), line: l, files: map[string]entry{}}
-	err = l.call("휴대폰 살피기", func(s *wpd.Session) error {
+	err = l.call("휴대폰 살피기", 40*time.Second, func(s *wpd.Session) error {
 		about, err := s.Details()
 		if err != nil {
 			return err
@@ -105,7 +105,7 @@ func (p *Phone) Close() { p.line.close() }
 // Space 는 모든 저장 공간을 더한 크기와 남은 자리다.
 func (p *Phone) Space() (total, free int64, err error) {
 	var list []wpd.Storage
-	err = p.line.call("저장 공간", func(s *wpd.Session) (err error) { list, err = s.Storages(); return })
+	err = p.line.call("저장 공간", 40*time.Second, func(s *wpd.Session) (err error) { list, err = s.Storages(); return })
 	for _, st := range list {
 		total, free = total+st.Total, free+st.Free
 	}
@@ -153,15 +153,16 @@ func (q *port) shut() bool {
 }
 
 func (q *port) send(into []byte, what string, f func(*wpd.Session) ([]byte, uint64, error)) (*phone.Call, error) {
-	c := phone.NewCall(into)
-	q.p.line.do(func(s *wpd.Session) {
-		if s == nil || q.shut() {
-			c.Finish(nil, 0, q.p.line.gone())
+	c, l := phone.NewCall(into), q.p.line
+	lost := func() { c.Finish(nil, 0, l.gone()) }
+	l.jobs <- &job{most: piecework, lost: lost, run: func(s *wpd.Session) {
+		if q.shut() {
+			lost()
 			return
 		}
 		data, handle, err := f(s)
-		c.Finish(data, handle, q.p.line.check(err, what))
-	})
+		c.Finish(data, handle, l.check(s, err, what))
+	}}
 	return c, nil
 }
 
@@ -214,7 +215,7 @@ func (q *port) ReadCall(handle uint64, into []byte) (*phone.Call, error) {
 func (q *port) ReadAtCall(uint64, int64, []byte) (*phone.Call, error) { return nil, phone.ErrUnable }
 
 func (q *port) CloseCall(handle uint64) {
-	q.p.line.do(func(*wpd.Session) { q.drop(handle) })
+	q.p.line.jobs <- &job{most: piecework, lost: func() {}, run: func(*wpd.Session) { q.drop(handle) }}
 }
 
 func (q *port) drop(handle uint64) {
@@ -240,11 +241,11 @@ func (q *port) Close() {
 	q.closed = true
 	q.mu.Unlock()
 	if !was {
-		q.p.line.do(func(*wpd.Session) {
+		q.p.line.jobs <- &job{most: piecework, lost: func() {}, run: func(*wpd.Session) {
 			for h := range q.open {
 				q.drop(h)
 			}
-		})
+		}}
 	}
 }
 
@@ -257,7 +258,7 @@ type at struct {
 }
 
 func (a at) ReadAt(b []byte, off int64) (n int, err error) {
-	err = a.p.line.call("조각 읽기", func(s *wpd.Session) (err error) { n, err = s.Partial(a.id, off, b); return })
+	err = a.p.line.call("조각 읽기", piecework, func(s *wpd.Session) (err error) { n, err = s.Partial(a.id, off, b); return })
 	if err == nil && n < len(b) {
 		err = io.EOF
 	}
@@ -275,7 +276,7 @@ func (p *Phone) Picture(it *library.Item) ([]byte, string, error) {
 	if err == nil || phone.CodeOf(err) != "" {
 		return b, kind, err
 	}
-	err2 := p.line.call("작은 사진", func(s *wpd.Session) (err error) { b, err = s.Thumb(e.id); return }) // 휴대폰이 만들어 주는 것
+	err2 := p.line.call("작은 사진", piecework, func(s *wpd.Session) (err error) { b, err = s.Thumb(e.id); return }) // 휴대폰이 만들어 주는 것
 	if err2 != nil || len(b) < 100 {
 		return nil, "", err
 	}

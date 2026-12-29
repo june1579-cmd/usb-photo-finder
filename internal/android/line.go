@@ -6,6 +6,7 @@ package android
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -14,19 +15,37 @@ import (
 )
 
 // line 은 휴대폰과 이야기하는 한 줄이다. 휴대폰은 한 번에 한 가지 일만 할 수 있어, 모든 일을 이 줄에 세워 차례로 시킨다.
+//
+// 케이블이 빠졌는데도 Windows 가 하던 일에서 돌아오지 않을 때가 있다. 그러면 그 일꾼을 버려두고 끊긴 것으로 친다.
 type line struct {
-	jobs chan func(*wpd.Session)
+	id   string
+	jobs chan *job
 	quit chan struct{}
 	once sync.Once
-	mu   sync.Mutex
-	err  error
+
+	mu    sync.Mutex
+	err   error
+	now   *job // 지금 하는 일
+	since time.Time
 }
+
+// job 은 줄에 선 일 하나다. 하지 못하게 되면 run 대신 lost 를 부른다.
+type job struct {
+	run  func(*wpd.Session)
+	lost func()
+	most time.Duration // 이보다 오래 답이 없으면 끊긴 것으로 친다. 0 이면 끝날 때까지 기다린다
+}
+
+const (
+	piecework = 60 * time.Second        // 조각 하나를 읽는 일
+	patience  = 2500 * time.Millisecond // 이만큼 답이 없으면 아직 꽂혀 있는지 본다
+)
 
 var errClosed = phone.Fail(phone.Unplugged, nil, "닫음")
 
 // dial 은 휴대폰을 연다.
 func dial(id string) (*line, error) {
-	l := &line{jobs: make(chan func(*wpd.Session), 64), quit: make(chan struct{})}
+	l := &line{id: id, jobs: make(chan *job, 64), quit: make(chan struct{})}
 	ready := make(chan error, 1)
 	go func() {
 		_ = wpd.Do(func() error {
@@ -37,30 +56,78 @@ func dial(id string) (*line, error) {
 				return err
 			}
 			defer s.Close()
-			for l.Err() == nil {
-				select {
-				case f := <-l.jobs:
-					f(s)
-				case <-l.quit:
-					return nil
-				}
-			}
+			l.work(s)
 			return nil
 		})
-		l.fail(errClosed)
-		for f := range l.jobs { // 끊긴 뒤에 온 일은 끊겼다고 알린다
-			f(nil)
-		}
 	}()
 	select {
 	case err := <-ready:
 		if err != nil {
 			return nil, trouble(err, "휴대폰 열기")
 		}
+		go l.guard()
 		return l, nil
 	case <-time.After(40 * time.Second):
 		l.fail(errClosed)
 		return nil, phone.Fail(phone.Locked, nil, "휴대폰이 답하지 않음")
+	}
+}
+
+// work 는 줄에 선 일을 차례로 한다.
+func (l *line) work(s *wpd.Session) {
+	for l.Err() == nil {
+		select {
+		case j := <-l.jobs:
+			l.mu.Lock()
+			l.now, l.since = j, time.Now()
+			l.mu.Unlock()
+			j.run(s)
+			l.mu.Lock()
+			l.now = nil
+			l.mu.Unlock()
+		case <-l.quit:
+			l.fail(errClosed)
+		}
+	}
+}
+
+// guard 는 일꾼이 답 없는 휴대폰에 붙들려 있지 않은지 지켜보고, 끊긴 뒤에는 줄에 선 일들에게 끊겼다고 알린다.
+func (l *line) guard() {
+	for l.Err() == nil {
+		time.Sleep(400 * time.Millisecond)
+		l.mu.Lock()
+		j, busy := l.now, time.Since(l.since)
+		l.mu.Unlock()
+		if j == nil || busy < patience {
+			continue
+		}
+		if j.most > 0 && busy > j.most {
+			l.fail(phone.Fail(phone.Unplugged, nil, "%.0f초 동안 답이 없음", busy.Seconds()))
+		} else if !l.present() {
+			l.fail(phone.Fail(phone.Unplugged, nil, "케이블이 빠졌는데 %.1f초 동안 돌아오지 않음", busy.Seconds()))
+		}
+	}
+	l.mu.Lock()
+	j := l.now
+	l.mu.Unlock()
+	if j != nil {
+		time.Sleep(500 * time.Millisecond) // 끊긴 것을 스스로 알아차렸으면 곧 돌아온다
+		j.lost()
+	}
+	for j := range l.jobs {
+		j.lost()
+	}
+}
+
+// present 는 휴대폰이 아직 꽂혀 있는지 Windows 에 묻는다. 묻는 일에도 답이 없으면 빠진 것으로 본다.
+func (l *line) present() bool {
+	yes := make(chan bool, 1)
+	go func() { yes <- slices.Contains(wpd.Present(), l.id) }()
+	select {
+	case in := <-yes:
+		return in
+	case <-time.After(5 * time.Second):
+		return false
 	}
 }
 
@@ -81,19 +148,10 @@ func (l *line) Err() error {
 
 func (l *line) close() { l.once.Do(func() { close(l.quit) }) }
 
-// do 는 일을 줄에 세운다. 줄이 끊겼으면 f 는 nil 을 받는다.
-func (l *line) do(f func(*wpd.Session)) { l.jobs <- f }
-
 // call 은 일을 시키고 끝날 때까지 기다린다.
-func (l *line) call(what string, f func(*wpd.Session) error) error {
-	out := make(chan error, 1)
-	l.do(func(s *wpd.Session) {
-		if s == nil {
-			out <- l.gone()
-			return
-		}
-		out <- l.check(f(s), what)
-	})
+func (l *line) call(what string, most time.Duration, f func(*wpd.Session) error) error {
+	out := make(chan error, 2)
+	l.jobs <- &job{most: most, run: func(s *wpd.Session) { out <- l.check(s, f(s), what) }, lost: func() { out <- l.gone() }}
 	return <-out
 }
 
@@ -104,9 +162,16 @@ func (l *line) gone() error {
 	return errClosed
 }
 
-// check 는 Windows 의 오류를 이 프로그램의 말로 바꾸고, 끊긴 것이면 줄도 끊는다.
-func (l *line) check(err error, what string) error {
-	err = trouble(err, what)
+// check 는 Windows 의 오류를 이 프로그램의 말로 바꾼다. 휴대폰이 답한 오류가 아니면 아직 이야기할 수 있는지 물어보고, 끊긴 것이면 줄도 끊는다.
+// 케이블이 빠졌을 때 Windows 가 돌려주는 오류 번호는 그때그때 달라 번호만으로는 알 수 없다.
+func (l *line) check(s *wpd.Session, err error, what string) error {
+	raw := err
+	if err = trouble(err, what); err == nil {
+		return nil
+	}
+	if phone.CodeOf(err) == "" && raw != phone.ErrMissing && !wpd.Answered(raw) && !s.Alive() {
+		err = phone.Fail(phone.Unplugged, raw, "%s", what)
+	}
 	if phone.CodeOf(err) == phone.Unplugged {
 		l.fail(err)
 	}

@@ -65,12 +65,20 @@ const (
 	NoObject     HRESULT = 0x80042009 // MTP 답 2009: 그 번호의 파일이 없다. MTP 답은 0x8004 뒤에 붙어 온다
 	MTPBusy      HRESULT = 0x80042019
 	MTPDenied    HRESULT = 0x8004200F
+	NotOpen      HRESULT = 0x802A0002 // 꽂힌 채로 Windows 가 장치를 다시 켰을 때
 )
 
 // Gone 은 휴대폰과의 연결이 끊겨서 난 오류인지 본다.
 func Gone(err error) bool {
 	h, ok := err.(HRESULT)
-	return ok && (h == DeviceGone || h == NotConnected || h == NoDevice || h == SemTimeout || h == 0x800703E3 || h == 0x80070016 || h == 0x80070015)
+	return ok && (h == DeviceGone || h == NotConnected || h == NoDevice || h == SemTimeout || h == 0x800703E3 || h == 0x80070016 || h == 0x80070015 || h == NotOpen)
+}
+
+// Answered 는 휴대폰이 그렇게 답해서 난 오류인지 본다. 그렇다면 연결은 살아 있다. MTP 답은 0x8004 뒤에 붙어 온다.
+func Answered(err error) bool {
+	h, ok := err.(HRESULT)
+	_, yes := err.(Response)
+	return yes || ok && h>>16 == 0x8004 && h&0xFFFF >= 0x2000
 }
 
 // Response 는 휴대폰이 거절한 MTP 답 번호다.
@@ -80,6 +88,7 @@ func (r Response) Error() string { return fmt.Sprintf("MTP 답 0x%04X", uint16(r
 
 // MTP 명령과 속성 번호
 const (
+	opStorages     = 0x1004
 	opGetThumb     = 0x100A
 	opPartial      = 0x101B
 	opPropList     = 0x9805
