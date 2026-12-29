@@ -67,7 +67,8 @@ type wire struct {
 	g    *Galaxy
 	c    net.Conn
 	w    *bufio.Writer
-	want []uint32 // 답을 기다리는 읽기 요청(번호, 크기)
+	wide bool     // 요청 번호를 64비트로 주고받는다(USB 3 자리에 꽂으려면 있어야 한다)
+	want []uint64 // 답을 기다리는 읽기 요청(번호, 크기)
 	size []int
 	out  []*transfer
 	cmd  []byte
@@ -95,10 +96,14 @@ func (g *Galaxy) Serve(l net.Listener) error {
 	}
 }
 
-func (w *wire) send(kind, id uint32, head, data []byte) {
+func (w *wire) send(kind uint32, id uint64, head, data []byte) {
 	h := binary.LittleEndian.AppendUint32(nil, kind)
 	h = binary.LittleEndian.AppendUint32(h, uint32(len(head)+len(data)))
-	h = binary.LittleEndian.AppendUint32(h, id)
+	if w.wide {
+		h = binary.LittleEndian.AppendUint64(h, id)
+	} else {
+		h = binary.LittleEndian.AppendUint32(h, uint32(id))
+	}
 	_, _ = w.w.Write(h)
 	_, _ = w.w.Write(head)
 	_, _ = w.w.Write(data)
@@ -107,18 +112,21 @@ func (w *wire) send(kind, id uint32, head, data []byte) {
 func (w *wire) run() error {
 	hello := make([]byte, 64)
 	copy(hello, "movebox fake galaxy")
-	const caps = 1<<1 | 1<<4 | 1<<6 // 버전, 꾸러미 크기, 32비트 길이
+	const caps = 1<<1 | 1<<4 | 1<<5 | 1<<6 // 버전, 꾸러미 크기, 64비트 번호, 32비트 길이
 	w.send(pkHello, 0, binary.LittleEndian.AppendUint32(hello, caps), nil)
 	if err := w.w.Flush(); err != nil {
 		return err
 	}
 	r := bufio.NewReaderSize(w.c, 1<<20)
 	for {
-		h := make([]byte, 12)
+		h := make([]byte, 16)[:12]
+		if w.wide {
+			h = h[:16]
+		}
 		if _, err := io.ReadFull(r, h); err != nil {
 			return err
 		}
-		kind, size, id := binary.LittleEndian.Uint32(h), binary.LittleEndian.Uint32(h[4:]), binary.LittleEndian.Uint32(h[8:])
+		kind, size, id := binary.LittleEndian.Uint32(h), binary.LittleEndian.Uint32(h[4:]), binary.LittleEndian.Uint64(h[8:16])
 		if size > 64<<20 {
 			return io.ErrShortBuffer
 		}
@@ -135,9 +143,10 @@ func (w *wire) run() error {
 	}
 }
 
-func (w *wire) handle(kind, id uint32, b []byte) {
+func (w *wire) handle(kind uint32, id uint64, b []byte) {
 	switch kind {
 	case pkHello:
+		w.wide = len(b) >= 68 && b[64]&(1<<5) != 0
 		in := binary.LittleEndian.AppendUint32(nil, 1)
 		in = append(in, make([]byte, 32)...)
 		for _, v := range []byte{0xFF, 0xFF, 0} {
@@ -195,14 +204,14 @@ func (w *wire) handle(kind, id uint32, b []byte) {
 	}
 }
 
-func (w *wire) bulk(id uint32, ep, status byte, data []byte, n int) {
+func (w *wire) bulk(id uint64, ep, status byte, data []byte, n int) {
 	if data != nil {
 		n = len(data)
 	}
 	w.send(pkBulk, id, []byte{ep, status, byte(n), byte(n >> 8), 0, 0, 0, 0, byte(n >> 16), byte(n >> 24)}, data)
 }
 
-func (w *wire) control(id uint32, b []byte) {
+func (w *wire) control(id uint64, b []byte) {
 	request, kind := b[1], b[2]
 	value, index, length := binary.LittleEndian.Uint16(b[4:]), binary.LittleEndian.Uint16(b[6:]), binary.LittleEndian.Uint16(b[8:])
 	var data []byte
