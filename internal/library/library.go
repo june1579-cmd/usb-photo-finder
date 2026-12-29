@@ -30,6 +30,7 @@ type File struct {
 	Path  string
 	Size  int64
 	MTime time.Time
+	BTime time.Time // 이 아이폰에 만들어진 때
 	Role  Role
 }
 
@@ -51,7 +52,33 @@ type Item struct {
 	Alias   string    // 다른 데서 받은 사진의 원래 이름. Windows 에는 이 이름을 닮은 다른 이름으로 보이기도 한다
 	Added   time.Time // 이 아이폰에 들어온 때
 	Unseen  bool      // 편집한 사진인데 아이폰이 편집한 결과를 보여 주지 않음. 원본만 옮길 수 있다
+	Marked  bool      // 아이폰의 사진 앱이 '편집됨'으로 여김
+	UUID    string    // 사진 앱의 고유 번호. 아이폰이 케이블로 보내는 파일의 꼬리표에도 적혀 있다
+	Tried   Parts     // 케이블로 이미 지웠다고 아이폰이 적어 둔 부분. 모든 부분이 지워져야 사진이 사라진다
 	ThumbAt string
+}
+
+// Parts 는 사진 한 장을 이루는 부분들 가운데 케이블로 지운 것의 표시다(사진 앱 목록의 ZPTPTRASHEDSTATE).
+type Parts int64
+
+const (
+	PartOriginal   Parts = 1
+	PartNotes      Parts = 2 // 편집 기록
+	PartImage      Parts = 4 // 편집한 모습(사진)
+	PartVideo      Parts = 8 // 편집한 모습(동영상)
+	PartFirstNotes Parts = 0x40
+	PartLive       Parts = 0x1000
+)
+
+// Cover 는 편집한 동영상에 편집한 첫 장면 그림이 딸려 있는지다.
+// 아이폰(iOS 26)은 케이블로 지울 때 이 그림까지 지워지기를 기다리면서 그림은 PC 에 보여 주지 않는다. 그래서 이런 동영상은 케이블로 지울 수 없다.
+func (it *Item) Cover() bool {
+	for _, f := range it.Files {
+		if it.Video && f.Role == Edited && !IsVideo(f.Path) {
+			return true
+		}
+	}
+	return false
 }
 
 // Library 는 아이폰 하나의 사진 목록이다. 찍은 순서대로 늘어놓는다.
@@ -312,7 +339,7 @@ func readEdits(a *apple.AFC, dirs []string, progress Progress) (map[string][]Fil
 	}
 	err = a.StatMany(paths, func(i int, info apple.Info, err error) {
 		if err == nil && !info.Dir && info.Size > 0 {
-			out[owner[i]] = append(out[owner[i]], File{Path: paths[i], Size: info.Size, MTime: info.MTime, Role: Edited})
+			out[owner[i]] = append(out[owner[i]], File{Path: paths[i], Size: info.Size, MTime: info.MTime, BTime: info.BTime, Role: Edited})
 		}
 	})
 	return out, err
@@ -424,7 +451,7 @@ func (lib *Library) build(files []dirFile, rows map[string]map[string]row, edits
 }
 
 func (it *Item) add(f dirFile, role Role) {
-	it.Files = append(it.Files, File{Path: f.dir + "/" + f.name, Size: f.info.Size, MTime: f.info.MTime, Role: role})
+	it.Files = append(it.Files, File{Path: f.dir + "/" + f.name, Size: f.info.Size, MTime: f.info.MTime, BTime: f.info.BTime, Role: role})
 	it.Size += f.info.Size
 }
 
@@ -439,7 +466,7 @@ func (lib *Library) item(f dirFile, rows map[string]map[string]row) *Item {
 			return nil
 		}
 		it.Listed, it.Hidden, it.Shot, it.Length = true, r.hidden, r.screenshot, r.length
-		it.Taken, it.Wall, it.Added = r.taken, r.wall, r.added
+		it.Taken, it.Wall, it.Added, it.UUID, it.Tried, it.Marked = r.taken, r.wall, r.added, r.uuid, Parts(r.tried), r.adjusted
 		if r.original != "" && !strings.EqualFold(r.original, f.name) {
 			it.Alias = path.Base(strings.ReplaceAll(r.original, "\\", "/"))
 		}

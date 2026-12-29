@@ -76,10 +76,21 @@ func TestAgainstFake(t *testing.T) {
 		for f, p := range files {
 			st, _ := os.Stat(p)
 			o, ok := found[f]
-			if !ok || o.Size != st.Size() || !o.Created.Equal(at) || !o.CanDelete {
+			if !ok || o.Size != st.Size() || !o.Created.Equal(at) || !o.CanDelete || o.Tag != (wpd.Tag{}) {
 				t.Errorf("%s %+v", f, o)
 			}
 		}
+		if tag, err := s.Tag(found["202508__/IMG_0001.HEIC"].ID); err == nil || wpd.Lost(err) || tag != (wpd.Tag{}) { // 묻는 말에 답하지 못하는 장치
+			t.Error(tag, err)
+		}
+		setFault("tags")
+		walk(nil)
+		for f, o := range found {
+			if o.Tag != (wpd.Tag{Asset: "1B2C3D4E-1111-2222-3333-444455556666", File: "바다 & " + o.Name}) {
+				t.Errorf("%s %+v", f, o.Tag)
+			}
+		}
+		setFault("")
 		walk(func(folder string) bool { return strings.HasPrefix(folder, "202508") })
 		if len(found) != 3 {
 			t.Fatal(found)

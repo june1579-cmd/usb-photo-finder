@@ -104,6 +104,13 @@ func (s *Session) Delete(ids []string) ([]error, error) {
 	return Fake.Delete(ids), nil
 }
 
+func (s *Session) Tag(id string) (Tag, error) {
+	if f, ok := Fake.(interface{ Tag(string) (Tag, error) }); ok {
+		return f.Tag(id)
+	}
+	return Tag{}, errOnly
+}
+
 func (s *Session) Thumb(id string) ([]byte, error) {
 	if s.h == nil {
 		return nil, errOnly

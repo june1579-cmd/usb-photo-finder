@@ -12,7 +12,7 @@ let failed = 0;
 const check = (name, ok, more = '') => { console.log(`${ok ? '정상' : '문제'}  ${name}${ok ? '' : '  ' + more}`); if (!ok) failed++; };
 
 (async () => {
-  const dev = spawn(server, ['-work', work, '-count', '220', '-rate', '120', '-addr', `127.0.0.1:${port}`, '-months', '9'], { cwd: path.join(__dirname, '..'), stdio: 'ignore' });
+  const dev = spawn(server, ['-work', work, '-count', '220', '-rate', '120', '-addr', `127.0.0.1:${port}`, '-months', '9', '-odd', '6', '-ios', '26.6'], { cwd: path.join(__dirname, '..'), stdio: 'ignore' });
   process.on('exit', () => dev.kill());
   const exe = ['/usr/bin/google-chrome', 'C:/Program Files/Google/Chrome/Application/chrome.exe'].find(p => fs.existsSync(p));
   const b = await chromium.launch({ executablePath: exe, args: ['--no-sandbox', '--no-proxy-server'] });
@@ -119,9 +119,41 @@ const check = (name, ok, more = '') => { console.log(`${ok ? '정상' : '문제'
   await p.click('#go'); await p.click('#askYes');
   check('고른 달을 아이폰에서 지운다', await waitText('endTitle', `${erase}개를 아이폰에서 지웠습니다`, 30000), await text('endTitle'));
   await snap('8-지움');
-  await p.click('#endActs button');
+  await p.click('#endActs button:has-text("목록으로")');
   await p.waitForSelector('#work:not([hidden])');
   check('지운 것은 목록에서 빠진다', await count('tabDone') === before - erase, `${await count('tabDone')} ${before} ${erase}`);
+
+  // 아이폰이 케이블로는 지우지 않는 편집한 동영상 6개, 받은 사진 5개, PC 에 보여 주지 않는 사진 2개가 가장 오래된 달에 섞여 있다
+  check('직접 지워야 하는 것을 미리 알려 준다', (await text('barText')).includes('편집한 동영상 6개는 아이폰의 사진 앱에서 직접 지워야 합니다.'), await text('barText'));
+  await p.click('#toggleAll');
+  const can = await count('barText');
+  check('모두 골라도 직접 지워야 하는 것은 빠진다', can === before - erase - 6, `${can} ${before - erase}`);
+  await p.click('#barText button');
+  check('지우는 방법을 차례로 알려 준다', await p.locator('#howSteps li').count() === 5 && (await text('howSteps')).includes("'비디오'와 '편집됨'") && (await text('howTitle')).includes('6개'), await text('how'));
+  check('그렇게 고르면 나올 것이 모두 옮긴 것인지 알려 준다', (await text('howSafe')).includes('동영상 7개가 나옵니다. 모두 D: 드라이브에 옮겨 두었으니'), await text('howSafe'));
+  await snap('8a-방법');
+  await p.click('#howOk');
+  await p.evaluate(() => { const g = document.getElementById('grid'); g.scrollTop = g.scrollHeight; });
+  await p.waitForSelector('.pic.own');
+  await p.waitForTimeout(600);
+  check('작은 사진에도 표시가 있다', await p.locator('.pic.own em').first().innerText() === '사진 앱에서 지우기');
+  await snap('8b-표시');
+  await p.locator('.pic.own').first().click();
+  check('표시된 것을 누르면 방법이 나온다', await p.locator('#how[open]').count() === 1);
+  await p.click('#howOk');
+  await p.click('#go');
+  check('지울 수 있는 것만 묻는다', (await text('askTitle')).includes(`${can}개`), await text('askTitle'));
+  await p.click('#askYes');
+  check('받은 사진까지 지운다', await waitText('endTitle', `${can - 2}개를 아이폰에서 지웠습니다`, 60000), await text('endTitle'));
+  check('남은 까닭을 알려 준다', (await text('endMore')).includes('2개는 아이폰이 PC에 보여 주지 않아') && await waitText('endMore', '편집한 동영상 6개는'), await text('endMore'));
+  check('남은 것의 찍은 때와 이름을 보여 준다', await p.locator('#endFails[open] li').count() === 2 && /^2026년 \d+월 \d+일 \d\d:\d\d\s*IMG_80\d\d\.HEIC/.test(await p.locator('#endFails li').first().innerText()), await text('endFails'));
+  await snap('8c-남은 것');
+  await p.click('#endActs button:has-text("지우는 방법")');
+  check('끝난 화면에서도 방법을 볼 수 있다', (await text('howSafe')).includes('동영상 6개가 나옵니다'), await text('howSafe'));
+  await p.click('#howOk');
+  await p.click('#endActs button:has-text("목록으로")');
+  await p.waitForSelector('#work:not([hidden])');
+  check('직접 지울 것만 옮긴 것에 남는다', await count('tabDone') === 8, await text('tabDone'));
 
   await dev_('nodrive');
   check('외장하드를 빼면 어디에 옮길지 묻는다', await waitText('guideTitle', '어디에 옮길까요?', 10000));

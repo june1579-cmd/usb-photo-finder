@@ -5,7 +5,7 @@
 // 만들기: cl /LD /O2 /EHsc /std:c++17 /utf-8 fake_wpd.cpp ole32.lib oleaut32.lib
 //        또는 x86_64-w64-mingw32-g++ -shared -O2 -static -I <Windows SDK 의 um 폴더> fake_wpd.cpp -o fake_wpd.dll -lole32 -loleaut32 -luuid
 // 쓰기:   install() 을 부르면 이 프로그램 안에서만 진짜 대신 쓰인다. 등록 정보는 건드리지 않는다.
-// FAKE_PHONE: 아이폰 노릇을 할 폴더. FAKE_FAULT: empty(잠겨서 비어 보임), denied(열기 거부), nodelete(지우기 거부), fixed(지울 수 없다고 표시), two(아이폰 둘)
+// FAKE_PHONE: 아이폰 노릇을 할 폴더. FAKE_FAULT: empty(잠겨서 비어 보임), denied(열기 거부), nodelete(지우기 거부), fixed(지울 수 없다고 표시), two(아이폰 둘), tags(꼬리표를 붙임)
 #define INITGUID
 #include <windows.h>
 #include <ole2.h>
@@ -190,6 +190,7 @@ struct Props : Base<IPortableDeviceProperties> {
                 v->SetUnsignedLargeIntegerValue(WPD_OBJECT_SIZE, (unsigned long long)a.nFileSizeHigh << 32 | a.nFileSizeLow);
                 SYSTEMTIME s; double when = 0; FileTimeToSystemTime(&a.ftLastWriteTime, &s); SystemTimeToVariantTime(&s, &when);
                 v->m[WPD_OBJECT_DATE_CREATED] = {5, L"", 0, {}, when};
+                if (fault(L"tags")) v->SetStringValue(WPD_OBJECT_KEYWORDS, (L"CFN^" + name + L"&FPRINT^0&D^1.5&RUUID^1b2c3d4e-1111-2222-3333-444455556666/L0/001&G^+0.0,+0.0,+0&ON^바다 & " + name).c_str());
             }
         }
         if (keys) {                                       // 청한 것만 돌려준다

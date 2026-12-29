@@ -92,22 +92,27 @@ type failInfo struct {
 }
 
 type resultInfo struct {
-	Kind      string     `json:"kind"` // move, erase
-	Items     int        `json:"items"`
-	Bytes     int64      `json:"bytes"`
-	Seconds   float64    `json:"seconds"`
-	Speed     float64    `json:"speed"`
-	Already   int        `json:"already"`
-	Stopped   bool       `json:"stopped"`
-	Problem   string     `json:"problem"` // full, denied, gone, disk …
-	Failures  []failInfo `json:"failures"`
-	Failed    int        `json:"failed"`
-	Unmatched int        `json:"unmatched"`
-	Uncopied  int        `json:"uncopied"`
-	Unseen    int        `json:"unseen"` // 편집한 결과를 볼 수 없어 원본만 옮긴 것
-	Refused   int        `json:"refused"`
-	Edited    int        `json:"edited"`  // 남은 것 가운데 편집한 사진
-	ByPhone   bool       `json:"byPhone"` // 휴대폰이 계산한 값으로 검사함
+	Kind     string            `json:"kind"` // move, erase
+	Items    int               `json:"items"`
+	Bytes    int64             `json:"bytes"`
+	Seconds  float64           `json:"seconds"`
+	Speed    float64           `json:"speed"`
+	Already  int               `json:"already"`
+	Stopped  bool              `json:"stopped"`
+	Problem  string            `json:"problem"` // full, denied, gone, disk …
+	Failures []failInfo        `json:"failures"`
+	Failed   int               `json:"failed"`
+	Unseen   int               `json:"unseen"`  // 편집한 결과를 볼 수 없어 원본만 옮긴 것
+	ByPhone  bool              `json:"byPhone"` // 휴대폰이 계산한 값으로 검사함
+	Why      map[erase.Why]int `json:"why"`     // 지우지 못한 까닭마다의 수
+	Kept     []keptInfo        `json:"kept"`    // 지우지 못한 것들
+}
+
+// keptInfo 는 지우지 못한 것 하나다. 휴대폰에서 찾을 수 있게 이름과 찍은 시각을 알려 준다.
+type keptInfo struct {
+	Name string    `json:"name"`
+	At   int64     `json:"at"`
+	Why  erase.Why `json:"why"`
 }
 
 type eraseInfo struct {
@@ -543,7 +548,18 @@ func (a *App) Erase(ids []int) error {
 				s.Erase = &eraseInfo{Found: found, Done: done, Total: total}
 			})
 		}, a.log.Printf)
-		r := &resultInfo{Kind: "erase", Items: len(res.Gone), Unmatched: res.Unmatched, Uncopied: res.Uncopied, Refused: res.Refused, Edited: res.Edited, Seconds: time.Since(began).Seconds(), Stopped: ctx.Err() != nil}
+		r := &resultInfo{Kind: "erase", Items: len(res.Gone), Why: map[erase.Why]int{}, Seconds: time.Since(began).Seconds(), Stopped: ctx.Err() != nil}
+		slices.SortStableFunc(res.Kept, func(a, b erase.Kept) int { return a.Item.Wall.Compare(b.Item.Wall) })
+		a.mu.Lock()
+		for _, k := range res.Kept {
+			if r.Why[k.Why]++; len(r.Kept) < 500 {
+				r.Kept = append(r.Kept, keptInfo{k.Item.Name, k.Item.Wall.Unix(), k.Why})
+			}
+			if k.Why == erase.Refused { // 지우다 만 것은 케이블을 다시 꽂을 때까지 보이지 않는다. 다시 누르면 그렇게 알려 준다
+				k.Item.Tried |= library.PartOriginal
+			}
+		}
+		a.mu.Unlock()
 		var e *erase.Error
 		if errors.As(err, &e) {
 			r.Problem = string(e.Reason)
@@ -553,16 +569,16 @@ func (a *App) Erase(ids []int) error {
 		for _, it := range res.Gone {
 			r.Bytes += it.Size
 		}
-		a.log.Printf("지우기 끝: 지움 %d개 %s · 남겨 둠 %d · 복사 안 된 것이 딸림 %d · 거절 %d(편집한 사진 %d) · %.1f초 · %v", len(res.Gone), size(r.Bytes), res.Unmatched, res.Uncopied, res.Refused, res.Edited, r.Seconds, err)
-		a.drop(res.Gone)
+		a.log.Printf("지우기 끝: 지움 %d개 %s · 남음 %d개 %v · %.1f초 · %v", len(res.Gone), size(r.Bytes), len(res.Kept), r.Why, r.Seconds, err)
+		a.drop(res.Gone, r.Why[erase.Covered] > 0)
 		a.finish(r)
 	}()
 	return nil
 }
 
-// drop 은 지운 사진을 목록에서 뺀다.
-func (a *App) drop(gone []*library.Item) {
-	if len(gone) == 0 {
+// drop 은 지운 사진을 목록에서 뺀다. learnt 는 지울 수 없는 것이 있음을 알게 되어 표시를 새로 해야 하는지다.
+func (a *App) drop(gone []*library.Item, learnt bool) {
+	if len(gone) == 0 && !learnt {
 		return
 	}
 	set := map[*library.Item]bool{}

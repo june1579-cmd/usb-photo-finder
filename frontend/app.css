@@ -161,6 +161,9 @@ select { padding: 5px 8px; background: var(--page); border: 1px solid var(--line
 .grid[data-tab="done"] { --tick: var(--stop); }
 .pic[aria-checked="true"]::after { background: var(--tick) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18' fill='none' stroke='white' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.4 9.4l3 3 6-6.4'/%3E%3C/svg%3E") center/100%; }
 .grid[data-tab="todo"] .pic[aria-checked="false"] img { opacity: .55; }
+.pic.own img { opacity: .45; }
+.pic.own::after { display: none; }
+.pic em { position: absolute; left: 6px; top: 6px; padding: 0 5px; font-size: 12px; line-height: 18px; font-weight: 600; font-style: normal; color: #fff; background: var(--shade); border-radius: 3px; }
 .pic:focus-visible { outline-offset: -3px; }
 .empty { padding: 48px 28px; max-width: 40em; }
 .empty h2 { font-size: 22px; margin-bottom: 6px; }
@@ -171,6 +174,8 @@ footer { display: flex; align-items: center; gap: 24px; padding: 14px 28px; bord
 footer p { flex: 1; }
 footer p b { font-size: 18px; font-weight: 700; margin-right: 10px; }
 footer p.bad { color: var(--bad); }
+footer p button { display: inline; margin: 0 0 0 4px; padding: 1px 6px; font-weight: 600; color: var(--drive-strong); text-decoration: underline; text-underline-offset: 3px; }
+footer p button:hover { background: var(--panel); }
 .main { padding: 13px 30px; font-size: 17px; font-weight: 700; color: var(--on-main); background: var(--main); border-radius: 8px; white-space: nowrap; }
 .main:hover:not(:disabled) { background: var(--main-hover); }
 .main:disabled { background: var(--line); color: var(--dim); }
@@ -207,11 +212,16 @@ footer p.bad { color: var(--bad); }
 .ending ul { list-style: none; padding: 10px 0 0; max-height: 180px; overflow-y: auto; }
 .ending li { display: flex; gap: 16px; padding: 3px 0; }
 .ending li span { color: var(--dim); }
+.ending li span + span { margin-left: auto; }
 
 dialog { margin: auto; width: min(520px, calc(100% - 40px)); padding: 28px; color: var(--ink); background: var(--page); border: 0; border-radius: 10px; }
 dialog::backdrop { background: var(--veil); }
 dialog h2 { font-size: 23px; line-height: 1.35; margin-bottom: 10px; }
 dialog p { white-space: pre-line; }
+dialog ol { margin: 14px 0; padding-left: 1.5em; }
+dialog li { padding: 3px 0 3px 4px; }
+dialog li::marker { font-weight: 700; color: var(--dim); }
+dialog p.bad { color: var(--bad); }
 
 @media (max-width: 1060px) {
   .route { gap: 0 18px; }

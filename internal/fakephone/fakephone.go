@@ -39,6 +39,7 @@ type Phone struct {
 
 	mu        sync.Mutex
 	Name      string
+	Version   string // iOS 판
 	Plugged   bool
 	Trusted   bool
 	IsLocked  bool
@@ -70,7 +71,7 @@ type Phone struct {
 
 // Start 는 가짜 아이폰을 켠다.
 func Start(root, addr string) (*Phone, error) {
-	p := &Phone{Root: root, Name: "바다의 iPhone", Plugged: true, Trusted: true, Total: 256 << 30, Free: 9 << 30,
+	p := &Phone{Root: root, Name: "바다의 iPhone", Version: "27.1", Plugged: true, Trusted: true, Total: 256 << 30, Free: 9 << 30,
 		Births: map[string]time.Time{}, ports: map[int]string{}, conns: map[net.Conn]bool{}, Requests: map[uint64]int64{}}
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
@@ -265,7 +266,7 @@ func (p *Phone) lockdown(c net.Conn) error {
 		case "QueryType":
 			r["Type"] = "com.apple.mobile.lockdown"
 		case "GetValue":
-			values := map[string]any{"DeviceName": get(p, func(p *Phone) string { return p.Name }), "ProductVersion": "27.1", "ProductType": "iPhone14,2",
+			values := map[string]any{"DeviceName": get(p, func(p *Phone) string { return p.Name }), "ProductVersion": get(p, func(p *Phone) string { return p.Version }), "ProductType": "iPhone14,2",
 				"DeviceClass": "iPhone", "UniqueDeviceID": UDID, "BuildVersion": "25B77", "ProductName": "iPhone OS"}
 			if m.Domain == "com.apple.disk_usage" {
 				p.Set(func(p *Phone) {
@@ -273,7 +274,7 @@ func (p *Phone) lockdown(c net.Conn) error {
 						r["Error"] = "MissingValue"
 						return
 					}
-					r["Domain"], r["Value"] = m.Domain, map[string]any{"TotalDiskCapacity": p.Total, "TotalDataCapacity": p.Total - 12e9, "TotalDataAvailable": p.Free,
+					r["Domain"], r["Value"] = m.Domain, map[string]any{"TotalDiskCapacity": p.Total, "TotalDataCapacity": p.Total - 12e9, "TotalDataAvailable": p.Total - 30e9, // 진짜 아이폰(iOS 26)도 남은 자리와 상관없는 값을 답한다
 						"AmountDataAvailable": p.Free - 200<<20, "AmountRestoreAvailable": p.Free + p.Purgeable, "CalculateDiskUsage": "OkilyDokily", "NANDInfo": []byte{1, 0, 0, 0}}
 				})
 			} else if m.Key == "" {

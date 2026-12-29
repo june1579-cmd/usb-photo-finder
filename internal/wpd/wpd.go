@@ -44,6 +44,48 @@ type Object struct {
 	Created   time.Time // 찍은 곳의 시계로 본 시각(UTC 로 적어 둔다)
 	CanDelete bool
 	Dir       bool
+	Tag       Tag
+}
+
+// Tag 는 아이폰이 파일마다 붙여 보내는 꼬리표다. 받은 사진은 Windows 에 이름도 날짜도 다르게 보이고, 편집본과 편집 기록까지
+// 저마다 다른 이름(ABCD1234.MP4, EFGHE5678.MOV, IJKL9012.AAE)이지만, 꼬리표를 보면 어느 사진의 어떤 파일인지 틀림없이 알 수 있다.
+type Tag struct {
+	Asset string // 사진의 고유 번호. 사진 앱 목록의 ZUUID 와 같다
+	File  string // 아이폰 안에서의 파일 이름(IMG_0001.MOV, FullSizeRender.mov, Adjustments.plist)
+}
+
+// parseTag 는 꼬리표를 푼다: CFN^IMG_0001.MOV&FPRINT^…&D^12.9&RUUID^1B2C3D4E-…/L0/001&G^+0.0,+0.0,+0&ON^IMG_0001.MOV
+func parseTag(s string) (t Tag) {
+	if i := strings.LastIndex(s, "&ON^"); i >= 0 { // 이름에는 & 가 들어 있을 수 있어 맨 뒤의 것을 따로 떼어 낸다
+		s, t.File = s[:i], strings.TrimSpace(s[i+4:])
+	}
+	for _, part := range strings.Split(s, "&") {
+		if k, v, ok := strings.Cut(part, "^"); ok && k == "RUUID" {
+			v, _, _ = strings.Cut(v, "/")
+			t.Asset = strings.ToUpper(strings.TrimSpace(v))
+		}
+	}
+	return t
+}
+
+// parseInfo 는 파일 정보(PTP ObjectInfo)에서 이름과 꼬리표를 꺼낸다.
+func parseInfo(b []byte) (name, words string, ok bool) {
+	if len(b) < 53 {
+		return "", "", false
+	}
+	b = b[52:]
+	var text [4]string // 이름, 찍은 시각, 고친 시각, 꼬리표
+	for i := range text {
+		if len(b) == 0 {
+			break
+		}
+		n := 1 + int(b[0])*2
+		if len(b) < n {
+			return "", "", false
+		}
+		text[i], b = text16(b[1:n]), b[n:]
+	}
+	return text[0], text[3], true
 }
 
 // HRESULT 는 Windows 가 돌려준 오류 번호다.
@@ -98,6 +140,7 @@ func (r Response) Error() string { return fmt.Sprintf("MTP 답 0x%04X", uint16(r
 const (
 	opStorages     = 0x1004
 	opStorageInfo  = 0x1005
+	opObjectInfo   = 0x1008
 	opGetThumb     = 0x100A
 	opPartial      = 0x101B
 	opPropList     = 0x9805

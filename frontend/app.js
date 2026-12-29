@@ -29,7 +29,7 @@ function place(d = S.drive) {
   return d.root.startsWith('\\\\') ? L.share : L.drive(d.root.replace(/\\$/, ''));
 }
 
-const VIDEO = 1, LIVE = 2, EDITED = 4, HIDDEN = 8;
+const VIDEO = 1, LIVE = 2, EDITED = 4, HIDDEN = 8, OWN = 32, MARKED = 64; // OWN: 사진 앱에서 직접 지워야 하는 것, MARKED: 사진 앱이 '편집됨'으로 보는 것
 
 let S = null;                 // 프로그램의 상태
 let I = [];                   // 사진들: [이름, 표시, 찍은 시각(초), 크기, 길이]
@@ -121,7 +121,8 @@ function tally() {
   }
 }
 
-const isOn = i => flip.has(i) !== (tab === 'todo');
+const fixed = i => tab === 'done' && !!(I[i][1] & OWN); // 아이폰이 케이블로는 지우지 않는 것은 고를 수 없다
+const isOn = i => !fixed(i) && flip.has(i) !== (tab === 'todo');
 function turnOn(i, on) { on === (tab === 'todo') ? flip.delete(i) : flip.add(i); }
 
 function chosen() {
@@ -182,7 +183,8 @@ function heading(row) {
   const x = months[row.head], h = document.createElement('h2'), s = document.createElement('span'), b = document.createElement('button');
   h.textContent = L.month(x.y, x.m);
   s.textContent = L.countSize(some(row.ids.length), size(row.ids.reduce((t, i) => t + I[i][3], 0)));
-  const all = () => row.ids.every(isOn);
+  const all = () => row.ids.every(i => fixed(i) || isOn(i));
+  b.hidden = row.ids.every(fixed);
   b.textContent = all() ? L.clearMonth : L.selectMonth;
   b.onclick = () => { const on = !all(); for (const i of row.ids) turnOn(i, on); repaint(); };
   n.append(h, s, b);
@@ -215,6 +217,15 @@ function pics(row) {
     b.append(img);
     const mark = flags & VIDEO ? len ? `${Math.floor(len / 60)}:${pad(len % 60)}` : L.video : flags & LIVE ? L.live : flags & EDITED ? L.edited : '';
     if (mark) { const s = document.createElement('small'); s.textContent = mark; b.append(s); }
+    n.append(b);
+    if (fixed(i)) {
+      const s = document.createElement('em');
+      s.textContent = L.byHand; b.append(s);
+      b.className = 'pic own'; b.setAttribute('role', 'button'); b.removeAttribute('aria-checked');
+      b.setAttribute('aria-label', `${b.getAttribute('aria-label')}, ${L.byHand}`);
+      b.onclick = showHow;
+      continue;
+    }
     b.onclick = e => {
       const on = !isOn(i);
       if (e.shiftKey && anchor >= 0) {
@@ -230,7 +241,6 @@ function pics(row) {
       }
       anchor = i;
     };
-    n.append(b);
   }
   return n;
 }
@@ -447,16 +457,28 @@ function blank() {
   put($('empty').children[0], t[0]); put($('empty').children[1], typeof t[1] === 'function' ? t[1](p) : t[1]);
 }
 
+// say 는 아래 띠의 말을 바꾼다. 안에 든 단추를 누르는 동안 새로 만들지 않도록 달라졌을 때만 바꾼다.
+let said = '';
+function say(strong, rest, more = '', bad = false) {
+  const text = $('barText'), key = [strong, rest, more, bad].join('\n');
+  if (said === key) return;
+  said = key;
+  text.className = bad ? 'bad' : '';
+  text.replaceChildren();
+  if (strong) { const b = document.createElement('b'); b.textContent = strong; text.append(b); }
+  text.append(rest);
+  if (more) { const b = document.createElement('button'); b.textContent = L.how; b.onclick = showHow; text.append(rest ? ' ' + more : more, b); }
+}
+
 function foot() {
-  const text = $('barText'), go = $('go'), p = phoneWord();
-  text.className = '';
+  const go = $('go'), p = phoneWord();
   if (S.phase === 'moving') {
-    text.textContent = S.move.stopping ? '' : L.stopNote;
+    say('', S.move.stopping ? '' : L.stopNote);
     go.textContent = L.stop; go.className = 'main quiet'; go.disabled = S.move.stopping; go.onclick = () => post('stop');
     return;
   }
   if (S.phase === 'erasing') {
-    text.textContent = L.eraseNote(p);
+    say('', L.eraseNote(p));
     go.textContent = L.stop; go.className = 'main quiet'; go.disabled = false; go.onclick = () => post('stop');
     return;
   }
@@ -464,24 +486,24 @@ function foot() {
   const c = chosen(), n = c.ids.length, d = S.drive, to = place();
   put($('toggleAll'), n ? L.clearAll : L.selectAll);
   $('toggleAll').onclick = () => { for (const i of seen) turnOn(i, !n); repaint(); };
-  const say = (strong, rest) => { text.replaceChildren(); if (strong) { const b = document.createElement('b'); b.textContent = strong; text.append(b); } text.append(rest); };
+  if (sent) { say('', L.cannot, '', true); return; }
   if (tab === 'todo') {
     go.textContent = L.move(to); go.className = 'main';
     const lack = c.bytes * 1.002 + 50e6 - d.free;
     go.disabled = !n || lack > 0;
     if (!n) say('', seen.length ? L.chooseSome : '');
-    else if (lack > 0) { text.className = 'bad'; say(L.lack(size(lack)), L.lackNote(to)); }
+    else if (lack > 0) say(L.lack(size(lack)), L.lackNote(to), '', true);
     else {
       const sec = c.bytes / pace(), fat = /^FAT/i.test(d.fs) && c.big;
       say(L.countSize(some(n), size(c.bytes)), fat ? L.fat(some(c.big)) : L.estimate(span(sec), brief(sec)));
     }
     go.onclick = () => { lastMove = c.ids; act(() => post('move', { ids: c.ids })); };
   } else {
+    const own = seen.filter(fixed).length;
     go.textContent = L.erase(p); go.className = 'main stop'; go.disabled = !n;
-    say(n ? L.countSize(some(n), size(c.bytes)) : '', n ? L.eraseReady(to) : seen.length ? L.eraseChoose(p, to) : '');
+    say(n ? L.countSize(some(n), size(c.bytes)) : '', n ? L.eraseReady(to) : seen.length > own ? L.eraseChoose(p, to) : '', own ? L.own(some(own)) : '');
     go.onclick = () => askErase(c.ids);
   }
-  if (sent) { text.className = 'bad'; text.textContent = L.cannot; }
 }
 
 async function act(f) {
@@ -492,16 +514,34 @@ async function act(f) {
 // 예상 시간은 지난번에 잰 속도로 셈한다. 처음에는 USB 2 케이블의 보통 속도로 본다.
 function pace() { const v = +remember('pace-' + kindNow()); return v > 5e6 ? v : 30e6; }
 
-function askErase(ids) {
+function askErase(picked) {
+  const ids = picked.filter(i => !(I[i][1] & OWN)), own = picked.length - ids.length;
+  if (!ids.length) { showHow(); return; }
   const bytes = ids.reduce((t, i) => t + I[i][3], 0);
   $('askTitle').textContent = L.ask(phoneWord(), some(ids.length));
-  $('askText').textContent = L.askText(size(bytes), place(), kindNow());
+  $('askText').textContent = L.askText(size(bytes), place(), kindNow()) + (own ? '\n\n' + L.askOwn(some(own)) : '');
   $('askYes').textContent = L.eraseYes;
   $('askYes').onclick = () => { $('ask').close(); act(() => post('erase', { ids })); };
   $('askNo').onclick = () => $('ask').close();
   $('ask').showModal();
   $('askNo').focus();
 }
+
+// ownLeft 는 옮긴 것 가운데 사진 앱에서 직접 지워야 하는 것의 수다.
+const ownLeft = () => I.reduce((n, r, i) => n + (r[1] & OWN && moved(i) ? 1 : 0), 0);
+
+// showHow 는 편집한 동영상을 사진 앱에서 한꺼번에 지우는 방법을 보여 준다. 그렇게 고르면 나올 것 가운데 아직 옮기지 않은 것이 있으면 말린다.
+function showHow() {
+  let safe = 0, wait = 0;
+  I.forEach((r, i) => { if (r[1] & VIDEO && r[1] & MARKED && !(r[1] & HIDDEN)) moved(i) ? safe++ : wait++; });
+  $('howTitle').textContent = L.howTitle(some(ownLeft()));
+  $('howSteps').replaceChildren(...L.howSteps.map(t => { const li = document.createElement('li'); li.textContent = t; return li; }));
+  $('howSafe').textContent = wait ? L.howWait(some(wait)) : safe && !S.library.cloudOnly ? L.howSafe(some(safe), place()) : '';
+  $('howSafe').className = wait ? 'bad' : '';
+  $('how').showModal();
+  $('howOk').focus();
+}
+$('howOk').onclick = () => $('how').close();
 
 let stripped = -1;
 function going() {
@@ -571,20 +611,25 @@ function ending() {
     title = r.items ? L.erased(some(r.items), p) : r.stopped ? L.eraseStopped : L.eraseFailed;
     if (r.items) text = L.emptied(size(r.bytes));
     if (r.problem) { const t = L.kept(p, k)[r.problem] || L.kept(p, k).phone; if (text) more.push(t); else text = t; }
-    if (r.unmatched) more.push(L.unmatched(some(r.unmatched), k));
-    if (r.uncopied) more.push(L.uncopied(some(r.uncopied)));
-    if (r.edited) more.push(L.editedLeft(some(r.edited)));
-    if (r.refused > r.edited) more.push(L.refused(some(r.refused - r.edited), p));
-    acts.push([L.toList, 'main', () => { ended = null; post('dismiss'); }]);
+    for (const why in L.left) if (r.why[why]) more.push(L.left[why](some(r.why[why]), p));
+    const own = S.phase === 'ready' && !r.problem ? ownLeft() : 0;
+    if (own) { more.push(L.own(some(own))); acts.push([L.how, 'main', showHow]); }
+    acts.push([L.toList, own ? '' : 'main', () => { ended = null; post('dismiss'); }]);
   }
   put($('endTitle'), title); put($('endText'), text);
   $('endMore').textContent = more.join(' ');
   $('endActs').replaceChildren(...acts.map(([label, cls, f]) => { const b = document.createElement('button'); b.textContent = label; b.className = cls; b.onclick = f; return b; }));
-  const f = r.failures || [];
-  show($('endFails'), f.length > 0);
-  if (f.length) {
+  // 남은 것의 이름과 까닭. 휴대폰에서 찾을 수 있게 찍은 때를 함께 적는다
+  const kept = r.kept || [], f = r.failures || [], line = (...words) => { const li = document.createElement('li'); li.append(words[0], ...words.slice(1).map(w => { const s = document.createElement('span'); s.textContent = w; return s; })); return li; };
+  show($('endFails'), f.length + kept.length > 0);
+  if (kept.length) {
+    $('endFails').firstElementChild.textContent = L.leftList(some(Object.values(r.why).reduce((a, b) => a + b, 0)));
+    $('endFails').lastElementChild.replaceChildren(...kept.map(x => line(when(x.at), x.name, L.leftWhy[x.why] || x.why)));
+    $('endFails').open = kept.length <= 20;
+  } else if (f.length) {
     $('endFails').firstElementChild.textContent = L.failedList(some(r.failed));
-    $('endFails').lastElementChild.replaceChildren(...f.map(x => { const li = document.createElement('li'), s = document.createElement('span'); s.textContent = L.why[x.reason] || x.reason; li.append(x.name, s); return li; }));
+    $('endFails').lastElementChild.replaceChildren(...f.map(x => line(x.name, L.why[x.reason] || x.reason)));
+    $('endFails').open = false;
   }
 }
 

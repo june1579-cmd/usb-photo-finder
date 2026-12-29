@@ -37,6 +37,8 @@ func main() {
 	months := flag.Int("months", 22, "")
 	start := flag.String("start", "", "처음 상태: noservice, trust, allow, nodrive")
 	which := flag.String("phone", "iphone", "꽂혀 있는 휴대폰: iphone, galaxy, both, none")
+	odd := flag.Int("odd", 0, "케이블로 지울 수 없는 편집한 동영상의 수. 받은 사진과 PC 에 보이지 않는 사진도 함께 넣는다")
+	version := flag.String("ios", "", "아이폰의 iOS 판")
 	flag.Parse()
 	if *work == "" {
 		*work, _ = os.MkdirTemp("", "movebox-dev")
@@ -47,8 +49,12 @@ func main() {
 	}
 	*work, _ = os.Getwd()
 	media := filepath.Join(*work, "media")
+	shots := fakephone.Album(*count, *months)
+	if *odd > 0 {
+		shots = append(shots, fakephone.Odd(shots[0].Taken.Add(26*time.Hour), *odd)...)
+	}
 	if _, err := os.Stat(media); err != nil {
-		if err = fakephone.Build(media, fakephone.Album(*count, *months), true); err != nil {
+		if err = fakephone.Build(media, shots, true); err != nil {
 			log.Fatal(err)
 		}
 	}
@@ -68,7 +74,11 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	phone.Set(func(p *fakephone.Phone) { p.Rate = *rate << 20 })
+	phone.Set(func(p *fakephone.Phone) {
+		if p.Rate = *rate << 20; *version != "" {
+			p.Version = *version
+		}
+	})
 	os.Setenv("USBMUXD_SOCKET_ADDRESS", phone.Address())
 	switch *start {
 	case "noservice":
@@ -78,7 +88,8 @@ func main() {
 	case "nodrive":
 		drive.Fake = internal
 	}
-	wpd.Fake = &windowsView{root: media}
+	seen := &fakephone.Explorer{Root: media, Shots: shots, Ask: true}
+	wpd.Fake = slowly{seen}
 	if *which == "galaxy" || *which == "none" {
 		phone.Set(func(p *fakephone.Phone) { p.Plugged = false })
 	}
@@ -109,6 +120,7 @@ func main() {
 		case "unplug":
 			phone.Unplug()
 		case "plug":
+			seen.Replug()
 			phone.Set(func(p *fakephone.Phone) { p.Plugged = true })
 		case "untrust":
 			phone.Set(func(p *fakephone.Phone) { p.Trusted = false })
@@ -127,7 +139,7 @@ func main() {
 		case "drive":
 			drive.Fake = drives
 		case "refuse", "allow":
-			wpd.Fake.(*windowsView).refuse = strings.HasSuffix(r.URL.Path, "refuse")
+			seen.Refuse = strings.HasSuffix(r.URL.Path, "refuse")
 		}
 		fmt.Fprintln(w, "ok")
 	})
@@ -135,37 +147,10 @@ func main() {
 	log.Fatal(http.ListenAndServe(*addr, mux))
 }
 
-// windowsView 는 Windows 탐색기에 보이는 아이폰의 모습을 흉내 낸다.
-type windowsView struct {
-	root   string
-	refuse bool
-	ids    map[string]string
-}
+// slowly 는 진짜처럼 하나씩 시간을 들여 지운다.
+type slowly struct{ *fakephone.Explorer }
 
-func (v *windowsView) Walk(each func(wpd.Object)) {
-	v.ids = map[string]string{}
-	n := 0
-	filepath.Walk(filepath.Join(v.root, "DCIM"), func(p string, st os.FileInfo, err error) error {
-		if err == nil && !st.IsDir() {
-			n++
-			id := fmt.Sprintf("o%X", n)
-			v.ids[id] = p
-			at := st.ModTime().Add(9 * time.Hour).UTC()
-			each(wpd.Object{ID: id, Folder: at.Format("200601") + "__", Name: st.Name(), Size: st.Size(), Created: at, CanDelete: true})
-		}
-		return nil
-	})
-}
-
-func (v *windowsView) Delete(ids []string) []error {
+func (s slowly) Delete(ids []string) []error {
 	time.Sleep(4 * time.Millisecond)
-	out := make([]error, len(ids))
-	for i, id := range ids {
-		if v.refuse {
-			out[i] = wpd.AccessDenied
-		} else {
-			os.Remove(v.ids[id])
-		}
-	}
-	return out
+	return s.Explorer.Delete(ids)
 }

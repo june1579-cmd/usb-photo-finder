@@ -188,8 +188,8 @@ func TestMoveAndErase(t *testing.T) {
 	bad := lib.Items[3]
 	target := filepath.Join(s.Root, "내부 저장공간", "DCIM")
 	res, err := p.Erase(context.Background(), lib.Items[:60], func(it *library.Item) bool { return it != bad }, quiet, t.Logf)
-	if err != nil || len(res.Gone) != 59 || res.Unmatched != 1 || res.Refused != 0 {
-		t.Fatalf("%d %+v %v", len(res.Gone), res.Unmatched, err)
+	if err != nil || len(res.Gone) != 59 || res.Count(erase.NoCopy) != 1 || len(res.Kept) != 1 {
+		t.Fatalf("%d %+v %v", len(res.Gone), res.Kept, err)
 	}
 	cleared := int64(0)
 	for _, it := range res.Gone {

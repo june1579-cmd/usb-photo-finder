@@ -88,9 +88,24 @@ const KO = {
   unseen: n => `편집한 사진 ${n}는 아이폰이 편집본을 보여 주지 않아 원본만 옮겼습니다.`, skipped: n => `${n}는 이미 있어 건너뛰었습니다.`,
   openFolder: '폴더 열기', toList: '목록으로', keepThem: '지우지 않고 닫기', failedList: n => `옮기지 못한 것 ${n}`,
   erased: (n, p) => `${n}를 ${p}에서 지웠습니다`, eraseStopped: '지우지 않고 멈췄습니다', eraseFailed: '지우지 못했습니다', emptied: s => `${josa(s, '을', '를')} 비웠습니다.`,
-  unmatched: (n, k) => k === 'iphone' ? `${n}는 Windows에 보이는 아이폰 목록에서 같은 사진인지 확인하지 못해 남겨 두었습니다. 아이폰의 설정 > 앱 > 사진에서 'Mac 또는 PC로 전송'을 '원본 유지'로 바꾸고 케이블을 다시 꽂은 뒤 해 보세요.` : `${n}는 그사이 바뀌었거나 복사본을 확인하지 못해 남겨 두었습니다. 사진 목록을 다시 읽고 해 보세요.`,
-  uncopied: n => `${n}는 편집한 모습까지 복사하지 못해 남겨 두었습니다. 아이폰의 사진 앱에서 확인하고 지워 주세요.`,
-  editedLeft: n => `편집한 사진 ${n}는 아이폰이 케이블로는 지우지 못하게 합니다. 사진 앱에서 직접 지워 주세요. 옮긴 것에 그대로 표시해 두었습니다.`, refused: (n, p) => `${n}는 아직 ${p}에 남아 있습니다. 케이블을 다시 꽂고 한 번 더 해 보세요.`,
+  left: { // 지우지 못한 까닭
+    halfway: n => `${n}는 지난번에 지우다 만 것입니다. 케이블을 뺐다가 다시 꽂고 한 번 더 지워 주세요.`,
+    unlisted: n => `${n}는 아이폰이 PC에 보여 주지 않아 지우지 못했습니다. 아래 날짜를 보고 아이폰의 사진 앱에서 지워 주세요.`,
+    uncopied: n => `${n}는 편집한 모습까지 복사하지 못해 남겨 두었습니다. 아이폰의 사진 앱에서 확인하고 지워 주세요.`,
+    unsure: n => `${n}는 Windows에 보이는 것 가운데 어느 것인지 확실하지 않아 남겨 두었습니다. 아이폰의 설정 > 사진에서 'Mac 또는 PC로 전송'을 '원본 유지'로 바꾸고 케이블을 다시 꽂으면 지워지기도 합니다. 그래도 남으면 사진 앱에서 지워 주세요.`,
+    nocopy: n => `${n}는 그사이 바뀌었거나 복사본을 다시 확인하지 못해 남겨 두었습니다. 사진 목록을 다시 읽고 해 보세요.`,
+    refused: (n, p) => `${n}는 아직 ${p}에 남아 있습니다. 케이블을 다시 꽂고 한 번 더 해 보세요.`,
+  },
+  leftList: n => `지우지 못한 것 ${n}`,
+  leftWhy: { halfway: '지우다 만 것', unlisted: 'PC에 보여 주지 않음', uncopied: '편집한 모습을 복사하지 못함', unsure: '어느 것인지 확실하지 않음', nocopy: '복사본을 확인하지 못함', covered: '편집한 동영상', refused: '아직 남아 있음' },
+
+  own: n => `편집한 동영상 ${n}는 아이폰의 사진 앱에서 직접 지워야 합니다.`, how: '지우는 방법', byHand: '사진 앱에서 지우기', ok: '닫기',
+  askOwn: n => `편집한 동영상 ${n}는 빠집니다. 아이폰이 케이블로는 지우지 않아 사진 앱에서 직접 지워야 합니다.`,
+  howTitle: n => `편집한 동영상 ${n}는 아이폰의 사진 앱에서 지워 주세요`,
+  howText: '자르거나 고친 동영상은 PC에서 지우라고 해도 아이폰이 지우지 않습니다. 사진 앱에서는 한꺼번에 지울 수 있습니다.',
+  howSteps: ['사진 앱의 보관함에서 정렬 및 필터 버튼을 누르고 필터를 엽니다.', "'비디오'와 '편집됨'을 둘 다 고릅니다.", "'선택'을 누르고 끌어서 모두 고른 뒤 휴지통을 누릅니다.", "'최근 삭제된 항목'에서도 지우면 바로 자리가 비워집니다.", '케이블을 다시 꽂으면 여기 목록도 새로 바뀝니다.'],
+  howSafe: (n, to) => `이렇게 고르면 동영상 ${n}가 나옵니다. 모두 ${to}에 옮겨 두었으니 지워도 됩니다.`,
+  howWait: n => `이렇게 고르면 아직 옮기지 않은 동영상 ${n}도 함께 나옵니다. 먼저 옮긴 뒤에 지워 주세요.`,
 };
 
 const EN = {
@@ -172,9 +187,24 @@ const EN = {
   unseen: n => `For ${n}, the iPhone did not show the edited version, so only the original was moved.`, skipped: n => `${n} already there, skipped.`,
   openFolder: 'Open folder', toList: 'Back to the list', keepThem: 'Close without deleting', failedList: n => `Not moved: ${n}`,
   erased: (n, p) => `Deleted ${n} from your ${p}`, eraseStopped: 'Stopped before deleting', eraseFailed: 'Nothing was deleted', emptied: s => `Freed up ${s}.`,
-  unmatched: (n, k) => k === 'iphone' ? `${n} could not be matched for certain in the list Windows sees, so nothing was deleted there. On the iPhone, set Settings > Apps > Photos > Transfer to Mac or PC to Keep Originals, plug the cable in again, then retry.` : `${n} changed in the meantime or had no confirmed copy, so nothing was deleted there. Read the photo list again, then retry.`,
-  uncopied: n => `${n} had an edited version that could not be copied, so nothing was deleted there. Check and delete in the Photos app on the iPhone.`,
-  editedLeft: n => `The iPhone does not let a cable delete ${n} edited in Photos. Delete those in the Photos app. They stay listed under Moved.`, refused: (n, p) => `${n} still on the ${p}. Plug the cable in again and try once more.`,
+  left: {
+    halfway: n => `${n} partly deleted last time. Unplug the cable, plug it in again, then delete once more.`,
+    unlisted: n => `${n} not deleted, because the iPhone does not show them to a PC. Find them by the dates below and delete them in the Photos app.`,
+    uncopied: n => `${n} kept, because an edited version could not be copied. Check and delete in the Photos app on the iPhone.`,
+    unsure: n => `${n} kept, because it was not certain which one it is in the list Windows sees. Setting Settings > Photos > Transfer to Mac or PC to Keep Originals and plugging the cable in again can help. Otherwise delete it in the Photos app.`,
+    nocopy: n => `${n} kept, because it changed in the meantime or its copy could not be confirmed. Read the photo list again, then retry.`,
+    refused: (n, p) => `${n} still on the ${p}. Plug the cable in again and try once more.`,
+  },
+  leftList: n => `Not deleted: ${n}`,
+  leftWhy: { halfway: 'Partly deleted', unlisted: 'Not shown to a PC', uncopied: 'Edited version not copied', unsure: 'Not certain which one', nocopy: 'Copy not confirmed', covered: 'Edited video', refused: 'Still there' },
+
+  own: n => `Edited videos (${n}) have to be deleted in the Photos app on the iPhone.`, how: 'How to delete them', byHand: 'Delete in Photos', ok: 'Close',
+  askOwn: n => `Edited videos (${n}) are left out. The iPhone does not delete them over a cable, so they have to be deleted in the Photos app.`,
+  howTitle: n => `Delete edited videos in the Photos app (${n})`,
+  howText: 'The iPhone does not delete trimmed or edited videos when a PC asks it to. In the Photos app you can delete them all at once.',
+  howSteps: ['In the Photos app, open Library, tap the Sort and Filter button, then Filter.', 'Turn on both Videos and Edited.', 'Tap Select, drag across all of them, then tap the trash can.', 'Delete them from Recently Deleted too, to free up the space right away.', 'Plug the cable in again and this list is updated.'],
+  howSafe: (n, to) => `This shows ${n}. All of them are already on ${to}, so they are safe to delete.`,
+  howWait: n => `This also shows videos you have not moved yet (${n}). Move them first, then delete.`,
   cap: s => s[0].toUpperCase() + s.slice(1),
 };
 

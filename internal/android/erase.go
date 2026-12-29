@@ -48,8 +48,8 @@ func (p *Phone) Erase(ctx context.Context, items []*library.Item, safe func(*lib
 			return p.confirm(asked, result, log), &erase.Error{Reason: erase.NoDevice, Err: err}
 		}
 		if !ok || !safe(it) {
-			result.Unmatched++
-			if result.Unmatched <= 20 {
+			result.Keep(it, erase.NoCopy)
+			if len(result.Kept) <= 20 {
 				log("휴대폰의 파일이나 복사본을 확인하지 못해 남겨 둠: %s (%v)", it.Key, err)
 			}
 			continue
@@ -65,7 +65,7 @@ func (p *Phone) Erase(ctx context.Context, items []*library.Item, safe func(*lib
 				if denied++; denied >= 5 && len(asked) == 0 { // 첫 다섯 장이 모두 거절되면 그만둔다
 					return result, &erase.Error{Reason: erase.NotAllowed, Err: each[0]}
 				}
-				result.Refused++
+				result.Keep(it, erase.Refused)
 				continue
 			}
 		} else if err != nil {
@@ -103,7 +103,7 @@ func (p *Phone) confirm(asked []*library.Item, result erase.Result, log func(str
 		}
 		name := it.Files[0].Path[strings.LastIndex(it.Files[0].Path, "/")+1:]
 		if names == nil || names[strings.ToLower(name)] {
-			result.Refused++
+			result.Keep(it, erase.Refused)
 			continue
 		}
 		result.Gone = append(result.Gone, it)

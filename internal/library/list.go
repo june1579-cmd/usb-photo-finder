@@ -24,6 +24,9 @@ type row struct {
 	length     time.Duration
 	original   string
 	added      time.Time
+	uuid       string
+	tried      int64
+	adjusted   bool
 }
 
 const listLimit = 4 << 30
@@ -109,9 +112,13 @@ func parseList(file string) (map[string]map[string]row, error) {
 	} else {
 		more = nil
 	}
-	query := fmt.Sprintf("SELECT a.ZDIRECTORY, a.ZFILENAME, a.ZDATECREATED, %s, %s, %s, %s, %s, %s, %s FROM %s a%s WHERE a.ZFILENAME IS NOT NULL",
+	mark := "ZADJUSTMENTSSTATE"
+	if !have[mark] { // iOS 15 까지의 이름
+		mark = "ZHASADJUSTMENTS"
+	}
+	query := fmt.Sprintf("SELECT a.ZDIRECTORY, a.ZFILENAME, a.ZDATECREATED, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s FROM %s a%s WHERE a.ZFILENAME IS NOT NULL",
 		pick(have, "a.", "ZTRASHEDSTATE"), pick(have, "a.", "ZHIDDEN"), pick(have, "a.", "ZKINDSUBTYPE"), pick(have, "a.", "ZDURATION"),
-		pick(more, "b.", "ZTIMEZONEOFFSET"), pick(more, "b.", "ZORIGINALFILENAME"), pick(have, "a.", "ZADDEDDATE"), table, join)
+		pick(more, "b.", "ZTIMEZONEOFFSET"), pick(more, "b.", "ZORIGINALFILENAME"), pick(have, "a.", "ZADDEDDATE"), pick(have, "a.", "ZUUID"), pick(more, "b.", "ZPTPTRASHEDSTATE"), pick(have, "a.", mark), table, join)
 	rows, err := db.Query(query)
 	if err != nil {
 		return nil, err
@@ -119,16 +126,16 @@ func parseList(file string) (map[string]map[string]row, error) {
 	defer rows.Close()
 	out := map[string]map[string]row{}
 	for rows.Next() {
-		var dir, name, original sql.NullString
+		var dir, name, original, uuid sql.NullString
 		var created, length, zone, added sql.NullFloat64
-		var trashed, hidden, sub sql.NullInt64
-		if err = rows.Scan(&dir, &name, &created, &trashed, &hidden, &sub, &length, &zone, &original, &added); err != nil {
+		var trashed, hidden, sub, tried, adjusted sql.NullInt64
+		if err = rows.Scan(&dir, &name, &created, &trashed, &hidden, &sub, &length, &zone, &original, &added, &uuid, &tried, &adjusted); err != nil {
 			return nil, err
 		}
 		if !dir.Valid || dir.String == "" {
 			continue
 		}
-		r := row{trashed: trashed.Int64 != 0, hidden: hidden.Int64 != 0, screenshot: sub.Int64 == 10, original: original.String}
+		r := row{trashed: trashed.Int64 != 0, hidden: hidden.Int64 != 0, screenshot: sub.Int64 == 10, original: original.String, uuid: strings.ToUpper(uuid.String), tried: tried.Int64, adjusted: adjusted.Int64 != 0}
 		if length.Valid && length.Float64 > 0 && length.Float64 < 1e7 {
 			r.length = time.Duration(length.Float64 * float64(time.Second))
 		}

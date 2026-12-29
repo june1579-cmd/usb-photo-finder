@@ -32,8 +32,13 @@ type Shot struct {
 	Video   bool
 	Screen  bool
 	Seconds float64
-	Live    int // 라이브 포토 동영상의 크기
-	Edited  int // 편집한 결과의 크기
+	Live    int  // 라이브 포토 동영상의 크기
+	Edited  int  // 편집한 결과의 크기
+	Moving  int  // 편집한 라이브 포토의 동영상 크기
+	Cover   int  // 편집한 동영상에 딸린 첫 장면 그림의 크기
+	Once    bool // 편집 기록이 하나뿐이다. 둘이면 찍을 때의 기록(.AAE)이 DCIM 에도 있다
+	Tried   int  // 케이블로 이미 지웠다고 적혀 있는 부분(ZPTPTRASHEDSTATE)
+	Absent  bool // 사진 앱에는 있지만 PC 에는 보여 주지 않는다
 	Trashed bool
 	Hidden  bool
 	NoRow   bool      // 사진 앱의 목록에 없음
@@ -101,14 +106,20 @@ func Build(root string, shots []Shot, list bool) error {
 					ext = ".mov"
 				}
 				where := "PhotoData/Mutations/" + dir + "/" + base + "/Adjustments/"
-				if err := file(where+"FullSizeRender"+ext, s.Edited, s.Taken); err != nil {
-					return err
+				for _, f := range []struct {
+					name string
+					size int
+				}{{"FullSizeRender" + ext, s.Edited}, {"FullSizeRender.mov", s.Moving}, {"FullSizeRender.jpg", s.Cover}, {"Adjustments.plist", 300}} {
+					if f.size > 0 {
+						if err := file(where+f.name, f.size, s.Taken); err != nil {
+							return err
+						}
+					}
 				}
-				if err := file(where+"Adjustments.plist", 300, s.Taken); err != nil {
-					return err
-				}
-				if err := file(dir+"/"+base+".AAE", 500, s.Taken); err != nil {
-					return err
+				if !s.Once {
+					if err := file(dir+"/"+base+".AAE", 500, s.Taken); err != nil {
+						return err
+					}
 				}
 			}
 		}
@@ -144,8 +155,8 @@ func photosList(root string, shots []Shot) error {
 		}
 	}
 	run(`CREATE TABLE ZASSET (Z_PK INTEGER PRIMARY KEY, Z_ENT INTEGER, Z_OPT INTEGER, ZHIDDEN INTEGER, ZFAVORITE INTEGER, ZKIND INTEGER, ZKINDSUBTYPE INTEGER,
-		ZSAVEDASSETTYPE INTEGER, ZTRASHEDSTATE INTEGER, ZDATECREATED TIMESTAMP, ZADDEDDATE TIMESTAMP, ZDURATION FLOAT, ZDIRECTORY VARCHAR, ZFILENAME VARCHAR, ZUUID VARCHAR)`)
-	run(`CREATE TABLE ZADDITIONALASSETATTRIBUTES (Z_PK INTEGER PRIMARY KEY, ZASSET INTEGER, ZORIGINALFILESIZE INTEGER, ZTIMEZONEOFFSET INTEGER, ZTIMEZONENAME VARCHAR, ZORIGINALFILENAME VARCHAR)`)
+		ZSAVEDASSETTYPE INTEGER, ZTRASHEDSTATE INTEGER, ZDATECREATED TIMESTAMP, ZADDEDDATE TIMESTAMP, ZDURATION FLOAT, ZDIRECTORY VARCHAR, ZFILENAME VARCHAR, ZUUID VARCHAR, ZADJUSTMENTSSTATE INTEGER)`)
+	run(`CREATE TABLE ZADDITIONALASSETATTRIBUTES (Z_PK INTEGER PRIMARY KEY, ZASSET INTEGER, ZORIGINALFILESIZE INTEGER, ZTIMEZONEOFFSET INTEGER, ZTIMEZONENAME VARCHAR, ZORIGINALFILENAME VARCHAR, ZPTPTRASHEDSTATE INTEGER)`)
 	flag := func(b bool) int {
 		if b {
 			return 1
@@ -181,8 +192,8 @@ func photosList(root string, shots []Shot) error {
 		if !s.Added.IsZero() {
 			added = float64(s.Added.UnixMilli())/1000 - 978307200
 		}
-		run("INSERT INTO ZASSET VALUES (?,3,1,?,0,?,?,3,?,?,?,?,?,?,?)", i+1, flag(s.Hidden), flag(s.Video), sub, flag(s.Trashed), when, added, s.Seconds, dir, s.Name, fmt.Sprintf("UUID-%d", i))
-		run("INSERT INTO ZADDITIONALASSETATTRIBUTES VALUES (?,?,?,?,?,?)", i+1, i+1, s.Size, s.Zone, "Asia/Seoul", origin)
+		run("INSERT INTO ZASSET VALUES (?,3,1,?,0,?,?,3,?,?,?,?,?,?,?,?)", i+1, flag(s.Hidden), flag(s.Video), sub, flag(s.Trashed), when, added, s.Seconds, dir, s.Name, uuid(i), 2*flag(s.Edited > 0))
+		run("INSERT INTO ZADDITIONALASSETATTRIBUTES VALUES (?,?,?,?,?,?,?)", i+1, i+1, s.Size, s.Zone, "Asia/Seoul", origin, s.Tried)
 	}
 	if err != nil {
 		return err
@@ -201,6 +212,9 @@ func photosList(root string, shots []Shot) error {
 	}
 	return nil
 }
+
+// uuid 는 i 번째 사진의 고유 번호다.
+func uuid(i int) string { return fmt.Sprintf("%08X-1A2B-4C3D-8E4F-%012X", 0xA0000000+i*7919, i+1) }
 
 // thumb 은 사진 앱이 만들어 두는 작은 사진이다.
 func thumb(name string, seed int, s Shot) error {
@@ -325,5 +339,27 @@ func Album(n, months int) []Shot {
 			out = append(out, s)
 		}
 	}
+	return out
+}
+
+// Odd 는 케이블로 지우기 까다로운 것들이다: 받은 사진과 동영상, 첫 장면 그림이 딸린 편집한 동영상(own 개), PC 에 보여 주지 않는 사진(2개).
+func Odd(at time.Time, own int) []Shot {
+	var out []Shot
+	add := func(s Shot) {
+		n := len(out)
+		s.Dir, s.Taken, s.Zone, s.Thumb, s.Sparse = "108APPLE", at.Add(time.Duration(n)*97*time.Minute), 9*3600, true, true
+		s.Added = s.Taken.Add(29*time.Hour + 13*time.Second)
+		s.Name = fmt.Sprintf("IMG_%04d%s", 8001+n, s.Name)
+		out = append(out, s)
+	}
+	for i := range own {
+		add(Shot{Name: ".MP4", Origin: fmt.Sprintf("바다 %d & 파도.mp4", i), Size: 9e6 + i, Video: true, Seconds: 7 + float64(i), Edited: 5e6 + i, Cover: 300000 + i, Once: true, Tried: []int{0, 11}[i%2]})
+	}
+	for i := range 4 {
+		add(Shot{Name: ".JPG", Origin: fmt.Sprintf("KakaoTalk_%d.jpg", i), Size: 800000 + i, Tried: i % 2})
+	}
+	add(Shot{Name: ".MOV", Origin: "받은 영상.mov", Size: 7e6, Video: true, Seconds: 5, Edited: 4e6})
+	add(Shot{Name: ".HEIC", Size: 1.2e6, Absent: true})
+	add(Shot{Name: ".HEIC", Size: 1.3e6, Absent: true})
 	return out
 }

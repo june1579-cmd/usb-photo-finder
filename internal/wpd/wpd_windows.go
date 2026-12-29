@@ -5,6 +5,7 @@ package wpd
 import (
 	"context"
 	"errors"
+	"fmt"
 	"runtime"
 	"strings"
 	"syscall"
@@ -50,6 +51,7 @@ var (
 	objectFile      = key{objectGroup, 12}
 	objectCreated   = key{objectGroup, 18}
 	objectModified  = key{objectGroup, 19}
+	objectKeywords  = key{objectGroup, 15}
 	objectAuthored  = key{objectGroup, 20}
 	objectCanDelete = key{objectGroup, 26}
 
@@ -258,7 +260,7 @@ func Open(id string) (s *Session, err error) {
 	if s.keys, err = create(&clsidKeys, &iidKeys); err != nil {
 		return
 	}
-	for _, k := range []*key{&objectFile, &objectName, &objectType, &objectSize, &objectCreated, &objectModified, &objectAuthored, &objectCanDelete} {
+	for _, k := range []*key{&objectFile, &objectName, &objectType, &objectSize, &objectCreated, &objectModified, &objectAuthored, &objectCanDelete, &objectKeywords} {
 		if _, err = s.keys.call(5, uintptr(unsafe.Pointer(k))); err != nil {
 			return
 		}
@@ -376,12 +378,13 @@ func (o *com) object(id, folder string) (Object, windows.GUID) {
 	if _, err := o.call(24, uintptr(unsafe.Pointer(&objectCanDelete)), uintptr(unsafe.Pointer(&yes))); err == nil {
 		x.CanDelete = yes != 0
 	}
+	x.Tag = parseTag(o.text(&objectKeywords))
 	kind := o.guid(&objectType)
 	x.Dir = kind == typeFolder || kind == typeFunctional
 	return x, kind
 }
 
-// Walk 은 아이폰 안의 모든 파일을 each 에 넘긴다. enter 가 거짓이면 그 폴더는 들어가지 않는다.
+// Walk 은 아이폰 안의 모든 파일을 each 에 넘긴다. enter 가 거짓이면 그 폴더는 들어가지 않는다. 이름조차 알 수 없는 것은 빈 이름으로 넘긴다.
 func (s *Session) Walk(ctx context.Context, enter func(folder string) bool, each func(Object)) error {
 	var visit func(id, name string, level int) error
 	visit = func(id, name string, level int) error {
@@ -402,6 +405,7 @@ func (s *Session) Walk(ctx context.Context, enter func(folder string) bool, each
 				if Lost(err) || err == AccessDenied {
 					return err
 				}
+				each(Object{ID: child, Folder: name})
 				continue
 			}
 			x, kind := v.object(child, name)
@@ -413,13 +417,30 @@ func (s *Session) Walk(ctx context.Context, enter func(folder string) bool, each
 						return err
 					}
 				}
-			case x.Name != "":
+			default:
 				each(x)
 			}
 		}
 		return nil
 	}
 	return visit("DEVICE", "", 0)
+}
+
+// Tag 는 파일의 꼬리표를 휴대폰에 바로 묻는다. Windows 가 목록과 함께 주지 않을 때 쓴다.
+func (s *Session) Tag(id string) (Tag, error) {
+	var handle uint32
+	if n, _ := fmt.Sscanf(id, "o%X", &handle); n != 1 || handle == 0 || handle == allObjects {
+		return Tag{}, Unsupported
+	}
+	b, err := s.MTP(opObjectInfo, []uint32{handle}, 1<<20)
+	if err != nil {
+		return Tag{}, err
+	}
+	_, words, ok := parseInfo(b)
+	if !ok {
+		return Tag{}, Unsupported
+	}
+	return parseTag(words), nil
 }
 
 // Delete 는 파일들을 지우고, 하나하나의 결과를 돌려준다.

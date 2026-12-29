@@ -65,6 +65,8 @@ Click "Delete from iPhone" (or Galaxy) after moving, or open Moved and choose wh
 - Only files that were read back from the drive and matched the original can be deleted.
 - You click the button and confirm once more. Nothing is ever deleted by itself.
 - If there is any doubt that a photo is the same one, or its edited version was not copied, it stays on the phone.
+- The iPhone does not delete trimmed or edited videos when a PC asks it to.
+  MoveBox marks them "Delete in Photos" and shows how to delete them all at once in the Photos app.
 - Photos deleted from a PC do not go to Recently Deleted or the Gallery trash. They cannot be recovered on the phone.
 - With iCloud Photos on, Apple does not allow deleting from a PC. Turn it off or delete on the iPhone.
 - Afterwards, the copy on your drive is the only one. Keep a second copy of anything important.
@@ -78,8 +80,8 @@ Troubleshooting
   For an iPhone, open Apple Devices. For a Galaxy, choose File transfer in the USB notification.
 - The drive is not listed: click the drive name at the top right, then "Choose a folder".
 - Videos over 4GB are not moved: the drive uses FAT32. Format it as exFAT. (Formatting erases the drive, so copy its files first.)
-- Some photos could not be deleted from an iPhone: plug the cable in again and retry. If they are still there,
-  set Settings > Apps > Photos > Transfer to Mac or PC to Keep Originals and try again.
+- Some photos could not be deleted from an iPhone: the last screen lists when each was taken and why it stayed.
+  If it says to plug the cable in again, do that and delete once more. Delete the rest in the Photos app on the iPhone.
 - Anything else: movebox_log.txt next to the program records what happened.
 
 

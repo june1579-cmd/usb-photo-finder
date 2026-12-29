@@ -34,7 +34,8 @@ type handset interface {
 	Read(temp string, progress library.Progress, log func(string, ...any)) (*library.Library, error)
 	Picture(it *library.Item, busy bool) ([]byte, string, error)
 	Erase(ctx context.Context, all, items []*library.Item, safe func(*library.Item) bool, progress erase.Progress, log func(string, ...any)) (erase.Result, error)
-	Ready() error // 다시 꽂은 뒤 이어서 옮길 채비를 한다
+	Refuses(all []*library.Item) bool // 편집한 동영상을 케이블로는 지우지 않는 휴대폰인지
+	Ready() error                     // 다시 꽂은 뒤 이어서 옮길 채비를 한다
 	Close()
 }
 
@@ -46,6 +47,7 @@ type tally struct{ phone, file, none atomic.Int32 }
 type iphone struct {
 	*apple.Phone
 	count  *tally
+	learnt atomic.Bool // 편집한 동영상을 지워 보고, 지워지지 않는 것을 알았다
 	mu     sync.Mutex
 	thumbs *apple.AFC
 	tried  time.Time
@@ -103,7 +105,15 @@ func (p *iphone) Ready() error {
 }
 
 func (p *iphone) Erase(ctx context.Context, all, items []*library.Item, safe func(*library.Item) bool, progress erase.Progress, log func(string, ...any)) (erase.Result, error) {
-	return erase.Run(ctx, p.Phone, all, items, safe, progress, log)
+	r, err := erase.Run(ctx, p.Phone, all, items, safe, p.Refuses(all), progress, log)
+	if r.Count(erase.Covered) > 0 {
+		p.learnt.Store(true)
+	}
+	return r, err
+}
+
+func (p *iphone) Refuses(all []*library.Item) bool {
+	return p.learnt.Load() || erase.Refuses(p.Version, all)
 }
 
 func (p *iphone) Close() {
@@ -218,6 +228,8 @@ func (p *galaxy) Read(_ string, progress library.Progress, _ func(string, ...any
 }
 
 func (p *galaxy) Ready() error { return p.Again() }
+
+func (p *galaxy) Refuses([]*library.Item) bool { return false }
 
 func (p *galaxy) Erase(ctx context.Context, _, items []*library.Item, safe func(*library.Item) bool, progress erase.Progress, log func(string, ...any)) (erase.Result, error) {
 	return p.Phone.Erase(ctx, items, safe, progress, log)

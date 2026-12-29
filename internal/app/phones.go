@@ -248,21 +248,21 @@ func (a *App) read(h handset) error {
 	if err != nil {
 		return err
 	}
-	photos, videos, edited, live, unseen := 0, 0, 0, 0, 0
+	photos, videos, edited, live, unseen, own := 0, 0, 0, 0, 0, 0
 	sum := libraryInfo{Count: len(lib.Items), Trashed: lib.Trashed, CloudOnly: lib.CloudOnly, ByList: lib.ByList}
 	for _, it := range lib.Items {
 		sum.Bytes += it.Size
 		for _, c := range []struct {
 			on bool
 			n  *int
-		}{{it.Hidden, &sum.Hidden}, {it.Video, &videos}, {!it.Video, &photos}, {it.Edited, &edited}, {it.Live, &live}, {it.Unseen, &unseen}} {
+		}{{it.Hidden, &sum.Hidden}, {it.Video, &videos}, {!it.Video, &photos}, {it.Edited, &edited}, {it.Live, &live}, {it.Unseen, &unseen}, {it.Cover(), &own}} {
 			if c.on {
 				*c.n++
 			}
 		}
 	}
-	a.log.Printf("목록: 사진 %d · 동영상 %d · %s · 라이브 %d · 편집 %d(볼 수 없는 것 %d) · 숨김 %d · 지운 항목 %d · iCloud 에만 %d · 사진 앱 목록 %v (%v) · %.1f초",
-		photos, videos, size(sum.Bytes), live, edited, unseen, sum.Hidden, sum.Trashed, sum.CloudOnly, lib.ByList, lib.ListErr, time.Since(began).Seconds())
+	a.log.Printf("목록: 사진 %d · 동영상 %d · %s · 라이브 %d · 편집 %d(볼 수 없는 것 %d, 첫 장면 그림이 딸린 동영상 %d) · 숨김 %d · 지운 항목 %d · iCloud 에만 %d · 사진 앱 목록 %v (%v) · %.1f초",
+		photos, videos, size(sum.Bytes), live, edited, unseen, own, sum.Hidden, sum.Trashed, sum.CloudOnly, lib.ByList, lib.ListErr, time.Since(began).Seconds())
 	a.mu.Lock()
 	a.phone, a.lib, a.moved, a.ledger, a.reread = h, lib, nil, nil, false
 	sum.V = int(time.Now().UnixMilli() % 1e9)

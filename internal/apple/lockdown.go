@@ -106,7 +106,8 @@ func Open(d Device) (*Phone, error) {
 }
 
 // Usage 는 저장 공간이다. 아이폰의 설정 화면은 필요할 때 iOS 가 스스로 비울 수 있는 자리까지 남은 것으로 치므로 그 값을 쓴다.
-// 파일 창구가 말하는 남은 자리(Space)에는 그것이 빠져 있어 설정 화면보다 훨씬 적게 보일 때가 있다.
+// 파일 창구가 말하는 남은 자리(Space)에는 그것이 빠져 있어 설정 화면보다 적게 보인다.
+// TotalDataAvailable 은 이름과 달리 남은 자리가 아니다. 거의 찬 아이폰(iOS 26)에서도 225GB 라고 답했다.
 func (p *Phone) Usage() (total, free int64, all map[string]int64, err error) {
 	l, err := p.session()
 	if err != nil {
@@ -127,7 +128,9 @@ func (p *Phone) Usage() (total, free int64, all map[string]int64, err error) {
 		}
 	}
 	total = all["TotalDiskCapacity"]
-	free = max(all["AmountRestoreAvailable"], all["TotalDataAvailable"], all["AmountDataAvailable"])
+	if free = max(all["AmountRestoreAvailable"], all["AmountDataAvailable"]); free <= 0 {
+		free = all["TotalDataAvailable"]
+	}
 	if total <= 0 || free <= 0 || free > total {
 		return 0, 0, all, fail(Broken, nil, "저장 공간의 답을 알 수 없음")
 	}

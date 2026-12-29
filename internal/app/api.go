@@ -18,6 +18,8 @@ const (
 	flagEdited
 	flagHidden
 	flagShot
+	flagOwn    // 아이폰이 케이블로는 지우지 않는 것. 사진 앱에서 직접 지워야 한다
+	flagMarked // 사진 앱의 '편집됨' 필터에 나오는 것
 )
 
 type request struct {
@@ -146,16 +148,18 @@ func reply(w http.ResponseWriter, body []byte, err error) {
 // items 는 목록 전체를 짧은 줄로 넘긴다: [이름, 표시, 찍은 시각(초), 크기, 길이(초)]
 func (a *App) items(w http.ResponseWriter, _ *http.Request) {
 	a.mu.Lock()
-	lib, v := a.lib, 0
+	lib, h, v := a.lib, a.phone, 0
 	if a.st.Library != nil {
 		v = a.st.Library.V
 	}
+	own := h != nil && lib != nil && h.Refuses(lib.Items)
 	a.mu.Unlock()
 	rows := [][5]any{}
 	if lib != nil {
 		for _, it := range lib.Items {
 			f := 0
-			for flag, on := range map[int]bool{flagVideo: it.Video, flagLive: it.Live, flagEdited: it.Edited, flagHidden: it.Hidden, flagShot: it.Shot} {
+			for flag, on := range map[int]bool{flagVideo: it.Video, flagLive: it.Live, flagEdited: it.Edited, flagHidden: it.Hidden, flagShot: it.Shot,
+				flagOwn: own && it.Cover(), flagMarked: it.Marked || it.Edited} {
 				if on {
 					f |= flag
 				}
