@@ -58,7 +58,11 @@ type Phone struct {
 	Sent      int64
 	MaxFlight int64 // 동시에 처리하던 요청의 최댓값
 
+	Wireless bool       // Wi-Fi 연결을 받는지
+	Backup   BackupPlan // 전체 백업을 어떻게 할지
+
 	flight   int64
+	heard    map[net.Conn]map[string]bool // 알림을 듣는 연결들
 	cert     []byte
 	key      []byte
 	tls      *tls.Config
@@ -225,13 +229,13 @@ func (p *Phone) mux(c net.Conn) error {
 					return err
 				}
 				if service == "lockdown" {
-					return p.lockdown(c)
+					return p.lockdown(c, false)
 				}
 				t := tls.Server(c, p.tls)
 				if err = t.Handshake(); err != nil {
 					return err
 				}
-				return p.afc(t)
+				return p.serve(service, t)
 			}
 		default:
 			err = result(1)
@@ -242,7 +246,7 @@ func (p *Phone) mux(c net.Conn) error {
 	}
 }
 
-func (p *Phone) lockdown(c net.Conn) error {
+func (p *Phone) lockdown(c net.Conn, air bool) error {
 	session := false
 	for {
 		var n [4]byte
@@ -267,7 +271,7 @@ func (p *Phone) lockdown(c net.Conn) error {
 			r["Type"] = "com.apple.mobile.lockdown"
 		case "GetValue":
 			values := map[string]any{"DeviceName": get(p, func(p *Phone) string { return p.Name }), "ProductVersion": get(p, func(p *Phone) string { return p.Version }), "ProductType": "iPhone14,2",
-				"DeviceClass": "iPhone", "UniqueDeviceID": UDID, "BuildVersion": "25B77", "ProductName": "iPhone OS"}
+				"DeviceClass": "iPhone", "UniqueDeviceID": UDID, "BuildVersion": "25B77", "ProductName": "iPhone OS", "SerialNumber": "F2LTEST", "PhoneNumber": "+82 10-0000-0000"}
 			if m.Domain == "com.apple.disk_usage" {
 				p.Set(func(p *Phone) {
 					if p.Purgeable < 0 {
@@ -277,6 +281,10 @@ func (p *Phone) lockdown(c net.Conn) error {
 					r["Domain"], r["Value"] = m.Domain, map[string]any{"TotalDiskCapacity": p.Total, "TotalDataCapacity": p.Total - 12e9, "TotalDataAvailable": p.Total - 30e9, // 진짜 아이폰(iOS 26)도 남은 자리와 상관없는 값을 답한다
 						"AmountDataAvailable": p.Free - 200<<20, "AmountRestoreAvailable": p.Free + p.Purgeable, "CalculateDiskUsage": "OkilyDokily", "NANDInfo": []byte{1, 0, 0, 0}}
 				})
+			} else if m.Domain == "com.apple.mobile.wireless_lockdown" {
+				r["Key"], r["Value"] = m.Key, get(p, func(p *Phone) bool { return p.Wireless })
+			} else if m.Domain != "" {
+				r["Error"] = "MissingValue"
 			} else if m.Key == "" {
 				r["Value"] = values
 			} else if v, ok := values[m.Key]; ok {
@@ -297,14 +305,26 @@ func (p *Phone) lockdown(c net.Conn) error {
 				r["Error"] = "SessionInactive"
 			case get(p, func(p *Phone) bool { return p.IsLocked }) && len(m.EscrowBag) == 0:
 				r["Error"] = "PasswordProtected"
-			case m.Service != "com.apple.afc":
+			case !known[m.Service]:
 				r["Error"] = "InvalidService"
+			case air:
+				port, err := p.open(m.Service)
+				if err != nil {
+					return err
+				}
+				r["Service"], r["Port"], r["EnableServiceSSL"] = m.Service, port, true
 			default:
 				p.Set(func(p *Phone) {
 					port := 49152 + len(p.ports)%16000
 					p.ports[port] = m.Service
 					r["Service"], r["Port"], r["EnableServiceSSL"] = m.Service, port, true
 				})
+			}
+		case "SetValue":
+			if m.Domain != "com.apple.mobile.wireless_lockdown" || !session {
+				r["Error"] = "SetProhibited"
+			} else {
+				p.Set(func(p *Phone) { p.Wireless = true })
 			}
 		case "StopSession", "ValidatePair":
 		default:
@@ -417,6 +437,9 @@ func (p *Phone) afc(c net.Conn) error {
 			p.Set(func(p *Phone) { total, free = p.Total, p.Free })
 			return reply(n, 2, nil, list("Model", "iPhone14,2", "FSTotalBytes", strconv.FormatInt(total, 10), "FSFreeBytes", strconv.FormatInt(free, 10), "FSBlockSize", "4096"))
 		case 13:
+			if len(head) > 9 && u64(head) == 2 && string(head[8:len(head)-1]) == "/com.apple.itunes.lock_sync" { // 동기화 자리
+				return reply(n, 14, binary.LittleEndian.AppendUint64(nil, 1<<40), nil)
+			}
 			if len(head) < 9 || u64(head) != 1 { // 이 프로그램은 읽기로만 연다
 				return status(n, 10)
 			}
@@ -439,6 +462,11 @@ func (p *Phone) afc(c net.Conn) error {
 			})
 			fmu.Unlock()
 			return reply(n, 14, binary.LittleEndian.AppendUint64(nil, h), nil)
+		case 0x1B:
+			if len(head) < 16 || u64(head) != 1<<40 {
+				return status(n, 7)
+			}
+			return status(n, 0)
 		case 15, 0x27:
 			if op == 0x27 && get(p, func(p *Phone) bool { return p.NoReadAt }) {
 				return status(n, 15)

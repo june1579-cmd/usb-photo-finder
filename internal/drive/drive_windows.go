@@ -349,3 +349,20 @@ func Kind(err error) string {
 	}
 	return ""
 }
+
+// Space 는 이 자리가 있는 드라이브의 크기와 남은 자리다. 연결되어 있지 않으면 0 이다.
+func Space(path string) (total, free int64) {
+	vol := filepath.VolumeName(path)
+	if vol == "" {
+		return 0, 0
+	}
+	p, err := windows.UTF16PtrFromString(vol + `\`)
+	if err != nil {
+		return 0, 0
+	}
+	var avail, all uint64
+	if windows.GetDiskFreeSpaceEx(p, &avail, &all, nil) != nil {
+		return 0, 0
+	}
+	return int64(all), int64(avail)
+}

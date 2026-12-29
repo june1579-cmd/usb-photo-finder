@@ -15,7 +15,8 @@ import (
 	"movebox/internal/phone"
 )
 
-const lockdownPort = 62078
+// LockdownPort 는 관리 창구의 자리다. 시험할 때만 바꾼다.
+var LockdownPort = 62078
 
 // Phone 은 신뢰까지 마친 아이폰이다. 여러 고루틴에서 함께 써도 된다.
 type Phone struct {
@@ -190,7 +191,7 @@ func (p *Phone) session() (*lockdown, error) {
 }
 
 func (p *Phone) openSession(old bool) (*lockdown, error) {
-	c, err := connect(p.Device.ID, lockdownPort)
+	c, err := p.Device.connect(LockdownPort)
 	if err != nil {
 		return nil, err
 	}
@@ -235,7 +236,7 @@ func (p *Phone) service(name string) (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	c, err := connect(p.Device.ID, r.Port)
+	c, err := p.Device.connect(r.Port)
 	if err != nil || !r.EnableServiceSSL {
 		return c, err
 	}
@@ -246,7 +247,7 @@ func (p *Phone) service(name string) (net.Conn, error) {
 	if err = l.ask("StartService", want, &r); err != nil { // 옛 방식으로 한 번 더
 		return nil, err
 	}
-	if c, err = connect(p.Device.ID, r.Port); err != nil {
+	if c, err = p.Device.connect(r.Port); err != nil {
 		return nil, err
 	}
 	return p.secure(c, true)

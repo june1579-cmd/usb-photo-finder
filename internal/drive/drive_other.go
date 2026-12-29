@@ -7,6 +7,8 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -67,4 +69,21 @@ func Kind(err error) string {
 		return "toobig"
 	}
 	return ""
+}
+
+// Space 는 이 자리가 있는 드라이브의 크기와 남은 자리다.
+func Space(path string) (total, free int64) {
+	for _, d := range Fake {
+		if abs, err := filepath.Abs(d.Root); err == nil && (path == d.Root || path == abs || strings.HasPrefix(path, d.Root+string(filepath.Separator)) || strings.HasPrefix(path, abs+string(filepath.Separator))) {
+			if _, err := os.Stat(d.Root); err != nil {
+				return 0, 0
+			}
+			return d.Total, d.Free
+		}
+	}
+	var st syscall.Statfs_t
+	if syscall.Statfs(path, &st) != nil {
+		return 0, 0
+	}
+	return int64(st.Blocks) * int64(st.Bsize), int64(st.Bavail) * int64(st.Bsize)
 }

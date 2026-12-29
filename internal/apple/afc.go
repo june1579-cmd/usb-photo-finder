@@ -26,6 +26,7 @@ const (
 	opOpened     = 0x0E
 	opRead       = 0x0F
 	opClose      = 0x14
+	opLock       = 0x1B // 동기화 자리 맡기
 	opHash       = 0x1D // 아이폰이 스스로 계산하는 SHA-1
 	opReadAt     = 0x27
 )
@@ -513,3 +514,18 @@ func (f *File) ReadAt(p []byte, off int64) (int, error) {
 
 // Close 는 파일을 닫는다.
 func (f *File) Close() { f.a.CloseCall(f.handle) }
+
+// openLock 은 동기화 자리를 나타내는 파일을 연다. 내용은 건드리지 않는다.
+func (a *AFC) openLock(path string) (uint64, error) {
+	c, err := a.send(opOpen, append(words(2), cstring(path)...), nil)
+	if err != nil {
+		return 0, err
+	}
+	return c.Handle()
+}
+
+// lock 은 그 자리를 맡거나(2|4) 놓는다(8|4). 다른 프로그램이 맡고 있으면 오류다.
+func (a *AFC) lock(handle uint64, how uint64) error {
+	_, err := a.do(opLock, words(handle, how))
+	return err
+}

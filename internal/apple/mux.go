@@ -107,10 +107,11 @@ func muxAsk(c net.Conn, message map[string]any, out any) error {
 	return nil
 }
 
-// Device 는 케이블로 연결된 아이폰(아이패드) 하나다.
+// Device 는 케이블로 연결된 아이폰(아이패드) 하나다. Address 가 있으면 케이블이 아니라 같은 Wi-Fi 로 부른다.
 type Device struct {
-	ID   int
-	UDID string
+	ID      int
+	UDID    string
+	Address string
 }
 
 // Devices 는 케이블로 연결된 기기들을 돌려준다. 와이파이로만 보이는 기기는 느려서 뺀다.
@@ -185,14 +186,17 @@ func readPair(udid string) (*pairRecord, error) {
 }
 
 // connect 는 아이폰 안의 창구 하나에 연결한다.
-func connect(device, port int) (net.Conn, error) {
+func (d Device) connect(port int) (net.Conn, error) {
+	if d.Address != "" {
+		return d.air(port)
+	}
 	c, err := dial()
 	if err != nil {
 		return nil, err
 	}
 	var reply struct{ Number int }
 	swapped := (port&0xFF)<<8 | port>>8&0xFF
-	if err = muxAsk(c, map[string]any{"MessageType": "Connect", "DeviceID": device, "PortNumber": swapped}, &reply); err != nil {
+	if err = muxAsk(c, map[string]any{"MessageType": "Connect", "DeviceID": d.ID, "PortNumber": swapped}, &reply); err != nil {
 		c.Close()
 		return nil, err
 	}
