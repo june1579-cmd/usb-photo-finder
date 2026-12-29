@@ -169,7 +169,7 @@ func (s *Session) Alive() bool {
 	if err == nil || Answered(err) {
 		return true
 	}
-	if Gone(err) {
+	if err != Unsupported && err != NotImpl { // 목록은 빠진 뒤에도 Windows 가 외워 둔 것으로 답하므로 믿을 수 없다
 		return false
 	}
 	_, err = s.children("DEVICE")

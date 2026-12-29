@@ -59,6 +59,8 @@ const (
 	DeviceGone   HRESULT = 0x8007001F // 작동하지 않는 장치
 	NotConnected HRESULT = 0x8007048F // 연결되지 않은 장치
 	NoDevice     HRESULT = 0x80070037 // 더 이상 쓸 수 없는 자원
+	Vanished     HRESULT = 0x800701B1 // 없는 장치. 파일을 읽는 도중에 케이블을 뽑으면 이것이 온다
+	Aborted      HRESULT = 0x800703E3 // 하던 일이 취소됨. 파일을 여는 도중에 뽑으면 이것이 온다
 	SemTimeout   HRESULT = 0x80070079 // 답이 없음
 	Unsupported  HRESULT = 0x80070032
 	NotImpl      HRESULT = 0x80004001
@@ -71,7 +73,7 @@ const (
 // Gone 은 휴대폰과의 연결이 끊겨서 난 오류인지 본다.
 func Gone(err error) bool {
 	h, ok := err.(HRESULT)
-	return ok && (h == DeviceGone || h == NotConnected || h == NoDevice || h == SemTimeout || h == 0x800703E3 || h == 0x80070016 || h == 0x80070015 || h == NotOpen)
+	return ok && (h == DeviceGone || h == NotConnected || h == NoDevice || h == SemTimeout || h == Vanished || h == Aborted || h == 0x80070016 || h == 0x80070015 || h == NotOpen)
 }
 
 // Answered 는 휴대폰이 그렇게 답해서 난 오류인지 본다. 그렇다면 연결은 살아 있다. MTP 답은 0x8004 뒤에 붙어 온다.
