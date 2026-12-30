@@ -73,7 +73,8 @@ function cloud() {
   if (code && Date.now() - codeAt > 9 * 60e3) { codeAt = Date.now(); showCode(); }
   show($('clCode'), !!code); show($('clCodeClose'), !!code);
   const [top, steps, foot] = code ? L.clJoin : L.clAbout;
-  put($('clSideTitle'), top); put($('clSideNote'), foot);
+  const behind = !!code && c.behind;
+  put($('clSideTitle'), top); put($('clSideNote'), behind ? L.clBehind : foot); $('clSideNote').classList.toggle('bad', behind);
   if ($('clSteps').dataset.of !== top) {
     $('clSteps').dataset.of = top;
     $('clSteps').className = code ? '' : 'plain-list';

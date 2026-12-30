@@ -32,6 +32,8 @@ final class SignTests: XCTestCase {
         let p = Place.read(link: link)!
         XCTAssertEqual(p.name, "가게 PC"); XCTAssertEqual(p.at, ["192.168.0.10:28460"]); XCTAssertEqual(p.secret, "s3cret")
         XCTAssertNil(Place.read(link: "movebox://pair?d=x")); XCTAssertNil(Place.read(link: "https://example.com"))
+        func named(_ n: String) -> String { Place.read(link: "movebox://pair?d=" + (try! JSONSerialization.data(withJSONObject: ["v": 1, "t": "pc", "i": "a", "k": "k", "s": "s", "n": n])).base64url)!.name }
+        XCTAssertEqual(named("내 PC\n\n안심하고 '연결'을 누르세요"), "내 PC  안심하고 '연결'을 누르세요"); XCTAssertEqual(named(" \u{202E}\n "), "PC"); XCTAssertEqual(named(String(repeating: "가", count: 500)).count, 40)
         XCTAssertFalse(String(decoding: try! JSONEncoder().encode(p), as: UTF8.self).contains("s3cret"))
         let h = Place.hub(" https://huggingface.co/buckets/HONG/movebox ", key: "HFAKx", secret: " y ")!
         XCTAssertEqual(h.at, ["https://hong.s3.hf.co"]); XCTAssertEqual(h.bucket, "movebox"); XCTAssertEqual(h.secret, "y")

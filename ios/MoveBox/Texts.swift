@@ -76,6 +76,11 @@ enum Say {
         }
     }
 
+    /// QR 로 연결하다가 안 되었을 때.
+    static func joining(_ e: Error) -> (title: String, text: String) {
+        e as? Trouble == .denied ? (t("이미 썼거나 기한이 지난 코드입니다", "This code was already used or has expired"), t("PC에서 '아이폰 추가'를 눌러 새 코드를 띄워 주세요.", "Choose Add an iPhone on the PC for a new one.")) : problem(e, pc: true)
+    }
+
     static func problem(_ e: Error, pc: Bool) -> (title: String, text: String) {
         if let x = e as? Trouble { return trouble(x, pc: pc) }
         return (t("지금은 할 수 없습니다", "That didn’t work"), e.localizedDescription)

@@ -76,7 +76,32 @@ struct Root: View {
             tab = 1
             m.arrived.append(u)
         } else if let p = Place.read(link: u.absoluteString) {
-            Task { do { try await m.add(p); tab = 2 } catch { m.say(error as? Trouble == .denied ? Trouble.odd(0, t("기한이 지난 코드입니다", "This code has expired")) : error, m.spots.first { $0.id == p.id }) } }
+            Task { // 카메라로 찍은 QR 만 이리로 오는 것이 아니다. 웹사이트나 문자의 링크일 수도 있으므로, 사진이 남의 PC 로 가지 않게 먼저 묻는다
+                guard await Ask.over(t("이 PC에 연결할까요?", "Connect to this PC?"), t("'\(p.name)'\n\n연결하면 이 아이폰의 사진, 동영상과 연락처가 그 PC로 갑니다. 내 PC 화면의 코드를 방금 직접 찍은 것이 아니면 취소하세요.", "“\(p.name)”\n\nPhotos, videos and contacts on this iPhone will go to that PC. Cancel unless you have just scanned the code on your own PC."), yes: t("연결", "Connect")) else { return }
+                do { try await m.add(p); tab = 2 } catch { let x = Say.joining(error); m.say(x.title, x.text) }
+            }
+        }
+    }
+}
+
+/// 어떤 화면이 떠 있어도 그 위에 묻는다.
+@MainActor
+enum Ask {
+    static func over(_ title: String, _ text: String, yes: String) async -> Bool {
+        var top: UIViewController?
+        for _ in 0..<100 { // 이 일로 앱이 막 켜졌으면 화면이 나올 때까지 기다린다
+            top = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first { $0.activationState == .foregroundActive }?.keyWindow?.rootViewController
+            while let up = top?.presentedViewController, !up.isBeingDismissed { top = up }
+            if let v = top, v.viewIfLoaded?.window != nil, !(v is UIAlertController), !v.isBeingPresented { break }
+            top = nil
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        guard let top else { return false }
+        return await withCheckedContinuation { c in
+            let a = UIAlertController(title: title, message: text, preferredStyle: .alert)
+            a.addAction(UIAlertAction(title: t("취소", "Cancel"), style: .cancel) { _ in c.resume(returning: false) })
+            a.addAction(UIAlertAction(title: yes, style: .default) { _ in c.resume(returning: true) })
+            top.present(a, animated: true)
         }
     }
 }

@@ -4,8 +4,8 @@ on:
   push:
     branches: [movebox, cloud]
     paths: ["ios/**", "cmd/cloudserver/**", "internal/cloud/**", ".github/workflows/iphone.yml"]
-permissions:
-  contents: write
+permissions: # 만들고 시험하는 동안에는 저장소에 아무것도 쓰지 못한다. 올리는 일은 맨 아래의 release 만 한다
+  contents: read
 concurrency:
   group: iphone-${{ github.ref }}
   cancel-in-progress: true
@@ -14,8 +14,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with: { go-version-file: go.mod }
       - run: |
           mkdir -p tools
@@ -28,7 +28,7 @@ jobs:
           sudo apt-get install -y -qq ffmpeg > /dev/null
           pip install --break-system-packages -q pillow pillow-heif
           python3 ios/Trial/media.py tools/media
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with: { name: tools, path: tools, retention-days: 1 }
   build:
     needs: tools
@@ -36,8 +36,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with: { name: tools, path: tools }
       - name: 준비
         run: |
@@ -49,14 +49,21 @@ jobs:
         run: bash ios/ci.sh build-tests
       - name: 설치 파일
         run: bash ios/ci.sh ipa
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with: { name: "MoveBox-ipa-${{ matrix.os }}", path: ios/build/out/MoveBox.ipa, retention-days: 14, compression-level: 0 }
-      - name: 내려받기에 올리기
-        if: github.ref == 'refs/heads/movebox' && matrix.os == 'macos-15'
-        uses: softprops/action-gh-release@v2
-        with: { tag_name: movebox-latest, files: ios/build/out/MoveBox.ipa }
       - name: 가상 아이폰에서 시험
         run: bash ios/ci.sh test
       - if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with: { name: "logs-${{ matrix.os }}", path: "ios/build/out/logs\nios/build/out/shots", retention-days: 5 }
+  release: # 시험을 모두 지난 것만, movebox 갈래에서만 올린다
+    needs: build
+    if: github.ref == 'refs/heads/movebox'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: { contents: write }
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with: { name: MoveBox-ipa-macos-15, path: got }
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with: { tag_name: movebox-latest, files: got/MoveBox.ipa }

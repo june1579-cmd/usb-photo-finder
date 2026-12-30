@@ -23,16 +23,26 @@ import (
 )
 
 // 연결을 허락한 아이폰마다 열쇠가 하나씩 있다. 열쇠는 이 PC 의 사용자 폴더에만 둔다.
+//
+// QR 에 든 것은 그 열쇠가 아니라 열쇠를 받아 가는 표다. 먼저 찍은 아이폰 한 대가 표로 제 열쇠를 받아 가고, 그 열쇠로 한 번 들어오면 표는 없어진다.
+// 그래서 누가 화면의 QR 을 몰래 찍어 두었어도, 연결을 마친 뒤에는 그것으로 들어올 수 없다.
 
 // Key 는 아이폰 한 대의 열쇠다.
 type Key struct {
 	ID     string `json:"id"`
 	Secret string `json:"secret"`
 	Name   string `json:"name"`   // 아이폰의 이름
-	Device string `json:"device"` // 앱이 스스로 정한 번호. 비어 있으면 아직 아무도 쓰지 않은 QR 이다
+	Device string `json:"device"` // 앱이 스스로 정한 번호
 	Made   int64  `json:"made"`
 	Seen   int64  `json:"seen"`
-	Way    string `json:"way"` // 마지막으로 연결한 길: lan, out
+	Way    string `json:"way"`             // 마지막으로 연결한 길: lan, out
+	Offer  bool   `json:"offer,omitempty"` // QR 에 든 표. 제 열쇠를 받아 가는 데에만 쓴다
+	From   string `json:"from,omitempty"`  // 이 열쇠를 받아 갈 때 쓴 표. 이 열쇠로 처음 들어오면 표를 없애고 비운다
+}
+
+// old 는 더 쓸 수 없는 것인지 본다: 기한이 지난 표, 받아 가 놓고 한 번도 쓰지 않은 열쇠.
+func (x Key) old() bool {
+	return (x.Offer || x.From != "") && time.Since(time.Unix(x.Made, 0)) > offerLife
 }
 
 type ring struct {
@@ -46,15 +56,18 @@ type keyring struct {
 	ring    ring
 	saved   time.Time
 	noticed time.Time
+	refused int
 }
 
-const offerLife = 10 * time.Minute // QR 은 이만큼만 쓸 수 있다
+const offerLife = 10 * time.Minute // QR 도, 받아 가 놓고 쓰지 않은 열쇠도 이만큼만 쓸 수 있다
 
 func openKeys(home string) (*keyring, error) {
 	k := &keyring{name: in(home, "keys.json")}
 	if b, err := os.ReadFile(k.name); err == nil {
 		_ = json.Unmarshal(b, &k.ring)
 	}
+	// 껐다 켰으면 화면에 떠 있던 QR 은 없다
+	k.ring.Keys = slices.DeleteFunc(k.ring.Keys, func(x Key) bool { return x.Offer || x.Device == "" || x.old() })
 	if k.ring.Server == "" {
 		k.ring.Server = random(8)
 		return k, k.save()
@@ -92,21 +105,49 @@ func (k *keyring) secret(id string) (string, bool) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	key := k.find(id)
-	if key == nil || key.Device == "" && time.Since(time.Unix(key.Made, 0)) > offerLife {
+	if key == nil || key.old() {
 		return "", false
 	}
 	return key.Secret, true
 }
 
-// offer 는 QR 에 넣을 새 열쇠를 만든다. 앞서 보여 준 QR 가운데 아무도 쓰지 않은 것은 버린다.
+// standing 은 서명이 맞은 열쇠가 지금도 있는지, QR 의 표인지 본다. 서명을 확인하는 사이에 없어졌을 수도 있다.
+func (k *keyring) standing(id string) (known, offer bool) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	key := k.find(id)
+	return key != nil, key != nil && key.Offer
+}
+
+func newKey() Key {
+	raw := make([]byte, 30)
+	_, _ = rand.Read(raw)
+	return Key{ID: "MB" + strings.ToUpper(random(9)), Secret: base64.RawURLEncoding.EncodeToString(raw), Made: time.Now().Unix()}
+}
+
+// offer 는 QR 에 넣을 새 표를 만든다. 앞서 보여 준 QR 은 못 쓰게 된다.
 func (k *keyring) offer() (Key, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	k.ring.Keys = slices.DeleteFunc(k.ring.Keys, func(x Key) bool { return x.Device == "" })
-	raw := make([]byte, 30)
-	_, _ = rand.Read(raw)
-	key := Key{ID: "MB" + strings.ToUpper(random(9)), Secret: base64.RawURLEncoding.EncodeToString(raw), Made: time.Now().Unix()}
-	k.ring.Keys = append(k.ring.Keys, key)
+	key := newKey()
+	key.Offer = true
+	k.ring.Keys = append(slices.DeleteFunc(k.ring.Keys, func(x Key) bool { return x.Offer || x.old() }), key)
+	return key, k.write()
+}
+
+// pair 는 QR 을 찍은 아이폰에 제 열쇠를 준다. 먼저 온 한 대만 받을 수 있다.
+// 대답이 가다가 끊겼을 수 있으므로, 열쇠를 쓰기 전에 같은 아이폰이 다시 청하면 새로 준다. 앞에 준 것은 버린다.
+func (k *keyring) pair(id, device string) (Key, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	offer := k.find(id)
+	if offer == nil || !offer.Offer || offer.old() || device == "" || len(device) > 100 || offer.Device != "" && offer.Device != device {
+		return Key{}, errNoKey
+	}
+	offer.Device = device
+	key := newKey()
+	key.Device, key.From = device, id
+	k.ring.Keys = append(slices.DeleteFunc(k.ring.Keys, func(x Key) bool { return x.From == id }), key)
 	return key, k.write()
 }
 
@@ -122,7 +163,7 @@ func (k *keyring) list() []Key {
 	defer k.mu.Unlock()
 	var out []Key
 	for _, x := range k.ring.Keys {
-		if x.Device != "" {
+		if !x.Offer && x.From == "" {
 			x.Secret = ""
 			out = append(out, x)
 		}
@@ -130,7 +171,7 @@ func (k *keyring) list() []Key {
 	return out
 }
 
-// seen 은 어느 아이폰이 언제 왔는지 적는다. QR 을 처음 쓴 아이폰이 그 열쇠의 주인이 된다.
+// seen 은 어느 아이폰이 언제 왔는지 적는다. 받아 간 열쇠로 처음 온 것이면 연결이 끝난 것이다. 그 QR 과, 이 아이폰이 전에 쓰던 열쇠를 버린다.
 func (k *keyring) seen(id string, r *http.Request, h Host) {
 	name, _ := url.QueryUnescape(r.Header.Get("X-Movebox-Name"))
 	device := r.Header.Get("X-Movebox-Device")
@@ -141,11 +182,12 @@ func (k *keyring) seen(id string, r *http.Request, h Host) {
 		return
 	}
 	now := time.Now()
-	paired := key.Device == ""
+	paired := key.From != ""
 	if paired {
-		if key.Device = device; device == "" {
-			key.Device = "?"
-		}
+		from, own := key.From, key.Device
+		key.From = ""
+		k.ring.Keys = slices.DeleteFunc(k.ring.Keys, func(x Key) bool { return x.ID == from || x.ID != id && x.Device == own })
+		key = k.find(id)
 	}
 	if name != "" && name != key.Name && device == key.Device {
 		key.Name = name[:min(len(name), 200)]
@@ -165,21 +207,28 @@ func (k *keyring) seen(id string, r *http.Request, h Host) {
 	}
 }
 
+// nearby 는 같은 공유기 안의 자리인지 본다.
 func nearby(address string) bool {
 	host, _, err := net.SplitHostPort(address)
 	if err != nil {
 		return false
 	}
+	host, _, _ = strings.Cut(host, "%")
 	ip := net.ParseIP(host)
 	return ip != nil && (ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast())
 }
 
-// wrong 은 맞지 않는 열쇠로 온 것을 가끔 적는다.
-func (k *keyring) wrong(r *http.Request) {
+// wrong 은 맞지 않는 열쇠로 온 것을 막았다고 적는다. 밖에서 열어 두면 온갖 기계가 두드려 보므로 한 시간에 한 번만 적는다.
+func (k *keyring) wrong(r *http.Request, h Host) {
 	k.mu.Lock()
-	defer k.mu.Unlock()
-	if time.Since(k.noticed) > time.Minute {
+	k.refused++
+	n, tell := k.refused, time.Since(k.noticed) > time.Hour
+	if tell {
 		k.noticed = time.Now()
+	}
+	k.mu.Unlock()
+	if tell {
+		h.Log("앱 서버: 맞는 열쇠 없이 온 것을 막음 · %s · 지금까지 %d번", r.RemoteAddr, n)
 	}
 }
 

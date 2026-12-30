@@ -48,7 +48,8 @@ struct Place: Codable, Identifiable, Equatable, Hashable, Sendable {
               let d = u.queryItems?.first(where: { $0.name == "d" })?.value, let data = Data(base64url: d) else { return nil }
         struct Link: Decodable { var v: Int; var t: String; var n: String?; var i: String?; var a: [String]?; var u: String?; var f: String?; var k: String?; var s: String? }
         guard let l = try? JSONDecoder().decode(Link.self, from: data), l.v == 1, l.t == "pc", let id = l.i, let k = l.k, let s = l.s, !id.isEmpty, !k.isEmpty, !s.isEmpty else { return nil }
-        var p = Place(id: id, kind: .pc, name: l.n ?? "PC")
+        let name = (l.n ?? "").components(separatedBy: .controlCharacters.union(.newlines)).joined(separator: " ").trimmingCharacters(in: .whitespaces) // 남이 지은 이름일 수도 있다. 화면을 어지럽히지 못하게 짧은 한 줄로 만든다
+        var p = Place(id: id, kind: .pc, name: name.isEmpty ? "PC" : String(name.prefix(40)))
         p.at = l.a ?? []; p.outside = l.u ?? ""; p.mark = l.f ?? ""; p.key = k; p.secret = s
         return p
     }

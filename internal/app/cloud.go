@@ -60,6 +60,7 @@ type cloudInfo struct {
 	Wall    bool          `json:"wall"`
 	Problem string        `json:"problem"`
 	Pairing int           `json:"pairing"` // 새 아이폰이 연결될 때마다 늘어난다. 화면이 QR 을 닫는다
+	Behind  bool          `json:"behind"`  // 지금 떠 있는 QR 을 옛 판의 앱이 찍었다
 	At      []string      `json:"at"`      // 같은 Wi-Fi 에서 여는 자리
 }
 
@@ -127,8 +128,10 @@ func (h cloudHost) Space() (total, free int64) {
 	return drive.Space(d.Root)
 }
 
+func (h cloudHost) Behind() { h.a.set(func(s *state) { s.Cloud.Behind = true }) }
+
 func (h cloudHost) Paired(name string) {
-	h.a.set(func(s *state) { s.Cloud.Pairing++ })
+	h.a.set(func(s *state) { s.Cloud.Pairing++; s.Cloud.Behind = false })
 	if h.a.desk != nil {
 		h.a.desk.Attention()
 	}
@@ -297,7 +300,7 @@ func (a *App) cloudLook() {
 	}
 	info.Backup = a.backupNow()
 	a.mu.Lock()
-	info.Outside, info.Problem, info.Pairing = a.st.Cloud.Outside, a.st.Cloud.Problem, a.st.Cloud.Pairing
+	info.Outside, info.Problem, info.Pairing, info.Behind = a.st.Cloud.Outside, a.st.Cloud.Problem, a.st.Cloud.Pairing, a.st.Cloud.Behind
 	a.st.Cloud = info
 	a.mu.Unlock()
 }
@@ -484,6 +487,7 @@ func (a *App) qrCode(w http.ResponseWriter, _ *http.Request) {
 		reply(w, nil, err)
 		return
 	}
+	a.set(func(s *state) { s.Cloud.Behind = false })
 	code, err := qr.Encode(link, qr.L)
 	if err != nil {
 		reply(w, nil, err)

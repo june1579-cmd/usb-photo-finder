@@ -15,6 +15,18 @@ import (
 	"movebox/internal/preview"
 )
 
+const trash = Inner + "trash/"
+
+// loose 는 앱이 통째로 옮기거나 지워도 되는 것인지 본다: 파일 보관함과 휴지통 안에 든 것. 사진 폴더와 기록장은 건드리지 못한다.
+func loose(key string) bool {
+	for _, area := range []string{Files, trash} {
+		if rest, ok := strings.CutPrefix(key, area); ok && strings.Trim(rest, "/") != "" {
+			return true
+		}
+	}
+	return false
+}
+
 // 웹하드에는 없고 PC 라서 할 수 있는 일들. 서명은 이미 확인했다.
 func (s *Server) extras() *http.ServeMux {
 	mux := http.NewServeMux()
@@ -69,7 +81,11 @@ func (s *Server) extras() *http.ServeMux {
 		if err := read(r, &in); err != nil {
 			return err
 		}
-		if err := s.move(clean(in.From), clean(in.To)); err != nil {
+		from, to := clean(in.From), clean(in.To)
+		if !loose(from) || !loose(to) {
+			return errName
+		}
+		if err := s.move(from, to); err != nil {
 			return err
 		}
 		reply(w, map[string]bool{"ok": true})
@@ -82,7 +98,7 @@ func (s *Server) extras() *http.ServeMux {
 			return err
 		}
 		key := clean(in.Prefix)
-		if !strings.HasSuffix(key, "/") || !(strings.HasPrefix(key, Files) && key != Files || strings.HasPrefix(key, Inner+"trash/")) {
+		if !strings.HasSuffix(key, "/") || !loose(key) && key != trash {
 			return errName
 		}
 		at, err := s.where().path(key)

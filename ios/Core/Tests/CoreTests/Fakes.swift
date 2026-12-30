@@ -120,10 +120,34 @@ struct Rig {
 }
 
 enum Servers {
-    static func pc() throws -> Place {
-        guard let f = ProcessInfo.processInfo.environment["MB_LINK"], let t = try? String(contentsOfFile: f, encoding: .utf8), var p = Place.read(link: t) else { throw XCTSkip("PC 서버가 없음") }
-        p.at = [ProcessInfo.processInfo.environment["MB_PLAIN"] ?? "http://127.0.0.1:9001"]
-        return p
+    private actor Held {
+        var mine: Place?, spent: Set<String> = []
+        func used(_ key: String) -> Bool { spent.contains(key) }
+        func use(_ key: String) { spent.insert(key) }
+        func get() async throws -> Place {
+            if let mine { return mine }
+            let p = try await Servers.qr().joined(wire: PlainWire(), device: "시험", model: "iPhone14,2", patience: 3)
+            mine = p
+            return p
+        }
+    }
+    private static let held = Held()
+
+    /// QR 은 한 번만 쓸 수 있다. 처음 한 번 연결해 받은 열쇠를 모든 시험이 함께 쓴다.
+    static func pc() async throws -> Place { try await held.get() }
+
+    /// 아직 쓰지 않은 QR. 쓰고 나면 서버가 새것을 파일에 적어 둔다.
+    static func qr() async throws -> Place {
+        for _ in 0..<60 {
+            guard let f = ProcessInfo.processInfo.environment["MB_LINK"], let t = try? String(contentsOfFile: f, encoding: .utf8), var p = Place.read(link: t) else { throw XCTSkip("PC 서버가 없음") }
+            if await !held.used(p.key) {
+                await held.use(p.key)
+                p.at = [ProcessInfo.processInfo.environment["MB_PLAIN"] ?? "http://127.0.0.1:9001"]
+                return p
+            }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        throw URLError(.timedOut)
     }
     static func s3() throws -> Place {
         guard let a = ProcessInfo.processInfo.environment["MB_S3"] else { throw XCTSkip("다른 S3 서버가 없음") }

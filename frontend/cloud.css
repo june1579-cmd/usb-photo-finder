@@ -45,6 +45,7 @@
 .cl-side ol.plain-list { list-style: none; padding-left: 0; }
 .cl-side ol.plain-list li { padding: 7px 0; border-bottom: 1px solid var(--line); }
 .cl-side .fine { font-size: 13.5px; color: var(--dim); }
+.cl-side .fine.bad { color: var(--bad); font-weight: 600; }
 .cl-side .plain { margin: 12px 0 0 -10px; }
 .cl-code { width: 232px; margin: 0 auto 20px; padding: 14px; background: #fff; }
 .cl-code svg { display: block; width: 100%; fill: #000; }

@@ -29,6 +29,7 @@ type Host interface {
 	Space() (total, free int64)  // 고른 드라이브. 연결되어 있지 않으면 0, 0
 	Backup(ask BackupAsk) Backup // 아이폰 전체 백업을 시작하거나 멈추고, 지금 모습을 돌려준다
 	Paired(name string)          // 새 아이폰이 연결됨
+	Behind()                     // QR 을 찍은 앱이 옛 판이라 연결할 수 없다
 	Stay()                       // 앱이 쓰는 중이니 PC 가 절전에 들어가지 않게 한다
 	Log(format string, args ...any)
 }
@@ -181,9 +182,23 @@ func (s *Server) Open(want int) (port int, err error) {
 	s.mu.Lock()
 	s.port = port
 	s.mu.Unlock()
-	s.Serve(tls.NewListener(l, &tls.Config{Certificates: []tls.Certificate{s.cert}, NextProtos: []string{"h2", "http/1.1"}}))
+	s.Serve(tls.NewListener(indoors{l}, &tls.Config{Certificates: []tls.Certificate{s.cert}, NextProtos: []string{"h2", "http/1.1"}}))
 	s.once.Do(func() { go s.index.run() })
 	return port, nil
+}
+
+// indoors 는 같은 공유기 안에서 온 연결만 받는다. 공유기 없이 인터넷에 바로 이어진 PC 도 있고 방화벽이 넓게 열려 있을 수도 있어서, 여기서 한 번 더 거른다.
+// 밖에서 쓰는 길(outside)은 이 창구로 오지 않는다.
+type indoors struct{ net.Listener }
+
+func (l indoors) Accept() (net.Conn, error) {
+	for {
+		c, err := l.Listener.Accept()
+		if err != nil || nearby(c.RemoteAddr().String()) {
+			return c, err
+		}
+		_ = c.Close()
+	}
 }
 
 // Serve 는 이미 열어 둔 창구 하나로 받는다. 밖에서 여는 길도 이것을 쓴다.
@@ -236,9 +251,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "", http.StatusInternalServerError)
 		}
 	}()
-	h := w.Header()
-	h.Set("Server", "MoveBox")
-	switch {
+	switch { // 무슨 프로그램인지는 답에 적지 않는다. 밖에서 여는 주소는 누구나 두드려 볼 수 있다
 	case r.URL.Path == "/hello": // 같은 Wi-Fi 에서 앱이 이 PC 를 다시 찾을 때 쓴다. 열쇠가 없어도 되고, 알려 주는 것은 번호뿐이다
 		_, _ = io.WriteString(w, s.keys.server())
 		return
@@ -248,8 +261,16 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := verify(r, time.Now(), s.keys.secret)
 	if err != nil {
-		s.keys.wrong(r)
+		s.keys.wrong(r, s.host)
 		s.refuse(w, r, err)
+		return
+	}
+	switch known, offer := s.keys.standing(id); {
+	case !known:
+		s.refuse(w, r, errNoKey)
+		return
+	case offer:
+		s.pair(w, r, id)
 		return
 	}
 	s.keys.seen(id, r, s.host)
@@ -260,6 +281,23 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.s3(w, r)
+}
+
+// pair 는 QR 을 찍은 아이폰을 맞는다. QR 의 표로는 제 열쇠를 받아 가는 것 말고는 아무것도 할 수 없다.
+func (s *Server) pair(w http.ResponseWriter, r *http.Request, id string) {
+	if r.Method != http.MethodPost || r.URL.Path != "/x/pair" { // 옛 앱은 표를 열쇠로 쓰려 한다
+		s.log("앱 서버: QR 을 찍은 앱이 옛 판이라 연결하지 않음")
+		s.host.Behind()
+		s.refuse(w, r, errNoKey)
+		return
+	}
+	key, err := s.keys.pair(id, r.Header.Get("X-Movebox-Device"))
+	if err != nil {
+		s.log("앱 서버: 다른 아이폰이 이미 쓴 QR 로 연결하려 한 것을 막음 · %s", r.RemoteAddr)
+		s.refuse(w, r, err)
+		return
+	}
+	reply(w, map[string]string{"k": key.ID, "s": key.Secret})
 }
 
 func reply(w http.ResponseWriter, v any) {

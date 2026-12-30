@@ -35,6 +35,8 @@ You need
 [My PC]
 1) In MoveBox on the PC, click "iPhone app" at the top, pick a drive and click "Turn on". Choose Yes if Windows asks.
 2) In the app, choose My PC and scan the QR code. Allow the local network, and choose Allow Full Access for photos.
+   If you scan with the Camera app instead, MoveBox first asks "Connect to this PC?".
+   Tap Cancel if you see that question without having just scanned your own PC. It could be a link to someone else's PC.
 
 [Hugging Face]
 1) Choose Hugging Face in the app and enter your bucket as account/bucket.

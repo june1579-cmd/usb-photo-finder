@@ -6,8 +6,10 @@ on:
     paths-ignore: ["ios/**", "docs/**", ".github/workflows/iphone.yml"]
   workflow_dispatch:
 
+# 만들고 시험하는 동안에는 저장소에 아무것도 쓰지 못하게 한다. 올리는 일은 맨 아래의 release 만 한다.
+# 남이 만든 도구는 판의 이름(v4)이 아니라 내용의 번호로 적는다. 이름은 나중에 다른 내용으로 바뀔 수 있다.
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: movebox-${{ github.ref }}
@@ -17,10 +19,12 @@ jobs:
   windows:
     runs-on: windows-latest
     timeout-minutes: 30
+    outputs:
+      ver: ${{ steps.build.outputs.ver }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version: "1.27"
 
@@ -50,10 +54,11 @@ jobs:
           }
 
       - name: 실행 파일 만들기
+        id: build
         shell: pwsh
         run: |
           $ver = (git log -1 --format=%cd --date=format:%Y.%m.%d) + ".${{ github.run_number }}"
-          "VER=$ver" >> $env:GITHUB_ENV
+          "ver=$ver" >> $env:GITHUB_OUTPUT
           go install github.com/tc-hib/go-winres@v0.3.3
           go-winres make --in winres/winres.json --arch amd64 --file-version $ver --product-version $ver
           $ld = "-s -w -H windowsgui -X movebox/internal/app.Version=$ver"
@@ -75,7 +80,7 @@ jobs:
       - name: 진짜 프로그램으로 처음부터 끝까지 (가짜 아이폰, exFAT 드라이브)
         shell: pwsh
         run: |
-          npm install --no-save --silent playwright-core
+          npm install --no-save --silent --ignore-scripts playwright-core@1.66.1
           Remove-Item "$env:RUNNER_TEMP\exfat.vhdx" -ErrorAction SilentlyContinue
           ./tests/disk.ps1 exfat
           node tests/windows.cjs out/test/MoveBox-test.exe out/test/fakephone.exe fake_wpd.dll 'X:\' result
@@ -94,10 +99,13 @@ jobs:
           [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size)
           $i.Save("$PWD\result\내보낼 파일.png")
           if ($p.HasExited) { throw "바로 꺼짐 $($p.ExitCode)" }
+          $doors = @(Get-NetTCPConnection -State Listen -OwningProcess $p.Id -ErrorAction SilentlyContinue)
+          if ($doors.Count) { throw "켜지 않았는데 창구가 열려 있음: $($doors.LocalPort)" }
+          "켜기 전에 열린 창구: 0"
           taskkill /PID $p.Id | Out-Host
           if (!$p.WaitForExit(15000)) { throw "닫히지 않음" }
           Get-Content out/movebox_log.txt -Encoding utf8
-          (Get-Item out/MoveBox.exe).VersionInfo | Format-List FileVersion, ProductName, FileDescription
+          (Get-Item out/MoveBox.exe).VersionInfo | Format-List FileVersion, ProductName, CompanyName, FileDescription
           Remove-Item out/movebox_log.txt, out/settings.json -ErrorAction SilentlyContinue
 
       - name: 백신 검사
@@ -113,7 +121,7 @@ jobs:
           Copy-Item LICENSES.txt out/라이선스.txt
           Get-FileHash out/MoveBox.exe -Algorithm SHA256 | Format-List
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: result
@@ -121,25 +129,40 @@ jobs:
             result
             out/MoveBox.exe
 
-      - name: 내려받기에 올리기
-        if: github.ref == 'refs/heads/movebox'
-        uses: softprops/action-gh-release@v2
+  release: # 시험을 모두 지난 것만, movebox 갈래에서만 올린다
+    needs: windows
+    if: github.ref == 'refs/heads/movebox'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with: { name: result, path: got }
+      - run: sha256sum got/out/MoveBox.exe
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: movebox-latest
           target_commitish: movebox
-          name: 무브박스 ${{ env.VER }}
+          name: 무브박스 ${{ needs.windows.outputs.ver }}
           prerelease: true # main 의 내려받기와 섞이지 않게 한다
           make_latest: false
           files: |
-            out/MoveBox.exe
+            got/out/MoveBox.exe
             Guide.txt
             iPhone app setup.txt
+            LICENSES.txt
           body: |
             아이폰과 갤럭시의 사진과 동영상을 케이블로 원하는 드라이브에 옮기는 Windows 프로그램입니다.
             `MoveBox.exe` 를 받아 여세요. 설치할 것이 없습니다. 한국어와 영어로 쓸 수 있습니다.
 
-            `MoveBox.ipa` 는 함께 쓰는 아이폰 앱입니다. 고른 드라이브나 웹하드를 나만의 iCloud 처럼 씁니다.
+            `MoveBox.ipa` 는 함께 쓰는 아이폰 앱입니다. 아이폰의 사진과 파일을 고른 드라이브나 웹하드에 보관합니다.
             설치하는 법은 [아이폰 앱 설치.txt](https://github.com/june1579-cmd/usb-photo-finder/blob/movebox/%EC%95%84%EC%9D%B4%ED%8F%B0%20%EC%95%B1%20%EC%84%A4%EC%B9%98.txt)에 있습니다.
 
             Moves photos and videos from an iPhone or a Galaxy to any drive over the cable. Download `MoveBox.exe` and open it.
             `MoveBox.ipa` is the companion iPhone app, which keeps your photos and files on a drive or web storage you choose. See `iPhone app setup.txt`.
+
+            있는 그대로 제공하며 아무것도 보증하지 않습니다. 휴대폰에서 지우기 전에, 옮긴 파일이 열리는지 먼저 확인하세요.
+            Provided as is, without any warranty. Before deleting anything from a phone, check that the moved files open.
+            Apple 과 관계없는 프로그램입니다. Not affiliated with Apple. 함께 쓴 공개 소프트웨어의 저작권 글은 `LICENSES.txt` 에 있습니다.

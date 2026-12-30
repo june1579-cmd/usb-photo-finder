@@ -81,7 +81,7 @@ struct ScanView: View {
         busy = true; wrong = nil
         Task {
             do { try await m.add(p); UINotificationFeedbackGenerator().notificationOccurred(.success); done() } catch {
-                wrong = error as? Trouble == .denied ? (t("기한이 지난 코드입니다", "This code has expired"), t("PC에서 '아이폰 추가'를 눌러 새 코드를 띄워 주세요.", "Choose Add an iPhone on the PC for a new one.")) : Say.problem(error, pc: true)
+                wrong = Say.joining(error)
                 last = ""
             }
             busy = false

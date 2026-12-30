@@ -90,14 +90,14 @@ func setAuto(program string, on bool) error {
 	return err
 }
 
-// openWall 은 Windows 방화벽에 이 프로그램을 허용한다. 관리자 권한이 필요해 Windows 가 사용자에게 묻는다.
+// openWall 은 Windows 방화벽에 이 프로그램을 허용한다. 집과 가게의 공유기가 주는 주소에서 오는 것만 받는다. 관리자 권한이 필요해 Windows 가 사용자에게 묻는다.
 func openWall(program string) (bool, string) {
-	const rule = "MoveBox"
+	const rule, near = "MoveBox", "localsubnet,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
 	check := func() bool {
 		out, err := hidden("netsh", "advfirewall", "firewall", "show", "rule", "name="+rule, "verbose").Output()
-		return err == nil && strings.Contains(strings.ToLower(string(out)), strings.ToLower(filepath.Base(program)))
+		return err == nil && strings.Contains(strings.ToLower(string(out)), strings.ToLower(filepath.Base(program))) && strings.Contains(string(out), "192.168.0.0")
 	}
-	line := `/c netsh advfirewall firewall delete rule name=` + rule + ` & netsh advfirewall firewall add rule name=` + rule + ` dir=in action=allow protocol=TCP profile=any enable=yes program="` + program + `"`
+	line := `/c netsh advfirewall firewall delete rule name=` + rule + ` & netsh advfirewall firewall add rule name=` + rule + ` dir=in action=allow protocol=TCP profile=any remoteip=` + near + ` enable=yes program="` + program + `"`
 	verb, _ := windows.UTF16PtrFromString("runas")
 	file, _ := windows.UTF16PtrFromString("cmd.exe")
 	args, _ := windows.UTF16PtrFromString(line)

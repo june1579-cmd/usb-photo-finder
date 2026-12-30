@@ -1,6 +1,7 @@
 //go:build !windows
 
 // 아이폰 앱을 시험할 때 쓰는 서버. 진짜 무브박스와 같은 서버를 폴더 하나에 열고, 앱에 넣을 연결 글을 파일에 적는다.
+// 연결 글은 한 번만 쓸 수 있으므로, 쓰이면 새것을 다시 적어 둔다.
 //
 //	go run ./cmd/cloudserver -dir /tmp/pc -link /tmp/link.txt
 package main
@@ -12,7 +13,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -22,6 +22,7 @@ import (
 
 type host struct {
 	dir, lang string
+	used      chan struct{} // 연결 글이 쓰였다
 	mu        sync.Mutex
 	b         cloud.Backup
 }
@@ -29,7 +30,8 @@ type host struct {
 func (h *host) Name() string           { return "시험용 PC" }
 func (h *host) Lang() string           { return h.lang }
 func (h *host) Version() string        { return "시험판" }
-func (h *host) Paired(string)          {}
+func (h *host) Behind()                {}
+func (h *host) Paired(string)          { h.used <- struct{}{} }
 func (h *host) Stay()                  {}
 func (h *host) Log(f string, a ...any) { log.Printf(f, a...) }
 func (h *host) Space() (int64, int64) {
@@ -78,7 +80,7 @@ func main() {
 	lang := flag.String("lang", "ko", "")
 	plain := flag.String("plain", "", "서명을 시험할 때 쓰는, 암호화하지 않는 자리")
 	flag.Parse()
-	h := &host{dir: *dir, lang: *lang}
+	h := &host{dir: *dir, lang: *lang, used: make(chan struct{}, 100)}
 	_ = os.MkdirAll(*dir, 0o755)
 	s, err := cloud.New(filepath.Join(*dir, "home"), h)
 	if err != nil {
@@ -89,17 +91,24 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	text, err := s.Link()
-	if err != nil {
-		log.Fatal(err)
-	}
-	text = strings.TrimSpace(text)
-	if *link != "" {
-		if err = os.WriteFile(*link, []byte(text), 0o644); err != nil {
+	offer := func() string {
+		text, err := s.Link()
+		if err == nil && *link != "" {
+			if err = os.WriteFile(*link+".new", []byte(text), 0o644); err == nil {
+				err = os.Rename(*link+".new", *link)
+			}
+		}
+		if err != nil {
 			log.Fatal(err)
 		}
+		return text
 	}
-	fmt.Println(p, text)
+	fmt.Println(p, offer())
+	go func() {
+		for range h.used {
+			offer()
+		}
+	}()
 	if *plain != "" {
 		log.Fatal(http.ListenAndServe(*plain, s))
 	}

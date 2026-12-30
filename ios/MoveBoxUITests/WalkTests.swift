@@ -60,12 +60,22 @@ final class WalkTests: XCTestCase {
 
     private func tab(_ n: String) { app.tabBars.buttons[n].tap() }
 
+    /// 카메라로 QR 을 찍은 것처럼 연결 글을 연다. 앱은 먼저 물어야 한다.
+    private func scan(_ link: String, _ button: String, _ shot: String = "") {
+        app.open(URL(string: link)!)
+        let b = app.alerts["이 PC에 연결할까요?"].buttons[button]
+        wait(b, 30, "이 PC에 연결할까요"); if !shot.isEmpty { sleep(1); snap(shot) }
+        b.tap()
+    }
+
     /// 처음 설치한 사람처럼: 연결하고, 사진 접근을 허용하고, 모두 보관될 때까지.
     func test0First() throws {
         guard let link = env["MB_LINK"] else { throw XCTSkip("PC 서버가 없음") }
         start(["-mbFresh", "YES"])
         wait(app.buttons["begin"], 60, "begin")
-        app.open(URL(string: link)!)
+        scan(link, "취소", "00-연결할까요"); sleep(2); XCTAssertTrue(app.buttons["begin"].exists, "묻기만 했는데 연결됨")
+        app.terminate(); scan(link, "취소"); wait(app.buttons["begin"], 20, "begin") // 앱이 꺼져 있을 때 링크로 열어도 묻는다
+        scan(link, "연결")
         wait(app.buttons["startKeeping"], 40, "startKeeping"); snap("00-시작하기")
         app.buttons["startKeeping"].tap()
         let all = spring.buttons.matching(NSPredicate(format: "label CONTAINS '전체 접근' OR label CONTAINS 'Full Access' OR label CONTAINS '모든 사진'")).firstMatch
@@ -83,13 +93,13 @@ final class WalkTests: XCTestCase {
         wait(app.buttons["begin"], 40, "begin"); snap("01-처음")
         app.buttons["begin"].tap(); wait(app.buttons["addPC"]); snap("02-보관할 곳 더하기")
         app.buttons["addPC"].tap(); answer(["허용", "확인", "OK", "Allow"]); sleep(1); snap("03-내 PC")
+        scan(link, "취소", "03-다른 화면 위에서 묻기") // 다른 화면이 떠 있어도 묻는다
         back()
         wait(app.buttons["addHub"]); app.buttons["addHub"].tap(); wait(app.textFields["hubPath"]); app.textFields["hubPath"].tap(); app.textFields["hubPath"].typeText("hong/movebox"); snap("04-허깅페이스")
         back()
         app.buttons["취소"].firstMatch.tap()
 
-        // PC 연결. 카메라로 찍은 것과 같은 글을 연다
-        app.open(URL(string: link)!)
+        scan(link, "연결")
         let count = app.staticTexts["keptCount"]
         wait(count, 40, "keptCount"); snap("05-보관하는 중")
         until(240, "모두 보관") { count.label == "모두 보관했습니다" }

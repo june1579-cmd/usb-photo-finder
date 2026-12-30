@@ -15,13 +15,14 @@ import (
 	"image/png"
 	"io"
 	"io/fs"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -30,15 +31,17 @@ import (
 )
 
 type testHost struct {
-	total, free atomic.Int64
-	asked       []BackupAsk
-	t           *testing.T
+	total, free    atomic.Int64
+	paired, behind atomic.Int64
+	asked          []BackupAsk
+	t              *testing.T
 }
 
 func (h *testHost) Name() string          { return "PC" }
 func (h *testHost) Lang() string          { return "ko" }
 func (h *testHost) Version() string       { return "1" }
-func (h *testHost) Paired(string)         {}
+func (h *testHost) Paired(string)         { h.paired.Add(1) }
+func (h *testHost) Behind()               { h.behind.Add(1) }
 func (h *testHost) Stay()                 {}
 func (h *testHost) Space() (int64, int64) { return h.total.Load(), h.free.Load() }
 func (h *testHost) Backup(a BackupAsk) Backup {
@@ -68,7 +71,11 @@ func start(t *testing.T, dir string) *rig {
 		t.Fatal(err)
 	}
 	s.Use(Places{Photos: filepath.Join(dir, "아이폰 사진"), Files: filepath.Join(dir, "무브박스", "파일"), People: filepath.Join(dir, "무브박스", "연락처"), Inner: filepath.Join(dir, "무브박스", ".movebox")})
-	k, err := s.keys.offer()
+	o, err := s.keys.offer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	k, err := s.keys.pair(o.ID, "시험 기기")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +156,7 @@ func TestPieces(t *testing.T) {
 		t.Fatalf("너무 큰 조각을 받음: %d", code)
 	}
 	again := start(t, dir) // 껐다 켬
-	again.id, again.pass = again.s.keys.ring.Keys[0].ID, again.s.keys.ring.Keys[0].Secret
+	again.id, again.pass = g.id, g.pass
 	if list := string(again.must("GET", key+"?uploadId="+began.UploadId, nil, nil)); !strings.Contains(list, "<PartNumber>1<") || strings.Contains(list, "<PartNumber>2<") {
 		t.Fatal("받은 조각을 기억하지 못함", list)
 	}
@@ -406,10 +413,24 @@ func TestExtras(t *testing.T) {
 	if string(g.must("GET", "/movebox/files/지난 일/보고서.txt", nil, nil)) != "보고" {
 		t.Error("옮긴 폴더")
 	}
-	for _, bad := range []string{"files/", "photos/", ".movebox/", "photos/2026-12/"} {
+	for _, bad := range []string{"files/", "files//", "files///", "files/./", "files/../", "photos/", "photos//", ".movebox/", ".movebox//", ".movebox/trash/../", "photos/2026-12/"} {
 		if code, _, _ := g.ask("POST", "/x/drop", []byte(`{"prefix":"`+bad+`"}`), nil); code/100 == 2 {
 			t.Error("지우면 안 되는 자리를 지움", bad)
 		}
+		if code, _, _ := g.ask("POST", "/x/move", []byte(`{"from":"`+bad+`","to":"files/옮긴 것/"}`), nil); code/100 == 2 {
+			t.Error("옮기면 안 되는 자리를 옮김", bad)
+		}
+		if code, _, _ := g.ask("POST", "/x/move", []byte(`{"from":"files/지난 일/","to":"`+bad+`"}`), nil); code/100 == 2 {
+			t.Error("옮기면 안 되는 자리로 옮김", bad)
+		}
+	}
+	g.must("POST", "/x/move", []byte(`{"from":"files/지난 일/","to":".movebox/trash/2026-12-30/지난 일/"}`), nil)
+	g.must("POST", "/x/move", []byte(`{"from":".movebox/trash/2026-12-30/지난 일/","to":"files/지난 일/"}`), nil)
+	g.must("PUT", "/movebox/files/버릴 것/a.txt", []byte("a"), nil)
+	g.must("POST", "/x/drop", []byte(`{"prefix":"files/버릴 것/"}`), nil)
+	g.must("POST", "/x/drop", []byte(`{"prefix":".movebox/trash/"}`), nil)
+	if string(g.must("GET", "/movebox/files/지난 일/보고서.txt", nil, nil)) != "보고" {
+		t.Error("파일이 없어짐")
 	}
 	var sh struct{ Path, Token string }
 	json.Unmarshal(g.must("POST", "/x/share", []byte(`{"title":"<b>모임</b>","days":7,"items":[{"key":"files/지난 일/보고서.txt","name":"보고서.txt"}]}`), nil), &sh)
@@ -447,30 +468,211 @@ func TestExtras(t *testing.T) {
 	}
 }
 
-// QR 은 한 대만, 10분 안에만 쓸 수 있다.
-func TestPairing(t *testing.T) {
-	g := start(t, t.TempDir())
+func (g *rig) scan() (id, secret string) { // 화면의 QR 을 찍는다
 	link, err := g.s.Link()
 	if err != nil {
-		t.Fatal(err)
+		g.Fatal(err)
 	}
 	u, _ := url.Parse(link)
 	raw, _ := base64.RawURLEncoding.DecodeString(u.Query().Get("d"))
-	var l struct{ K, S, F string }
-	json.Unmarshal(raw, &l)
-	if code, _, _ := g.ask("GET", "/x/info", nil, nil); code != 403 {
-		t.Error("새 QR 을 만들었는데 앞의 것이 살아 있음", code)
+	var l struct{ K, S string }
+	if json.Unmarshal(raw, &l) != nil || l.K == "" || l.S == "" {
+		g.Fatal("QR 을 읽지 못함", string(raw))
 	}
-	g.id, g.pass = l.K, l.S
-	g.must("GET", "/x/info", nil, map[string]string{"X-Movebox-Device": "abc", "X-Movebox-Name": url.QueryEscape("태준의 아이폰")})
+	return l.K, l.S
+}
+
+// as 는 열쇠와 기기를 바꿔 가며 묻는다.
+func (g *rig) as(id, secret, device, method, target string) (int, []byte) {
+	g.Helper()
+	other := *g
+	other.id, other.pass = id, secret
+	code, out, _ := other.ask(method, target, nil, map[string]string{"X-Movebox-Device": device, "X-Movebox-Name": url.QueryEscape("시험용 아이폰")})
+	return code, out
+}
+
+func (g *rig) pair(id, secret, device string) (string, string) {
+	g.Helper()
+	code, out := g.as(id, secret, device, "POST", "/x/pair")
+	var k struct{ K, S string }
+	if json.Unmarshal(out, &k); code != 200 || k.K == "" || k.S == "" || k.K == id || k.S == secret {
+		g.Fatal("열쇠를 받지 못함", code, string(out))
+	}
+	return k.K, k.S
+}
+
+// QR 은 먼저 찍은 한 대가 10분 안에 한 번만 쓸 수 있다. 누가 몰래 찍어 두었어도 연결을 마친 뒤에는 쓸모가 없다.
+func TestPairing(t *testing.T) {
+	g := start(t, t.TempDir())
+	old, oldSecret := g.scan()
+	qr, secret := g.scan()
+	if code, _ := g.as(old, oldSecret, "내 아이폰", "POST", "/x/pair"); code != 403 {
+		t.Error("새 QR 을 띄웠는데 앞의 것이 살아 있음", code)
+	}
+	// QR 에 든 것으로는 열쇠를 받아 가는 것 말고 아무것도 할 수 없다
+	for _, what := range [][2]string{{"GET", "/x/info"}, {"GET", "/x/pair"}, {"GET", "/movebox?list-type=2"}, {"PUT", "/movebox/files/a.txt"}, {"DELETE", "/movebox/files/a.txt"}, {"POST", "/x/drop"}, {"POST", "/x/share"}, {"GET", "/x/pair/../info"}} {
+		if code, out := g.as(qr, secret, "내 아이폰", what[0], what[1]); code != 403 {
+			t.Error("QR 만으로 됨", what, code, string(out))
+		}
+	}
+	if g.h.behind.Load() == 0 || g.h.paired.Load() != 0 {
+		t.Error("옛 앱이 찍은 것을 알리지 않음", g.h.behind.Load(), g.h.paired.Load())
+	}
+	if code, _ := g.as(qr, secret, "", "POST", "/x/pair"); code != 403 {
+		t.Error("이름 없는 기기에 줌", code)
+	}
+	lost, lostSecret := g.pair(qr, secret, "내 아이폰") // 이 대답은 가다가 끊겼다
+	if code, _ := g.as(qr, secret, "남의 아이폰", "POST", "/x/pair"); code != 403 {
+		t.Error("먼저 찍은 아이폰이 있는데 다른 기기에 줌", code)
+	}
+	if len(g.s.Keys()) != 0 {
+		t.Error("아직 들어오지 않은 아이폰이 보임", g.s.Keys())
+	}
+	mine, mySecret := g.pair(qr, secret, "내 아이폰")
+	if code, _ := g.as(lost, lostSecret, "내 아이폰", "GET", "/x/info"); code != 403 {
+		t.Error("앞에 준 열쇠가 살아 있음", code)
+	}
+	if code, _ := g.as(mine, mySecret, "내 아이폰", "GET", "/x/info"); code != 200 {
+		t.Fatal("받은 열쇠로 들어오지 못함", code)
+	}
+	for _, who := range []string{"내 아이폰", "남의 아이폰"} { // 연결이 끝났다
+		for _, what := range [][2]string{{"POST", "/x/pair"}, {"GET", "/x/info"}, {"GET", "/movebox?list-type=2"}} {
+			if code, _ := g.as(qr, secret, who, what[0], what[1]); code != 403 {
+				t.Error("연결을 마쳤는데 QR 이 살아 있음", who, what, code)
+			}
+		}
+	}
 	keys := g.s.Keys()
-	if i := slices.IndexFunc(keys, func(k Key) bool { return k.ID == l.K }); i < 0 || keys[i].Name != "태준의 아이폰" || keys[i].Secret != "" {
-		t.Fatalf("%+v", keys)
+	if len(keys) != 1 || keys[0].ID != mine || keys[0].Name != "시험용 아이폰" || keys[0].Secret != "" || g.h.paired.Load() != 1 {
+		t.Fatalf("%+v %d", keys, g.h.paired.Load())
 	}
-	g.s.keys.ring.Keys[0].Made -= 3600
-	g.must("GET", "/x/info", nil, nil) // 이미 연결한 아이폰은 기한이 없다
-	g.s.Forget(l.K)
-	if code, _, _ := g.ask("GET", "/x/info", nil, nil); code != 403 {
+	// 같은 아이폰이 다시 연결하면 전에 쓰던 열쇠는 버린다. 다른 아이폰의 것은 그대로다
+	b, c := g.scan()
+	her, herSecret := g.pair(b, c, "아내 아이폰")
+	g.as(her, herSecret, "아내 아이폰", "GET", "/x/info")
+	b, c = g.scan()
+	next, nextSecret := g.pair(b, c, "내 아이폰")
+	if code, _ := g.as(mine, mySecret, "내 아이폰", "GET", "/x/info"); code != 200 {
+		t.Error("새 열쇠를 쓰기도 전에 쓰던 열쇠가 없어짐", code)
+	}
+	for _, x := range []struct {
+		id, secret, device string
+		want               int
+	}{{next, nextSecret, "내 아이폰", 200}, {mine, mySecret, "내 아이폰", 403}, {her, herSecret, "아내 아이폰", 200}} {
+		if code, _ := g.as(x.id, x.secret, x.device, "GET", "/x/info"); code != x.want {
+			t.Error(x.device, x.id, code)
+		}
+	}
+	// 기한
+	b, c = g.scan()
+	g.s.keys.find(b).Made -= 601
+	if code, _ := g.as(b, c, "늦은 아이폰", "POST", "/x/pair"); code != 403 {
+		t.Error("10분이 지난 QR 을 받음", code)
+	}
+	b, c = g.scan()
+	idle, idleSecret := g.pair(b, c, "늦은 아이폰")
+	g.s.keys.find(idle).Made -= 601
+	if code, _ := g.as(idle, idleSecret, "늦은 아이폰", "GET", "/x/info"); code != 403 {
+		t.Error("받아 가 놓고 10분 넘게 쓰지 않은 열쇠를 받음", code)
+	}
+	g.s.keys.find(next).Made -= 86400 * 400
+	if code, _ := g.as(next, nextSecret, "내 아이폰", "GET", "/x/info"); code != 200 {
+		t.Error("이미 연결한 아이폰은 기한이 없다", code)
+	}
+	// 껐다 켜면 QR 은 없어지고 아이폰은 남는다
+	b, c = g.scan()
+	k, err := openKeys(filepath.Join(g.dir, "home"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := k.secret(b); ok || len(k.list()) != 2 || k.server() != g.s.keys.server() {
+		t.Error("껐다 켠 뒤", ok, k.list())
+	}
+	_ = c
+	g.s.Forget(next)
+	if code, _ := g.as(next, nextSecret, "내 아이폰", "GET", "/x/info"); code != 403 {
 		t.Error("끊은 아이폰이 들어옴", code)
 	}
 }
+
+// 같은 QR 을 여럿이 한꺼번에 써도 한 대만 들어온다.
+func TestPairingRace(t *testing.T) {
+	g := start(t, t.TempDir())
+	for range 20 {
+		qr, secret := g.scan()
+		var in atomic.Int64
+		var all sync.WaitGroup
+		for n := range 12 {
+			all.Add(1)
+			go func() {
+				defer all.Done()
+				device := fmt.Sprint("기기 ", n)
+				code, out := g.as(qr, secret, device, "POST", "/x/pair")
+				var k struct{ K, S string }
+				if json.Unmarshal(out, &k); code == 200 {
+					if code, _ = g.as(k.K, k.S, device, "GET", "/x/info"); code == 200 {
+						in.Add(1)
+					}
+				}
+				if code, _ = g.as(qr, secret, device, "GET", "/x/info"); code != 403 {
+					t.Error("QR 만으로 들어옴", code)
+				}
+			}()
+		}
+		all.Wait()
+		if in.Load() != 1 {
+			t.Fatal("들어온 기기", in.Load())
+		}
+	}
+}
+
+// QR 의 열쇠를 그대로 쓰던 판에서 이미 연결한 아이폰은 그대로 쓴다. 쓰지 않은 QR 은 버린다.
+func TestOldKeys(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "keys.json"), []byte(`{"server":"abcd","keys":[{"id":"MB1","secret":"s1","name":"iPhone14,2","device":"d1","made":1,"seen":2,"way":"lan"},{"id":"MB2","secret":"s2","name":"","device":"","made":99999999999,"seen":0,"way":""}]}`), 0o600)
+	k, err := openKeys(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s, ok := k.secret("MB1"); !ok || s != "s1" || k.server() != "abcd" || len(k.list()) != 1 {
+		t.Error("연결한 아이폰이 없어짐", k.list())
+	}
+	if _, ok := k.secret("MB2"); ok {
+		t.Error("쓰지 않은 옛 QR 이 살아 있음")
+	}
+}
+
+// 같은 공유기 밖에서 바로 들어온 연결은 말을 듣기 전에 끊는다.
+func TestIndoors(t *testing.T) {
+	for at, want := range map[string]bool{"192.168.0.7:1": true, "10.1.2.3:1": true, "172.20.10.2:1": true, "127.0.0.1:1": true, "[::1]:1": true, "[fe80::1%12]:1": true, "[fd12::3]:1": true, "[::ffff:192.168.0.7]:1": true,
+		"8.8.8.8:1": false, "172.32.0.1:1": false, "100.64.1.2:1": false, "[2001:db8::1]:1": false, "[::ffff:8.8.8.8]:1": false, "이상한 자리": false, "": false} {
+		if nearby(at) != want {
+			t.Error(at, !want)
+		}
+	}
+	far, near := &fakeConn{at: "203.0.113.9:4000"}, &fakeConn{at: "192.168.0.7:4000"}
+	c, err := indoors{&fakeDoor{[]net.Conn{far, near}}}.Accept()
+	if err != nil || c != net.Conn(near) || !far.closed || near.closed {
+		t.Error("밖에서 온 연결을 받음", c, err, far.closed)
+	}
+}
+
+type fakeDoor struct{ come []net.Conn }
+
+func (d *fakeDoor) Accept() (net.Conn, error) { c := d.come[0]; d.come = d.come[1:]; return c, nil }
+func (d *fakeDoor) Close() error              { return nil }
+func (d *fakeDoor) Addr() net.Addr            { return nil }
+
+type fakeConn struct {
+	net.Conn
+	at     string
+	closed bool
+}
+
+func (c *fakeConn) RemoteAddr() net.Addr { return place(c.at) }
+func (c *fakeConn) Close() error         { c.closed = true; return nil }
+
+type place string
+
+func (p place) Network() string { return "tcp" }
+func (p place) String() string  { return string(p) }

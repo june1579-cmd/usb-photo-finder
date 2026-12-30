@@ -15,8 +15,15 @@ final class PhoneTests: XCTestCase {
         XCTAssertTrue(Pins.isAddress("192.168.0.4")); XCTAssertFalse(Pins.isAddress("a.ts.net"))
     }
 
-    private func place() throws -> Place {
-        guard let t = ProcessInfo.processInfo.environment["MB_LINK"], let p = Place.read(link: t) else { throw XCTSkip("PC 서버가 없음") }
+    private static var mine: Place?
+    private func place() async throws -> Place { // QR 은 한 번만 쓸 수 있다. 처음 연결해 받은 열쇠를 함께 쓴다
+        if let p = Self.mine { return p }
+        guard let t = ProcessInfo.processInfo.environment["MB_LINK"], let qr = Place.read(link: t) else { throw XCTSkip("PC 서버가 없음") }
+        let pins = Pins(); pins.set([qr.mark])
+        let p = try await qr.joined(wire: PhoneWire(pins), device: "unittest", model: "iPhone14,2")
+        XCTAssertNotEqual(p.key, qr.key)
+        do { _ = try await qr.joined(wire: PhoneWire(pins), device: "unittest", model: "iPhone14,2"); XCTFail("QR 을 두 번 씀") } catch { XCTAssertEqual(error as? Trouble, .denied) }
+        Self.mine = p
         return p
     }
 
@@ -33,7 +40,7 @@ final class PhoneTests: XCTestCase {
 
     /// 다른 인증서를 내미는 PC 와는 이야기하지 않는다.
     func testPin() async throws {
-        var p = try place()
+        var p = try await place()
         let good = try rig(p), i = try await good.store.info()
         XCTAssertEqual(i.id, p.id)
         let near = await good.store.route.near; XCTAssertTrue(near)
@@ -44,7 +51,7 @@ final class PhoneTests: XCTestCase {
 
     /// 사진 보관함의 것을 모두 보관하고, 원본과 바이트까지 같은지 본다. 라이브 포토도 만들어 넣는다.
     func testEverything() async throws {
-        let p = try place()
+        let p = try await place()
         guard PhotoSource.allowed == .authorized else { throw XCTSkip("사진 접근이 없음") }
         let dir = FileManager.default.temporaryDirectory, pair = try await LiveMaker.make(in: dir, name: "IMG_3001", when: Date(timeIntervalSince1970: 1_798_300_000))
         let made = try await PhotoSource.insert([("photo", pair.photo), ("live", pair.video)], name: "IMG_3001.JPG", taken: 1_798_300_000_000, fav: true)
@@ -79,7 +86,7 @@ final class PhoneTests: XCTestCase {
 
     /// iOS 에 맡겨 보내는 길(앱이 잠든 사이)로도 간다.
     func testAsleep() async throws {
-        let p = try place()
+        let p = try await place()
         guard PhotoSource.allowed == .authorized else { throw XCTSkip("사진 접근이 없음") }
         let r = try rig(p, asleep: true), all = Array(r.source.assets(hidden: true).filter { $0.kind != 1 }.prefix(8)).map { a in var b = a; b.name = "B" + a.name; return b } // 다른 이름으로 새로 보낸다
         let began = Date()

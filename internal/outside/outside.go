@@ -1,14 +1,18 @@
 // Package outside 는 집이나 매장 밖에서도 이 PC 를 열 수 있는 안전한 https 주소를 만든다.
 //
 // Tailscale 을 프로그램 안에 넣어 쓴다. 따로 설치할 것도, 공유기를 만질 것도 없다. 사용자가 브라우저에서 한 번 로그인하고 '허용'을 누르면
-// https://movebox.….ts.net 주소가 생기고, 그리로 온 연결은 이 PC 의 앱 서버가 받는다. 암호는 이 PC 에서 풀리므로 Tailscale 도 내용을 볼 수 없다.
+// https://pc-….….ts.net 주소가 생기고, 그리로 온 연결은 이 PC 의 앱 서버가 받는다. 암호는 이 PC 에서 풀리므로 Tailscale 도 내용을 볼 수 없다.
 package outside
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"net"
 	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -124,18 +128,39 @@ func (g *Gate) Close(forget bool) {
 	}
 }
 
+// called 는 밖에서 여는 주소에 들어갈 이름이다. 이 주소는 누구나 볼 수 있는 인증서 기록에 남는다. 무슨 프로그램이 열려 있는지 드러나지 않는 이름을 한 번 지어 계속 쓴다.
+func called(dir string) (string, error) {
+	file := filepath.Join(dir, "name")
+	if b, err := os.ReadFile(file); err == nil && len(b) > 0 {
+		return strings.TrimSpace(string(b)), nil
+	}
+	name := "movebox" // 이름을 짓지 않던 판에서 이미 로그인했으면 그대로 둔다. 바꾸면 앱이 아는 주소가 달라진다
+	if list, err := os.ReadDir(dir); err != nil {
+		return "", err
+	} else if len(list) == 0 {
+		b := make([]byte, 4)
+		_, _ = rand.Read(b)
+		name = "pc-" + hex.EncodeToString(b)
+	}
+	return name, os.WriteFile(file, []byte(name), 0o600)
+}
+
 func (g *Gate) run(ctx context.Context) error {
 	envknob.SetNoLogsNoSupport() // 이 PC 의 기록을 Tailscale 에 보내지 않는다
 	if err := os.MkdirAll(g.dir, 0o700); err != nil {
 		return err
 	}
+	name, err := called(g.dir)
+	if err != nil {
+		return err
+	}
 	quiet := func(string, ...any) {}
-	s := &tsnet.Server{Dir: g.dir, Hostname: "movebox", Logf: quiet, UserLogf: quiet}
+	s := &tsnet.Server{Dir: g.dir, Hostname: name, Logf: quiet, UserLogf: quiet}
 	defer s.Close()
 	if s := g.State(); s.Step != Failed {
 		g.set(State{Step: Starting})
 	}
-	if err := s.Start(); err != nil {
+	if err = s.Start(); err != nil {
 		return err
 	}
 	lc, err := s.LocalClient()

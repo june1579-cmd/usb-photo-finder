@@ -98,9 +98,10 @@ func (p Places) path(key string) (string, error) {
 			return "", errAway
 		}
 		out := area.dir
-		if rest = strings.TrimSuffix(rest, "/"); rest == "" {
+		if rest == "" {
 			return out, nil
 		}
+		rest = strings.TrimSuffix(rest, "/") // 빗금만 남은 이름(files//)은 아래에서 걸린다. 큰 폴더를 통째로 가리키게 두지 않는다
 		for i, part := range strings.Split(rest, "/") {
 			name, ok := diskName(part)
 			if !ok || i == 0 && hiddenIn(area.prefix, name) {

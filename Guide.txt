@@ -107,6 +107,7 @@ To save power, turn off "Keep the PC awake". The iPhone then cannot connect whil
 Turn on "Use away from home", sign in on the Tailscale page that opens, and choose Connect.
 If one more page asks for permission, choose Enable. A free account is enough, and there is nothing to install on the iPhone.
 This creates an https address for your PC, but only iPhones that received a key through the QR code can use it.
+In your Tailscale list the PC has a name starting with "pc-", so that others cannot tell which program is behind it.
 Turn it off when you do not need it.
 
 [Good to know]
@@ -122,6 +123,8 @@ Troubleshooting
 - Videos over 4GB are not moved: the drive uses FAT32. Format it as exFAT. (Formatting erases the drive, so copy its files first.)
 - Some photos could not be deleted from an iPhone: the last screen lists when each was taken and why it stayed.
   If it says to plug the cable in again, do that and delete once more. Delete the rest in the Photos app on the iPhone.
+- The app says the code was already used or has expired: click "Add an iPhone" for a new one. Each code works only once.
+  If the PC says the app is an older version, install MoveBox.ipa again as described in "iPhone app setup.txt", then scan.
 - The iPhone app cannot find the PC: check that both are on the same router and that iPhone app is turned on.
   If the page shows Allow, click it to open the firewall. On the iPhone, check Settings > Apps > MoveBox > Local Network.
   Guest Wi-Fi often keeps devices from reaching each other.

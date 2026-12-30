@@ -495,6 +495,11 @@ final class Store: @unchecked Sendable {
 
     // MARK: PC 만 하는 일
 
+    struct Own: Decodable, Sendable { var k: String; var s: String }
+
+    /// QR 에 든 것으로 이 아이폰의 열쇠를 받아 온다. QR 은 이때 한 번만 쓰인다. 옛 판의 PC 는 이 말을 모르고, 그때는 QR 에 든 것이 열쇠다.
+    func pair() async throws -> Own? { do { return try await ask("pair", Data("{}".utf8)) } catch Trouble.missing { return nil } }
+
     func ask<T: Decodable>(_ what: String, _ body: Data? = nil, query: [String: String] = [:], seconds: Double = 60) async throws -> T {
         let (d, _) = try await call(body == nil ? "GET" : "POST", path: "/x/" + what, query: query, body: body, seconds: seconds)
         guard let v = try? JSONDecoder().decode(T.self, from: d) else { throw Trouble.odd(200, what) }
@@ -528,5 +533,24 @@ final class Store: @unchecked Sendable {
         r.cachePolicy = .reloadIgnoringLocalCacheData
         let (_, h) = try await reach { try await self.wire.send(r, body: nil) }
         if h.statusCode == 200 { throw Trouble.open }
+    }
+}
+
+extension Place {
+    /// QR 로 읽은 PC 에 처음 연결한다. 이 아이폰의 열쇠를 받고, 그 열쇠로 들어가지는지까지 본 자리를 돌려준다.
+    /// 처음에는 iOS 가 '로컬 네트워크'를 묻는 동안 연결이 막힌다. 허용을 누를 때까지 몇 번 더 불러 본다.
+    func joined(wire: Wire, device: String, model: String, patience: TimeInterval = 25) async throws -> Place {
+        var p = self, own = false
+        let end = Date().addingTimeInterval(patience)
+        while true {
+            do {
+                if !own {
+                    if let x = try await Store(p, wire: wire, device: device, model: model).pair() { p.key = x.k; p.secret = x.s }
+                    own = true
+                }
+                _ = try await Store(p, wire: wire, device: device, model: model).info()
+                return p
+            } catch let x as Trouble where (x == .away || x == .local) && Date() < end { try await Task.sleep(nanoseconds: 1_000_000_000) }
+        }
     }
 }

@@ -37,12 +37,21 @@ module.exports = async (p, t) => {
   await p.click('#clPower');
   await p.waitForSelector('#clCode:not([hidden])', { timeout: 40000 });
   await sleep(1500); await shot('7-서버 켜짐'); screen('화면-서버');
-  const link = await p.evaluate(async () => (await (await fetch('/api/cloud/qr')).json()).link);
-  const pair = JSON.parse(Buffer.from(new URL(link).searchParams.get('d'), 'base64url')), near = '127.0.0.1:' + pair.a[0].split(':')[1];
-  console.log(`      연결할 자리 ${pair.a.join(', ')}`);
-  let r = await ask(pair, pair.a[0], 'GET', '/x/info');
+  const scan = async () => JSON.parse(Buffer.from(new URL(await p.evaluate(async () => { await showCode(); return code.link; })).searchParams.get('d'), 'base64url'));
+  const qr = await scan(), near = '127.0.0.1:' + qr.a[0].split(':')[1];
+  console.log(`      연결할 자리 ${qr.a.join(', ')}`);
+
+  // QR 은 이 아이폰의 열쇠를 받아 가는 데에만, 한 번만 쓰인다
+  let r = await ask(qr, near, 'GET', '/x/info'); check('QR 만으로는 들어올 수 없다', r.status === 403, `${r.status} ${r.body}`);
+  await until('옛 판의 앱이 찍으면 화면에 알린다', async () => (await text('clSideNote')).includes('옛 판'), 8000); await shot('7-옛 앱이 찍음');
+  r = await ask(qr, qr.a[0], 'POST', '/x/pair', { body: Buffer.from('{}') }); check('QR 로 제 열쇠를 받는다', r.status === 200, `${r.status} ${r.body}`);
+  const pair = { ...qr, ...JSON.parse(r.body) }; check('받은 열쇠는 QR 에 든 것과 다르다', pair.k !== qr.k && pair.s !== qr.s && pair.s.length === 40, pair.k);
+  r = await ask(pair, qr.a[0], 'GET', '/x/info');
   check('네트워크 주소로 앱이 연결된다', r.status === 200, `${r.status} ${r.body}`);
-  check('QR 의 지문과 인증서가 같다', r.mark === pair.f, r.mark);
+  check('QR 의 지문과 인증서가 같다', r.mark === qr.f, r.mark);
+  check('답에 무슨 프로그램인지 적지 않는다', !r.headers.server, String(r.headers.server));
+  const twice = [await ask(qr, near, 'POST', '/x/pair', { body: Buffer.from('{}') }), await ask(qr, near, 'GET', '/x/info')].map(x => x.status); check('연결을 마친 QR 은 다시 쓸 수 없다', twice.join() === '403,403', twice.join());
+  const kept = fs.readFileSync(path.join(process.env.LOCALAPPDATA, 'MoveBox', 'server', 'keys.json'), 'utf8'); check('쓴 QR 은 PC 에도 남지 않는다', !kept.includes(qr.k) && kept.includes(pair.k));
   const info = JSON.parse(r.body); check('드라이브의 자리를 알려 준다', info.total > 0 && info.free > 0, JSON.stringify(info));
   await until('연결한 아이폰이 보인다', async () => (await text('clPhones')).includes('iPhone 13 Pro'), 8000);
   check('찍은 뒤에는 QR 이 닫힌다', await p.isHidden('#clCode'));
@@ -98,6 +107,7 @@ module.exports = async (p, t) => {
   await p.click('#clOutOn');
   const out = await until('밖에서 사용: 로그인 주소가 나온다', async () => { const o = (await state()).outside; return (o.step === 'login' && o.url || o.step === 'failed' && '실패 ' + o.problem); }, 60000);
   check('밖에서 사용: 로그인 주소', /^https:\/\/login\.tailscale\.com\//.test(out || ''), String(out));
+  const called = fs.readFileSync(path.join(process.env.LOCALAPPDATA, 'MoveBox', 'server', 'tailscale', 'name'), 'utf8'); check('밖에서 사용: 주소에 무슨 프로그램인지 드러나지 않는다', /^pc-[0-9a-f]{8}$/.test(called), called);
   await shot('10-밖에서 사용'); await p.click('#clOutOn'); await sleep(1500);
 
   // Windows 와 함께 시작, 방화벽
@@ -109,6 +119,10 @@ module.exports = async (p, t) => {
   check('절전을 막지 않게 바꿀 수 있다', asleep === true && (await state()).awake === false, String(asleep)); await p.click('#clAwakeOn'); await sleep(500);
   let rule = ''; for (let i = 0; i < 20 && !rule; i++) { try { rule = execFileSync('netsh', ['advfirewall', 'firewall', 'show', 'rule', 'name=MoveBox', 'verbose']).toString(); } catch { await sleep(500); } }
   check('방화벽을 열어 둔다', rule.includes('MoveBox-test.exe'), rule.slice(0, 400));
+  const from = (/RemoteIP:\s*(.+(?:\r?\n\s{10,}\S+)*)/.exec(rule) || [])[1] || ''; console.log(`      방화벽이 받는 자리 ${from.replace(/\s+/g, ' ')}`);
+  check('방화벽은 집과 가게의 공유기 안에서 오는 것만 받는다', /LocalSubnet/i.test(from) && /192\.168\.0\.0/.test(from) && !/\bAny\b/i.test(from), from);
+  const doors = execFileSync('powershell', ['-NoProfile', '-Command', `Get-NetTCPConnection -State Listen -OwningProcess ${t.app.pid} -ErrorAction SilentlyContinue | ForEach-Object { $_.LocalPort } | Sort-Object -Unique`]).toString().trim().split(/\s+/).filter(Boolean);
+  check('열어 둔 창구는 앱 서버 하나다', doors.join() === near.split(':')[1], doors.join());
   try { execFileSync('netsh', ['advfirewall', 'firewall', 'delete', 'rule', 'name=MoveBox']); } catch { /* 없으면 그만 */ }
 
   // 창을 닫아도 남아 있고, 다시 열면 그 창이 나온다
@@ -122,6 +136,7 @@ module.exports = async (p, t) => {
   check('두 번 켜져도 서버는 하나다', JSON.parse(fs.readFileSync(path.join(home, 'settings.json'), 'utf8')).cloud.port === +near.split(':')[1]);
   await api({ do: 'off' }); await sleep(800);
   let off = 0; try { await ask(pair, near, 'GET', '/x/info'); } catch { off = 1; } check('끄면 연결되지 않는다', off === 1);
+  const shut = execFileSync('powershell', ['-NoProfile', '-Command', `(Get-NetTCPConnection -State Listen -OwningProcess ${t.app.pid} -ErrorAction SilentlyContinue | Measure-Object).Count`]).toString().trim(); check('끄면 열린 창구가 하나도 없다', shut === '0', shut);
   await p.click('#cloudButton').catch(() => {});
 
   function visible() {

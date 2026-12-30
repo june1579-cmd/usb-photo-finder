@@ -9,8 +9,9 @@ import XCTest
 final class ServerTests: XCTestCase {
     func both(_ f: (Place) async throws -> Void) async throws {
         var ran = 0
-        for make in [Servers.pc, Servers.s3] {
-            guard let p = try? make() else { continue }
+        for make in [Servers.pc, { try Servers.s3() }] as [() async throws -> Place] {
+            let p: Place
+            do { p = try await make() } catch is XCTSkip { continue }
             ran += 1
             do { try await f(p) } catch { XCTFail("\(p.kind): \(error)"); throw error }
         }
@@ -52,6 +53,48 @@ final class ServerTests: XCTestCase {
         await w.live("192.168.0.77", p.id)
         let now = try await q.base(); XCTAssertEqual(now.host, "192.168.0.77")
         let at = await q.place.at; XCTAssertEqual(at.first, "192.168.0.77:28460")
+    }
+
+    /// QR 은 한 번만 쓰인다. 그것으로 이 아이폰만의 열쇠를 받고 나면 아무도 다시 쓸 수 없다.
+    func testJoin() async throws {
+        let qr = try await Servers.qr(), mine = try await qr.joined(wire: PlainWire(), device: "내 아이폰", model: "iPhone14,2")
+        XCTAssertNotEqual(mine.key, qr.key); XCTAssertNotEqual(mine.secret, qr.secret); XCTAssertEqual(mine.id, qr.id)
+        let i = try await Store(mine, wire: PlainWire(), device: "내 아이폰", model: "m").info(); XCTAssertEqual(i.id, qr.id)
+        for who in ["내 아이폰", "남의 아이폰"] {
+            do { _ = try await Store(qr, wire: PlainWire(), device: who, model: "m").info(); XCTFail("QR 로 들어감") } catch { XCTAssertEqual(error as? Trouble, .denied) }
+            do { _ = try await qr.joined(wire: PlainWire(), device: who, model: "m", patience: 2); XCTFail("QR 을 또 씀") } catch { XCTAssertEqual(error as? Trouble, .denied) }
+        }
+        // 열쇠를 준 대답이 가다가 끊겨도 다시 받아 연결한다. 그 사이에 다른 기기는 끼어들지 못한다
+        final class Lossy: Wire, @unchecked Sendable {
+            let real = PlainWire(), lock = NSLock(); var lose = 4, between: (() async -> Void)?
+            func send(_ r: URLRequest, body: Data?) async throws -> (Data, HTTPURLResponse) {
+                let x = try await real.send(r, body: body)
+                if r.url?.path == "/x/pair", lock.withLock({ lose -= 1; return lose >= 0 }) { await between?(); throw URLError(.networkConnectionLost) }
+                return x
+            }
+            func save(_ r: URLRequest, to file: URL, moved: (@Sendable (Int64) -> Void)?) async throws -> HTTPURLResponse { try await real.save(r, to: file, moved: moved) }
+            func load(_ r: URLRequest, from file: URL, moved: (@Sendable (Int64) -> Void)?) async throws -> (Data, HTTPURLResponse) { try await real.load(r, from: file, moved: moved) }
+        }
+        let again = try await Servers.qr(), w = Lossy()
+        w.between = { do { _ = try await Store(again, wire: PlainWire(), device: "남의 아이폰", model: "m").pair(); XCTFail("끼어듦") } catch { XCTAssertEqual(error as? Trouble, .denied) } }
+        let back = try await again.joined(wire: w, device: "내 아이폰", model: "m")
+        _ = try await Store(back, wire: PlainWire(), device: "내 아이폰", model: "m").info()
+        do { _ = try await Store(mine, wire: PlainWire(), device: "내 아이폰", model: "m").info(); XCTFail("전에 쓰던 열쇠가 남음") } catch { XCTAssertEqual(error as? Trouble, .denied) }
+    }
+
+    /// 열쇠를 따로 주지 않는 옛 판의 PC 와는 QR 에 든 것으로 연결한다.
+    func testOldPC() async throws {
+        struct Old: Wire {
+            func send(_ r: URLRequest, body: Data?) async throws -> (Data, HTTPURLResponse) {
+                let p = r.url!.path, info = Data(#"{"name":"PC","id":"abc","total":10,"free":5}"#.utf8)
+                return (p == "/hello" ? Data("abc".utf8) : p == "/x/info" ? info : Data("404 page not found".utf8), HTTPURLResponse(url: r.url!, statusCode: p == "/hello" || p == "/x/info" ? 200 : 404, httpVersion: nil, headerFields: nil)!)
+            }
+            func save(_ r: URLRequest, to file: URL, moved: (@Sendable (Int64) -> Void)?) async throws -> HTTPURLResponse { throw URLError(.timedOut) }
+            func load(_ r: URLRequest, from file: URL, moved: (@Sendable (Int64) -> Void)?) async throws -> (Data, HTTPURLResponse) { throw URLError(.timedOut) }
+        }
+        let p = try XCTUnwrap(Place.read(link: "movebox://pair?d=" + Data(#"{"v":1,"t":"pc","a":["192.168.0.9:28460"],"f":"m","i":"abc","k":"K","n":"PC","s":"S"}"#.utf8).base64url))
+        let q = try await p.joined(wire: Old(), device: "d", model: "m")
+        XCTAssertEqual(q.key, "K"); XCTAssertEqual(q.secret, "S")
     }
 
     func testFiles() async throws {
