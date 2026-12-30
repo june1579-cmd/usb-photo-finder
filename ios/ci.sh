@@ -16,11 +16,11 @@ build() { # 이름, 나머지는 xcodebuild 에 넘길 것
 
 case "${1:-}" in
 ipa)
-  build device -configuration Release -sdk iphoneos -destination "generic/platform=iOS" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+  build device -configuration Release -sdk iphoneos -destination "generic/platform=iOS" MARKETING_VERSION="$(TZ=Asia/Seoul date +%Y.%-m.%-d)" CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER:-1}" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
   APP="$DD/Build/Products/Release-iphoneos/MoveBox.app"
   rm -rf "$OUT/Payload" "$OUT/MoveBox.ipa"; mkdir "$OUT/Payload"; cp -R "$APP" "$OUT/Payload/"
   (cd "$OUT" && zip -qry MoveBox.ipa Payload && rm -rf Payload)
-  /usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" -c "Print CFBundleShortVersionString" -c "Print MinimumOSVersion" -c "Print BGTaskSchedulerPermittedIdentifiers" "$APP/Info.plist"
+  /usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" -c "Print CFBundleShortVersionString" -c "Print CFBundleVersion" -c "Print MinimumOSVersion" -c "Print BGTaskSchedulerPermittedIdentifiers" "$APP/Info.plist"
   lipo -archs "$APP/MoveBox"; ls -lh "$OUT/MoveBox.ipa"; shasum -a 256 "$OUT/MoveBox.ipa"
   ;;
 build-tests)

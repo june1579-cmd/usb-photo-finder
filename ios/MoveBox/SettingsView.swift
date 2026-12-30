@@ -43,7 +43,7 @@ struct SettingsView: View {
                     Picker(t("언어", "Language"), selection: $m.prefs.lang) { Text(t("아이폰과 같게", "Same as iPhone")).tag(""); Text("한국어").tag("ko"); Text("English").tag("en") }.tint(theme.strong).id(m.prefs.theme).accessibilityIdentifier("language")
                 }
                 Section {
-                    LabeledContent(t("버전", "Version"), value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
+                    LabeledContent(t("버전", "Version"), value: ["CFBundleShortVersionString", "CFBundleVersion"].compactMap { Bundle.main.object(forInfoDictionaryKey: $0) as? String }.joined(separator: "."))
                     if let d = Signed.until { LabeledContent(t("이 앱이 열리는 기한", "This app opens until"), value: Say.moment(d)) }
                 } footer: { if Signed.until != nil { Text(t("무료 계정으로 설치한 앱은 7일마다 다시 설치해야 열립니다. 지우지 말고 그 위에 다시 설치하면 자료가 그대로 이어집니다. 기한이 지난 뒤에 해도 됩니다.", "Apps installed with a free account have to be installed again every 7 days. Install over the old one without deleting it and everything stays, even after the date has passed.")) } }
             }
