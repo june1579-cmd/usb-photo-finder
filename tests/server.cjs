@@ -26,7 +26,7 @@ function ask(pair, at, method, key, { query = {}, body = Buffer.alloc(0), header
 }
 
 module.exports = async (p, t) => {
-  const { check, sleep, shot, screen, text, drive, disk } = t, base = path.dirname(disk);
+  const { check, sleep, shot, screen, text, drive, disk, home } = t, base = path.dirname(disk);
   const api = body => p.evaluate(async b => { const r = await fetch('/api/cloud', { method: 'POST', body: JSON.stringify(b) }); return r.status + ' ' + (r.ok ? '' : await r.text()); }, body);
   const state = () => p.evaluate(async () => (await (await fetch('/api/state')).json()).cloud);
   const until = async (name, f, ms = 60000) => { const end = Date.now() + ms; let last; while (Date.now() < end) { last = await f(); if (last) return last; await sleep(400); } check(name, false, '기다려도 안 됨'); return null; };
@@ -109,18 +109,20 @@ module.exports = async (p, t) => {
   try { execFileSync('netsh', ['advfirewall', 'firewall', 'delete', 'rule', 'name=MoveBox']); } catch { /* 없으면 그만 */ }
 
   // 창을 닫아도 남아 있고, 다시 열면 그 창이 나온다
+  check('창이 보인다', visible());
   execFileSync('taskkill', ['/PID', String(t.app.pid)]); await sleep(2500);
   check('서버를 켜 두면 창을 닫아도 끝나지 않는다', t.left() === null, String(t.left()));
   check('창이 숨는다', !visible(), ''); screen('화면-창 닫음');
   check('숨어 있어도 앱이 연결된다', (await ask(pair, near, 'GET', '/x/info')).status === 200);
   const second = spawn(t.exe, [], { stdio: 'ignore' }); await new Promise(ok => { second.on('exit', ok); setTimeout(ok, 15000); });
   await sleep(1500); check('다시 실행하면 창이 나온다', visible(), '');
+  check('두 번 켜져도 서버는 하나다', JSON.parse(fs.readFileSync(path.join(home, 'settings.json'), 'utf8')).cloud.port === +near.split(':')[1]);
   await api({ do: 'off' }); await sleep(800);
   let off = 0; try { await ask(pair, near, 'GET', '/x/info'); } catch { off = 1; } check('끄면 연결되지 않는다', off === 1);
   await p.click('#cloudButton').catch(() => {});
 
   function visible() {
-    const code = `Add-Type 'using System;using System.Runtime.InteropServices;public class W{[DllImport("user32.dll",CharSet=CharSet.Unicode)]public static extern IntPtr FindWindow(string c,string n);[DllImport("user32.dll")]public static extern bool IsWindowVisible(IntPtr h);}'; [W]::IsWindowVisible([W]::FindWindow('MoveBoxWindow',$null))`;
+    const code = `Add-Type 'using System;using System.Runtime.InteropServices;public class W{[DllImport("user32.dll",CharSet=CharSet.Unicode)]public static extern IntPtr FindWindow(string c,string n);[DllImport("user32.dll")]public static extern bool IsWindowVisible(IntPtr h);}'; [W]::IsWindowVisible([W]::FindWindow('MoveBoxWindow',[NullString]::Value))`;
     return execFileSync('powershell', ['-NoProfile', '-Command', code]).toString().trim() === 'True';
   }
 };

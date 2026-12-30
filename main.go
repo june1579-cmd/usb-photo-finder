@@ -26,7 +26,21 @@ import (
 //go:embed all:frontend
 var files embed.FS
 
-const windowClass = "MoveBoxWindow"
+const (
+	windowClass = "MoveBoxWindow"
+	lockID      = "movebox-5b1f7f0e"
+)
+
+// running 은 무브박스가 이미 열려 있는지 본다. 열려 있으면 여기서는 아무것도 시작하지 않는다. 창 틀(wails)이 열려 있는 창을 불러내고 이 프로그램을 끝낸다.
+func running() bool {
+	name, _ := windows.UTF16PtrFromString("wails-app-" + lockID + "sim")
+	h, err := windows.OpenMutex(windows.SYNCHRONIZE, false, name)
+	if err != nil {
+		return false
+	}
+	_ = windows.CloseHandle(h)
+	return true
+}
 
 func main() {
 	exe, err := os.Executable()
@@ -42,15 +56,24 @@ func main() {
 	d := &desk{core: core, ready: make(chan struct{})}
 	d.tray = newTray(core.Say, d.front, d.quit)
 	quiet := slices.Contains(os.Args[1:], "--tray") && core.CloudWanted() // Windows 와 함께 시작할 때는 창 없이 서버만 연다
-	core.Start(d)                                                         // 창이 그려지는 동안 사진 목록을 읽어 둔다
+	first := !running()
+	if first {
+		core.Start(d) // 창이 그려지는 동안 사진 목록을 읽어 둔다
+	}
 	r, g, b := core.Color()
 	err = wails.Run(&options.App{
 		Title: core.Say("title"), Width: 1180, Height: 780, MinWidth: 960, MinHeight: 600,
 		BackgroundColour:   options.NewRGB(r, g, b),
 		StartHidden:        quiet,
 		AssetServer:        &assetserver.Options{Assets: page, Handler: core.Handler()},
-		SingleInstanceLock: &options.SingleInstanceLock{UniqueId: "movebox-5b1f7f0e", OnSecondInstanceLaunch: func(options.SecondInstanceData) { d.front() }},
-		OnStartup:          func(ctx context.Context) { d.ctx = ctx; close(d.ready) },
+		SingleInstanceLock: &options.SingleInstanceLock{UniqueId: lockID, OnSecondInstanceLaunch: func(options.SecondInstanceData) { d.front() }},
+		OnStartup: func(ctx context.Context) {
+			d.ctx = ctx
+			close(d.ready)
+			if !first { // 앞의 것이 막 끝나던 참이라 이 프로그램이 이어받았다
+				core.Start(d)
+			}
+		},
 		OnBeforeClose: func(ctx context.Context) bool {
 			if core.CloudRunning() && !d.quitting.Load() { // 아이폰 앱의 서버는 창을 닫아도 계속 켜 둔다
 				runtime.WindowHide(ctx)

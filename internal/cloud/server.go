@@ -63,7 +63,7 @@ type Server struct {
 	places  Places
 	uploads map[string]*upload
 	outside string // 밖에서 여는 주소
-	listen  []net.Listener
+	doors   []*http.Server
 	port    int
 	wake    chan struct{} // 사진 색인을 깨운다
 	recent  map[string]time.Time
@@ -185,10 +185,10 @@ func (s *Server) Open(want int) (port int, err error) {
 
 // Serve 는 이미 열어 둔 창구 하나로 받는다. 밖에서 여는 길도 이것을 쓴다.
 func (s *Server) Serve(l net.Listener) {
-	s.mu.Lock()
-	s.listen = append(s.listen, l)
-	s.mu.Unlock()
 	h := &http.Server{Handler: s, ReadHeaderTimeout: 20 * time.Second, IdleTimeout: 3 * time.Minute, ErrorLog: log.New(io.Discard, "", 0)}
+	s.mu.Lock()
+	s.doors = append(s.doors, h)
+	s.mu.Unlock()
 	go func() {
 		if err := h.Serve(l); err != nil && !errors.Is(err, net.ErrClosed) && !errors.Is(err, http.ErrServerClosed) {
 			s.log("앱 서버가 멈춤: %v", err)
@@ -205,11 +205,11 @@ func (s *Server) Close() {
 	default:
 		close(s.quit)
 	}
-	for _, l := range s.listen {
-		l.Close()
+	for _, h := range s.doors {
+		_ = h.Close() // 이어져 있던 연결까지 모두 끊는다
 	}
-	s.listen = nil
-	s.keys.save()
+	s.doors = nil
+	_ = s.keys.save()
 }
 
 // Outside 는 밖에서 여는 주소를 정한다. 빈 글이면 쓰지 않는다.
