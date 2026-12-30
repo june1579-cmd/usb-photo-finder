@@ -61,8 +61,12 @@ final class WalkTests: XCTestCase {
     private func tab(_ n: String) { app.tabBars.buttons[n].tap() }
 
     /// 카메라로 QR 을 찍은 것처럼 연결 글을 연다. 앱은 먼저 물어야 한다.
-    private func scan(_ link: String, _ button: String, _ shot: String = "") {
-        app.open(URL(string: link)!)
+    private func scan(_ link: String, _ button: String, _ shot: String = "", live: Bool = false) {
+        if live { // 켜져 있는 앱에 그대로 건넨다. app.open 은 앱을 새로 켠 뒤에 건넨다
+            XCUIDevice.shared.system.open(URL(string: link)!)
+            let go = spring.alerts.buttons.matching(NSPredicate(format: "label == '열기' OR label == 'Open'")).firstMatch
+            if go.waitForExistence(timeout: 4) { go.tap() }
+        } else { app.open(URL(string: link)!) }
         let b = app.alerts["이 PC에 연결할까요?"].buttons[button]
         wait(b, 30, "이 PC에 연결할까요"); if !shot.isEmpty { sleep(1); snap(shot) }
         b.tap()
@@ -93,7 +97,7 @@ final class WalkTests: XCTestCase {
         wait(app.buttons["begin"], 40, "begin"); snap("01-처음")
         app.buttons["begin"].tap(); wait(app.buttons["addPC"]); snap("02-보관할 곳 더하기")
         app.buttons["addPC"].tap(); answer(["허용", "확인", "OK", "Allow"]); sleep(1); snap("03-내 PC")
-        scan(link, "취소", "03-다른 화면 위에서 묻기") // 다른 화면이 떠 있어도 묻는다
+        scan(link, "취소", "03-다른 화면 위에서 묻기", live: true); sleep(1) // 다른 화면이 떠 있어도 그 위에 묻고, 보던 화면은 그대로 둔다
         back()
         wait(app.buttons["addHub"]); app.buttons["addHub"].tap(); wait(app.textFields["hubPath"]); app.textFields["hubPath"].tap(); app.textFields["hubPath"].typeText("hong/movebox"); snap("04-허깅페이스")
         back()
