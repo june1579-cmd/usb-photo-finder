@@ -17,9 +17,10 @@ fs.writeFileSync(path.join(home, 'settings.json'), JSON.stringify({ serial, fold
 
 const screen = n => { try { execFileSync('powershell', ['-NoProfile', '-Command', `Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $s=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object System.Drawing.Bitmap $s.Width,$s.Height; [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size); $i.Save('${path.join(out, n + '.png')}')`]); } catch (e) { console.log('화면을 찍지 못함', String(e).slice(0, 200)); } };
 const log = path.join(home, 'movebox_log.txt');
+const server = require('./server.cjs');
 
 (async () => {
-  const phone = spawn(phoneExe, ['-media', media, '-album', '260', '-rate', '90', '-control', '127.0.0.1:27999'], { stdio: 'inherit' });
+  const phone = spawn(phoneExe, ['-media', media, '-album', '260', '-rate', '90', '-control', '127.0.0.1:27999', '-backup', '60'], { stdio: 'inherit' });
   await sleep(6000);
   const app = spawn(exe, [], { env: { ...process.env, MOVEBOX_TEST_WPD: dll, FAKE_PHONE: path.join(media, 'DCIM') }, stdio: 'ignore' });
   let gone = null;
@@ -89,6 +90,8 @@ const log = path.join(home, 'movebox_log.txt');
   const left = walk(path.join(media, 'DCIM')).filter(f => !/\.AAE$/i.test(f));
   check('숨긴 사진만 아이폰에 남는다', left.length > 0 && left.length < 12, String(left.length));
   check('드라이브의 복사본은 그대로다', walk(disk).filter(f => !f.includes('.movebox')).length === copies.length);
+
+  await server(p, { check, sleep, shot, screen, text, waitText, drive, disk, home, exe, app, copies: copies.length, left: () => gone });
 
   execFileSync('taskkill', ['/PID', String(app.pid)]); // 창 닫기 단추와 같은 신호
   for (let i = 0; i < 40 && gone === null; i++) await sleep(250);

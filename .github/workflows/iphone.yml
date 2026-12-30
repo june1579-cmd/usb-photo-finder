@@ -19,9 +19,12 @@ jobs:
         with: { go-version-file: go.mod }
       - run: |
           mkdir -p tools
-          GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -o tools/cloudserver ./cmd/cloudserver
-          GOBIN= GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go install github.com/versity/versitygw/cmd/versitygw@v1.12.0
-          cp "$(go env GOPATH)/bin/darwin_arm64/versitygw" tools/
+          for a in arm64 amd64; do
+            mkdir -p tools/$a
+            GOOS=darwin GOARCH=$a CGO_ENABLED=0 go build -o tools/$a/cloudserver ./cmd/cloudserver
+            GOBIN= GOOS=darwin GOARCH=$a CGO_ENABLED=0 go install github.com/versity/versitygw/cmd/versitygw@v1.12.0
+            cp "$(go env GOPATH)/bin/darwin_$a/versitygw" tools/$a/
+          done
           sudo apt-get install -y -qq ffmpeg > /dev/null
           pip install --break-system-packages -q pillow pillow-heif
           python3 ios/Trial/media.py tools/media
@@ -29,8 +32,9 @@ jobs:
         with: { name: tools, path: tools, retention-days: 1 }
   build:
     needs: tools
-    runs-on: macos-15 # macos-26 은 자주 붐빈다. 여기에도 Xcode 26 이 있다
-    timeout-minutes: 60
+    strategy: { fail-fast: false, matrix: { os: [macos-15, macos-26-intel] } } # 맥 서버가 붐빌 때가 많아 두 곳에 걸어 둔다
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -46,9 +50,9 @@ jobs:
       - name: 설치 파일
         run: bash ios/ci.sh ipa
       - uses: actions/upload-artifact@v7
-        with: { name: MoveBox-ipa, path: ios/build/out/MoveBox.ipa, retention-days: 14, compression-level: 0 }
+        with: { name: "MoveBox-ipa-${{ matrix.os }}", path: ios/build/out/MoveBox.ipa, retention-days: 14, compression-level: 0 }
       - name: 가상 아이폰에서 시험
         run: bash ios/ci.sh test
       - if: always()
         uses: actions/upload-artifact@v7
-        with: { name: logs, path: "ios/build/out/logs\nios/build/out/shots", retention-days: 5 }
+        with: { name: "logs-${{ matrix.os }}", path: "ios/build/out/logs\nios/build/out/shots", retention-days: 5 }

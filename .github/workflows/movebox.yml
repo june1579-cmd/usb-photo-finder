@@ -2,14 +2,15 @@ name: 무브박스 빌드와 시험
 
 on:
   push:
-    branches: [movebox]
+    branches: [movebox, cloud]
+    paths-ignore: ["ios/**", "docs/**", ".github/workflows/iphone.yml"]
   workflow_dispatch:
 
 permissions:
   contents: write
 
 concurrency:
-  group: movebox
+  group: movebox-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -56,7 +57,8 @@ jobs:
           go install github.com/tc-hib/go-winres@v0.3.3
           go-winres make --in winres/winres.json --arch amd64 --file-version $ver --product-version $ver
           $ld = "-s -w -H windowsgui -X movebox/internal/app.Version=$ver"
-          go build -tags "desktop,production,noasm" -trimpath -ldflags $ld -o out/MoveBox.exe .; if ($LASTEXITCODE) { throw "빌드 실패" }
+          $less = (Get-Content winres/tags.txt -Raw).Trim() # Tailscale 에서 쓰지 않는 부분을 뺀다(cmd/featuretags 로 만든 목록)
+          go build -tags "desktop,production,noasm,$less" -trimpath -ldflags $ld -o out/MoveBox.exe .; if ($LASTEXITCODE) { throw "빌드 실패" }
           # 시험용은 같은 코드에 두 가지만 더한다: 가짜 장치(testhook), 화면을 눌러 볼 수 있는 창구(9333)
           Copy-Item (go list -m -f '{{.Dir}}' github.com/wailsapp/go-webview2) "$env:RUNNER_TEMP/webview2" -Recurse
           $file = "$env:RUNNER_TEMP/webview2/pkg/edge/create_env_go.go"; Set-ItemProperty $file IsReadOnly $false
@@ -66,7 +68,7 @@ jobs:
           Set-Content $file $new -NoNewline
           Copy-Item go.mod "$env:RUNNER_TEMP/test.mod"; Copy-Item go.sum "$env:RUNNER_TEMP/test.sum"
           go mod edit "-replace=github.com/wailsapp/go-webview2=$env:RUNNER_TEMP/webview2" "$env:RUNNER_TEMP/test.mod"
-          go build "-modfile=$env:RUNNER_TEMP/test.mod" -tags "desktop,production,testhook,noasm" -trimpath -ldflags $ld -o out/test/MoveBox-test.exe .; if ($LASTEXITCODE) { throw "빌드 실패" }
+          go build "-modfile=$env:RUNNER_TEMP/test.mod" -tags "desktop,production,testhook,noasm,$less" -trimpath -ldflags $ld -o out/test/MoveBox-test.exe .; if ($LASTEXITCODE) { throw "빌드 실패" }
           go build -tags noasm -o out/test/fakephone.exe ./cmd/fakephone
           Get-ChildItem out -Recurse -File | Format-Table Name, Length
 
@@ -120,6 +122,7 @@ jobs:
             out/MoveBox.exe
 
       - name: 내려받기에 올리기
+        if: github.ref == 'refs/heads/movebox'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: movebox-latest

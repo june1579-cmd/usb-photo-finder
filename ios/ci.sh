@@ -30,7 +30,7 @@ test) # tools 폴더에 cloudserver, versitygw, media 가 있어야 한다
   T="$PWD/../tools"; W=/tmp/mb; rm -rf $W; mkdir -p "$W/pc/무브박스/파일/강습 자료" $W/gw/movebox
   printf '송정 서핑 강습 계약서\n\n1. 강습은 두 시간입니다.\n2. 보드와 웨트슈트를 빌려 드립니다.\n' > "$W/pc/무브박스/파일/계약서.txt"; cp "$T/media/IMG_2003.JPG" "$W/pc/무브박스/파일/강습 자료/사진.jpg"; cp "$T/media/IMG_2005.JPG" "$W/pc/무브박스/파일/해변 안내도.jpg"
   printf '다른 앱에서 넘겨받았습니다.\n' > "$W/넘겨받은 파일.txt"
-  chmod +x "$T/cloudserver" "$T/versitygw"
+  A=arm64; [ "$(uname -m)" = x86_64 ] && A=amd64; mv "$T/$A"/* "$T/"; chmod +x "$T/cloudserver" "$T/versitygw"
   "$T/cloudserver" -dir $W/pc -link $W/link.txt > "$OUT/logs/pc.log" 2>&1 & PC=$!
   "$T/versitygw" --access TESTKEY --secret TESTSECRET --port 127.0.0.1:7070 posix $W/gw > "$OUT/logs/gw.log" 2>&1 & GW=$!
   sleep 3; cat "$OUT/logs/pc.log" | cut -c1-80
