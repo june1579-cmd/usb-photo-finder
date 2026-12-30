@@ -45,8 +45,10 @@ enum Say {
 
     static func month(_ year: Int, _ month: Int) -> String {
         if Lang.korean { return "\(year)년 \(month)월" }
-        return "\(DateFormatter().monthSymbols[month - 1]) \(year)"
+        return "\(months[month - 1]) \(year)"
     }
+
+    static let months: [String] = { var c = Calendar(identifier: .gregorian); c.locale = Locale(identifier: "en_US"); return c.monthSymbols }()
 
     static func ago(_ d: Date) -> String {
         let s = Date().timeIntervalSince(d)

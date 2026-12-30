@@ -40,6 +40,22 @@ final class WalkTests: XCTestCase {
 
     private func tab(_ n: String) { app.tabBars.buttons[n].tap() }
 
+    /// 처음 설치한 사람처럼: 연결하고, 사진 접근을 허용하고, 모두 보관될 때까지.
+    func test0First() throws {
+        guard let link = env["MB_LINK"] else { throw XCTSkip("PC 서버가 없음") }
+        start(["-mbFresh", "YES"])
+        wait(app.buttons["begin"], 60, "begin")
+        app.open(URL(string: link)!)
+        wait(app.buttons["startKeeping"], 40, "startKeeping"); snap("00-시작하기")
+        app.buttons["startKeeping"].tap()
+        let all = spring.buttons.matching(NSPredicate(format: "label CONTAINS '전체 접근' OR label CONTAINS 'Full Access' OR label CONTAINS '모든 사진'")).firstMatch
+        wait(all, 20, "photos"); snap("00-사진 접근"); all.tap()
+        let count = app.staticTexts["keptCount"]
+        wait(count, 30, "keptCount"); snap("00-보관 시작")
+        until(300, "모두 보관") { count.label == "모두 보관했습니다" }
+        snap("00-모두 보관")
+    }
+
     func test1Everything() throws {
         continueAfterFailure = false
         guard let link = env["MB_LINK"] else { throw XCTSkip("PC 서버가 없음") }
@@ -136,7 +152,7 @@ final class WalkTests: XCTestCase {
         tab("설정"); app.swipeUp(); wait(app.buttons["밤하늘"], 5, "theme"); app.buttons["밤하늘"].tap(); sleep(1); snap("71-밤하늘")
         tab("보관"); sleep(1); snap("72-밤하늘 보관"); tab("설정")
         app.buttons["숲"].tap(); tab("보관"); sleep(1); snap("73-숲"); tab("설정"); app.buttons["바다"].tap()
-        app.staticTexts["언어"].firstMatch.tap(); app.buttons["English"].firstMatch.tap(); sleep(2); snap("74-영어 설정")
+        app.descendants(matching: .any)["language"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap(); sleep(1); app.buttons["English"].firstMatch.tap(); sleep(2); snap("74-영어 설정")
         app.tabBars.buttons["Keep"].tap(); sleep(2); snap("75-영어 보관"); app.tabBars.buttons["Photos"].tap(); sleep(3); snap("76-영어 사진")
         guard let pid = env["MB_PID"].flatMap(Int32.init) else { return }
         kill(pid, SIGTERM) // PC 를 끈다

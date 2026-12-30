@@ -9,7 +9,7 @@ import XCTest
 final class PhoneTests: XCTestCase {
     func testSay() {
         Lang.korean = true
-        XCTAssertEqual(Say.size(0), "0B"); XCTAssertEqual(Say.size(1_234_567), "1MB"); XCTAssertEqual(Say.size(12_400_000_000), "12.4GB")
+        XCTAssertEqual(Say.size(0), "0B"); XCTAssertEqual(Say.size(1_234_567), "1.2MB"); XCTAssertEqual(Say.size(345_678), "346KB"); XCTAssertEqual(Say.size(12_400_000_000), "12.4GB")
         XCTAssertEqual(Say.long(75), "1:15"); XCTAssertEqual(Say.long(3675), "1:01:15"); XCTAssertEqual(Say.month(2026, 12), "2026년 12월")
         Lang.korean = false; XCTAssertEqual(Say.month(2026, 12), "December 2026"); Lang.korean = true
         XCTAssertTrue(Pins.isAddress("192.168.0.4")); XCTAssertFalse(Pins.isAddress("a.ts.net"))

@@ -208,7 +208,7 @@ struct MonthPicker: View {
                     Section(t("\(String(y))년", String(y))) {
                         ForEach(list) { x in
                             Button { go(x.first); dismiss() } label: {
-                                HStack { Text(t("\(x.month)월", DateFormatter().monthSymbols[x.month - 1])).foregroundStyle(theme.ink); Spacer(); Text(Say.shots(x.count)).foregroundStyle(theme.dim) }
+                                HStack { Text(t("\(x.month)월", Say.months[x.month - 1])).foregroundStyle(theme.ink); Spacer(); Text(Say.shots(x.count)).foregroundStyle(theme.dim) }
                             }
                         }
                     }

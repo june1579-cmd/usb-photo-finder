@@ -2,10 +2,10 @@
 name: 아이폰 앱
 on:
   push:
-    branches: [cloud]
+    branches: [movebox, cloud]
     paths: ["ios/**", "cmd/cloudserver/**", "internal/cloud/**", ".github/workflows/iphone.yml"]
 permissions:
-  contents: read
+  contents: write
 concurrency:
   group: iphone-${{ github.ref }}
   cancel-in-progress: true
@@ -51,6 +51,10 @@ jobs:
         run: bash ios/ci.sh ipa
       - uses: actions/upload-artifact@v7
         with: { name: "MoveBox-ipa-${{ matrix.os }}", path: ios/build/out/MoveBox.ipa, retention-days: 14, compression-level: 0 }
+      - name: 내려받기에 올리기
+        if: github.ref == 'refs/heads/movebox' && matrix.os == 'macos-15'
+        uses: softprops/action-gh-release@v2
+        with: { tag_name: movebox-latest, files: ios/build/out/MoveBox.ipa }
       - name: 가상 아이폰에서 시험
         run: bash ios/ci.sh test
       - if: always()

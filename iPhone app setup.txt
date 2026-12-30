@@ -1,0 +1,67 @@
+﻿Installing the iPhone app
+=========================
+
+The app does not come from the App Store. You sign it with your own Apple account and it goes on your iPhone only. It is free.
+The first time takes about ten minutes. After that it takes about a minute every 7 days (see "Every 7 days").
+
+You need
+- MoveBox.ipa from this folder
+- your iPhone and a cable
+- the Apple Devices app (you already have it if you use MoveBox)
+- your Apple account and password, which you type into the program below
+
+
+1. On the PC
+------------
+1) Get iloader for Windows from https://iloader.app and install it. It is a free, open-source program that puts apps on an iPhone.
+2) Keep Apple Devices open, plug in the iPhone and unlock it.
+3) In iloader, enter your Apple account under Account and choose Login. Type the six-digit code that appears on the iPhone.
+4) Pick your iPhone under iDevice, choose Import IPA and select MoveBox.ipa.
+5) "Operation completed" means it is done.
+
+   iloader is not made by Apple. In its published code, sign-in goes only to Apple's server (gsa.apple.com).
+   If you prefer, create a separate Apple account just for this. It does not have to be the one used on the iPhone.
+
+
+2. On the iPhone (first time only)
+----------------------------------
+1) Settings > General > VPN & Device Management > your Apple account > Trust
+2) Settings > Privacy & Security > Developer Mode: turn it on, restart, then confirm. (It appears after the app has been installed once.)
+3) Open MoveBox and tap "Choose where to keep them".
+
+
+3. Connecting a place
+---------------------
+[My PC]
+1) In MoveBox on the PC, click "iPhone app" at the top, pick a drive and click "Turn on". Choose Yes if Windows asks.
+2) In the app, choose My PC and scan the QR code. Allow the local network, and choose Allow Full Access for photos.
+
+[Hugging Face]
+1) Choose Hugging Face in the app and enter your bucket as account/bucket.
+2) "Open the key page" opens a page that makes a token for this bucket only. Sign in and choose Create token.
+3) In the token list, open the menu of the new token and choose Generate S3 credentials.
+4) Copy the access key and the secret key into the app and choose Connect. The secret is shown only once. Do not send it to anyone.
+
+You can use both. In Settings you choose what each place keeps: photos, videos, contacts and calendars.
+
+
+Every 7 days
+------------
+An app installed with a free Apple account stops opening after 7 days. The date is at the bottom of Settings in the app.
+Repeat steps 2) and 4) of part 1. iloader remembers your login.
+Do not delete the app; install over it. Everything stays, even if the date has already passed.
+
+- To have it done for you: Sideloadly (https://sideloadly.io) installs the app again before it runs out, while the PC is on.
+  It needs iTunes and iCloud from Apple's website, which do not go well with the Microsoft Store versions.
+- With a paid Apple developer account, once a year is enough.
+- A free account can have up to 3 apps installed this way at a time.
+
+
+Troubleshooting
+---------------
+- iloader does not show the iPhone: keep Apple Devices open, plug the cable in again and choose Refresh Devices.
+- "Untrusted Developer": do step 1) of part 2.
+- The app cannot find the PC: both have to be on the same router. Guest Wi-Fi often keeps devices apart.
+  Check Settings > Apps > MoveBox > Local Network on the iPhone.
+- It is slow when the screen is off: iOS gives apps in the background only short turns. For the first time, leave the app open while charging.
+  After that only new photos are sent, which is quick.

@@ -126,7 +126,7 @@ const KO = {
   clRestoreSteps: ['아이폰을 케이블로 꽂습니다.', "아이폰의 설정, 내 이름, '나의 찾기'에서 '나의 iPhone 찾기'를 끕니다.", "'Apple 기기' 앱에서 내 아이폰을 고르고 '백업 복원'을 누릅니다.", '날짜를 확인하고 복원합니다. 지금 아이폰에 있는 내용은 백업한 때의 내용으로 바뀝니다.'], clRestoreGo: "'Apple 기기' 앱에서 열기",
   clAuto: 'Windows와 함께 시작', clAutoNote: 'PC를 켜면 창 없이 저절로 켜집니다.',
   clWall: 'Windows가 아이폰의 연결을 막고 있을 수 있습니다.', clWallDo: '허용하기', clPort: '앱 서버를 열지 못했습니다. 무브박스를 끝냈다가 다시 열어 주세요.',
-  clJoin: ['아이폰에서 이 코드를 찍으세요', ['아이폰에 무브박스 앱을 설치합니다.', "앱에서 'PC 연결'을 누르고 이 코드를 찍습니다.", "아이폰이 '로컬 네트워크' 허용을 물으면 '허용'을 누릅니다."], '이 코드는 아이폰 한 대가 10분 안에 한 번만 쓸 수 있습니다. 다른 사람에게 보이지 마세요.'], clQR: '아이폰 앱에서 찍을 QR 코드', clClose: '코드 닫기',
+  clJoin: ['아이폰에서 이 코드를 찍으세요', ['아이폰에 무브박스 앱을 설치합니다.', "앱에서 '내 PC'를 누르고 이 코드를 찍습니다.", "아이폰이 '로컬 네트워크' 허용을 물으면 '허용'을 누릅니다."], '이 코드는 아이폰 한 대가 10분 안에 한 번만 쓸 수 있습니다. 다른 사람에게 보이지 마세요.'], clQR: '아이폰 앱에서 찍을 QR 코드', clClose: '코드 닫기',
   clAbout: ['아이폰에서 할 수 있는 일', ['사진과 동영상을 저절로 보관하고, 날짜와 앨범으로 다시 봅니다.', '보관을 확인한 사진을 아이폰에서 지워 자리를 비웁니다.', '파일을 넣고 꺼내고, 링크로 나눕니다.', '연락처, 캘린더, 미리 알림을 보관하고 되살립니다.'], '사진은 케이블로 옮길 때와 같은 폴더에 보통 파일로 들어갑니다.'],
   clPickTitle: '어느 드라이브에 보관할까요?', clPickText: '이미 보관한 파일은 원래 드라이브에 그대로 남습니다.',
 };
@@ -247,7 +247,7 @@ const EN = {
   clRestoreSteps: ['Plug the iPhone in with a cable.', 'On the iPhone, open Settings, your name, Find My, and turn off Find My iPhone.', 'In Apple Devices, choose your iPhone, then Restore Backup.', 'Check the date and restore. What is on the iPhone now is replaced by what was there at the time of the backup.'], clRestoreGo: 'Open in Apple Devices',
   clAuto: 'Start with Windows', clAutoNote: 'Turns on by itself, without a window, when the PC starts.',
   clWall: 'Windows may be blocking your iPhone.', clWallDo: 'Allow', clPort: 'The server could not start. Quit MoveBox and open it again.',
-  clJoin: ['Scan this code with your iPhone', ['Install the MoveBox app on your iPhone.', 'In the app, tap Connect to PC and scan this code.', 'If the iPhone asks about the local network, tap Allow.'], 'One iPhone can use this code once, within 10 minutes. Do not show it to anyone else.'], clQR: 'QR code for the iPhone app', clClose: 'Close code',
+  clJoin: ['Scan this code with your iPhone', ['Install the MoveBox app on your iPhone.', 'In the app, choose My PC and scan this code.', 'If the iPhone asks about the local network, tap Allow.'], 'One iPhone can use this code once, within 10 minutes. Do not show it to anyone else.'], clQR: 'QR code for the iPhone app', clClose: 'Close code',
   clAbout: ['What your iPhone can do', ['Keep photos and videos automatically, and browse them by date and album.', 'Free up space by deleting photos that are safely kept.', 'Put files in, take them out, and share them with a link.', 'Keep and bring back contacts, calendars and reminders.'], 'Photos go into the same folder as when you use the cable, as ordinary files.'],
   clPickTitle: 'Which drive should keep everything?', clPickText: 'What is already kept stays on its original drive.',
   cap: s => s[0].toUpperCase() + s.slice(1),

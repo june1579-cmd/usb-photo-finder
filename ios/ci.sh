@@ -46,16 +46,21 @@ test) # tools 폴더에 cloudserver, versitygw, media 가 있어야 한다
   xcrun simctl addmedia "$ID" "$T"/media/*; echo "사진 넣음 $(date +%T)"
   # 상태 막대를 보기 좋게
   xcrun simctl status_bar "$ID" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
-  export TEST_RUNNER_MB_LINK="$(cat $W/link.txt)" TEST_RUNNER_MB_S3=http://127.0.0.1:7070 TEST_RUNNER_SHOTS="$OUT/shots" TEST_RUNNER_MB_PID=$PC TEST_RUNNER_MB_DROP="$W/넘겨받은 파일.txt"
+  export TEST_RUNNER_MB_S3=http://127.0.0.1:7070 TEST_RUNNER_SHOTS="$OUT/shots" TEST_RUNNER_MB_DROP="$W/넘겨받은 파일.txt"
   FAILED=0
-  build unit -configuration Debug -destination "id=$ID" -only-testing:MoveBoxTests test-without-building || FAILED=1
-  grep -hE "\[측정\]|Test Case .*(passed|failed|skipped)|Test skipped" "$OUT/logs/unit.log" | sed 's/^.*\(Test Case\|\[측정\)/\1/' | sort -u | head -60 || true
-  # QR 의 열쇠는 한 기기만 쓸 수 있다. 화면 시험은 새 열쇠로 한다
-  kill $PC; sleep 1; rm -rf "$W/pc/아이폰 사진" "$W/pc/무브박스/.movebox"
-  "$T/cloudserver" -dir $W/pc -link $W/link.txt >> "$OUT/logs/pc.log" 2>&1 & PC=$!
-  sleep 2; export TEST_RUNNER_MB_LINK="$(cat $W/link.txt)" TEST_RUNNER_MB_PID=$PC
-  build ui -configuration Debug -destination "id=$ID" -only-testing:MoveBoxUITests test-without-building || FAILED=1
-  grep -hE "Test Case .*(passed|failed|skipped)" "$OUT/logs/ui.log" | sort -u || true
+  fresh() { # 빈 드라이브와 새 열쇠로 PC 를 다시 켠다
+    kill $PC 2>/dev/null || true; sleep 1; rm -rf "$W/pc/아이폰 사진" "$W/pc/무브박스/.movebox" "$W/pc/무브박스/연락처와 캘린더"
+    "$T/cloudserver" -dir $W/pc -link $W/link.txt >> "$OUT/logs/pc.log" 2>&1 & PC=$!
+    sleep 2; export TEST_RUNNER_MB_LINK="$(cat $W/link.txt)" TEST_RUNNER_MB_PID=$PC
+  }
+  run() { # 이름, 시험
+    local name=$1; shift; echo "$name $(date +%T)"
+    build "$name" -configuration Debug -destination "id=$ID" "$@" test-without-building || FAILED=1
+    grep -hE "\[측정\]|Test Case .*(passed|failed|skipped)|Test skipped" "$OUT/logs/$name.log" | sed 's/^.*\(Test Case\|\[측정\)/\1/' | sort -u | head -60 || true
+  }
+  fresh; run first -only-testing:MoveBoxUITests/WalkTests/test0First
+  fresh; run unit -only-testing:MoveBoxTests
+  fresh; run ui -only-testing:MoveBoxUITests/WalkTests/test1Everything -only-testing:MoveBoxUITests/WalkTests/test2More
   # 보관된 파일이 넣은 원본과 바이트까지 같은지 밖에서 센다
   python3 - "$T/media" "$W/pc" "$W/gw/movebox" <<'P' | tee "$OUT/logs/compare.txt" || FAILED=1
 import hashlib, os, sys

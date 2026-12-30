@@ -39,12 +39,12 @@ struct SettingsView: View {
                             }.buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
                         }
                     }.padding(.vertical, 4)
-                    Picker(t("언어", "Language"), selection: $m.prefs.lang) { Text(t("아이폰과 같게", "Same as iPhone")).tag(""); Text("한국어").tag("ko"); Text("English").tag("en") }
+                    Picker(t("언어", "Language"), selection: $m.prefs.lang) { Text(t("아이폰과 같게", "Same as iPhone")).tag(""); Text("한국어").tag("ko"); Text("English").tag("en") }.tint(theme.strong).accessibilityIdentifier("language")
                 }
                 Section {
                     LabeledContent(t("버전", "Version"), value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
                     if let d = Signed.until { LabeledContent(t("이 앱이 열리는 기한", "This app opens until"), value: Say.moment(d)) }
-                } footer: { if Signed.until != nil { Text(t("무료 계정으로 설치한 앱은 7일마다 다시 서명해야 합니다. PC의 Sideloadly가 켜져 있으면 저절로 됩니다. 기한이 지나도 자료는 남아 있고, 다시 서명하면 이어집니다.", "Apps installed with a free account need to be signed again every 7 days. Sideloadly on your PC does this by itself. Nothing is lost if it runs out; sign again and continue.")) } }
+                } footer: { if Signed.until != nil { Text(t("무료 계정으로 설치한 앱은 7일마다 다시 설치해야 열립니다. 지우지 말고 그 위에 다시 설치하면 자료가 그대로 이어집니다. 기한이 지난 뒤에 해도 됩니다.", "Apps installed with a free account have to be installed again every 7 days. Install over the old one without deleting it and everything stays, even after the date has passed.")) } }
             }
             .navigationTitle(t("설정", "Settings")).navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $adding) { AddPlace() }
