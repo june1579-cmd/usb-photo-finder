@@ -23,7 +23,7 @@ final class PhoneTests: XCTestCase {
     private struct Rig { var store: Store; var library: Library; var keeper: Keeper; var source: PhotoSource; var carrier: PhoneCarrier; var box: URL }
     private func rig(_ p: Place, asleep: Bool = false) throws -> Rig {
         let pins = Pins(); pins.set([p.mark])
-        let store = Store(p, wire: PhoneWire(pins), device: "unittest", model: "iPhone14,2"), lib = Library(store, try Book(Base(":memory:"))), src = PhotoSource(), car = PhoneCarrier(pins)
+        let store = Store(p, wire: PhoneWire(pins), device: "unittest", model: "iPhone14,2"), lib = Library(store, try Book(Base(":memory:"))), src = PhotoSource(), car = PhoneCarrier(pins, name: "app.movebox.test." + Names.random(4))
         let box = FileManager.default.temporaryDirectory.appending(path: "box-" + Names.random(4))
         let k = Keeper(lib, source: src, carrier: car, budget: Budget(200 << 20), box: box, korean: true, owner: "시험", most: 16 << 20)
         car.landed = { await k.landed($0) }

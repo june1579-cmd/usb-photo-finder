@@ -84,8 +84,8 @@ final class PhoneWire: NSObject, Wire, URLSessionDelegate, @unchecked Sendable {
 
 /// 사진을 실어 나른다. 앱이 앞에 있으면 바로 보내고, 뒤로 가면 iOS 에 맡겨 앱이 잠든 사이에도 가게 한다.
 final class PhoneCarrier: NSObject, Carrier, URLSessionDataDelegate, @unchecked Sendable {
-    static let name = "app.movebox.send"
     private let pins: Pins
+    private let name: String
     private let lock = NSLock()
     private var bodies: [String: Data] = [:]
     private var files: [String: URL] = [:]
@@ -104,7 +104,7 @@ final class PhoneCarrier: NSObject, Carrier, URLSessionDataDelegate, @unchecked 
         return URLSession(configuration: c, delegate: self, delegateQueue: lane)
     }()
     private lazy var slow: URLSession = {
-        let c = URLSessionConfiguration.background(withIdentifier: PhoneCarrier.name)
+        let c = URLSessionConfiguration.background(withIdentifier: name)
         c.sessionSendsLaunchEvents = true
         c.isDiscretionary = false
         c.httpMaximumConnectionsPerHost = 4
@@ -113,7 +113,7 @@ final class PhoneCarrier: NSObject, Carrier, URLSessionDataDelegate, @unchecked 
         return URLSession(configuration: c, delegate: self, delegateQueue: lane)
     }()
 
-    init(_ pins: Pins) { self.pins = pins }
+    init(_ pins: Pins, name: String = "app.movebox.send") { self.pins = pins; self.name = name }
 
     /// 지난번에 iOS 에 맡긴 것과 다시 잇는다.
     func wake() { _ = slow }

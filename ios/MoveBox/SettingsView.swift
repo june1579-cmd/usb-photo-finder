@@ -39,7 +39,7 @@ struct SettingsView: View {
                             }.buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
                         }
                     }.padding(.vertical, 4)
-                    Picker(t("언어", "Language"), selection: $m.prefs.lang) { Text(t("아이폰과 같게", "Same as iPhone")).tag(""); Text("한국어").tag("ko"); Text("English").tag("en") }.tint(theme.strong).accessibilityIdentifier("language")
+                    Picker(t("언어", "Language"), selection: $m.prefs.lang) { Text(t("아이폰과 같게", "Same as iPhone")).tag(""); Text("한국어").tag("ko"); Text("English").tag("en") }.tint(theme.strong).id(m.prefs.theme).accessibilityIdentifier("language")
                 }
                 Section {
                     LabeledContent(t("버전", "Version"), value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")

@@ -53,24 +53,28 @@ struct FolderView: View {
         }
     }
 
-    var body: some View {
+    private var list: some View {
+        List(selection: $chosen) {
+            ForEach(shown) { f in row(f).tag(f.key).listRowBackground(theme.page).listRowSeparatorTint(theme.line) }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .environment(\.editMode, $choosing)
+        .overlay { if items == nil, trouble == nil { ProgressView() } else if shown.isEmpty, items != nil { empty } }
+        .refreshable { await load() }
+    }
+
+    private var empty: some View {
+        VStack(spacing: 8) {
+            Text(search.isEmpty ? t("비어 있습니다", "Empty") : t("찾는 파일이 없습니다", "Nothing found")).font(.title3.weight(.semibold)).foregroundStyle(theme.ink)
+            if search.isEmpty { Text(t("오른쪽 위의 + 를 눌러 파일을 넣으세요. 다른 앱의 공유 단추에서 무브박스를 골라도 됩니다.", "Tap + to add files, or choose MoveBox from the share button in any app.")).foregroundStyle(theme.dim).multilineTextAlignment(.center) }
+        }.padding(36)
+    }
+
+    private var page: some View {
         VStack(spacing: 0) {
             if let trouble { TroubleBar(trouble: trouble, spot: spot) }
-            List(selection: $chosen) {
-                ForEach(shown) { f in row(f).tag(f.key).listRowBackground(theme.page).listRowSeparatorTint(theme.line) }
-            }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .environment(\.editMode, $choosing)
-            .overlay {
-                if items == nil, trouble == nil { ProgressView() } else if shown.isEmpty, items != nil {
-                    VStack(spacing: 8) {
-                        Text(search.isEmpty ? t("비어 있습니다", "Empty") : t("찾는 파일이 없습니다", "Nothing found")).font(.title3.weight(.semibold)).foregroundStyle(theme.ink)
-                        if search.isEmpty { Text(t("오른쪽 위의 + 를 눌러 파일을 넣으세요. 다른 앱의 공유 단추에서 무브박스를 골라도 됩니다.", "Tap + to add files, or choose MoveBox from the share button in any app.")).foregroundStyle(theme.dim).multilineTextAlignment(.center) }
-                    }.padding(36)
-                }
-            }
-            .refreshable { await load() }
+            list
         }
         .background(theme.page.ignoresSafeArea())
         .navigationTitle(top ? t("파일", "Files") : String(folder.split(separator: "/").last ?? ""))
@@ -81,24 +85,35 @@ struct FolderView: View {
         .disabled(doing != nil && work == nil)
         .overlay(alignment: .bottom) { if let doing { strip(doing) } }
         .task(id: spot.turn == 0 ? "\(spot.works)" : "\(folder)|\(spot.works)") { await load() }
-        .quickLookPreview($look)
-        .sheet(item: $share) { ShareSheet(items: $0.items) }
-        .sheet(item: $link) { f in LinkSheet(spot: spot, title: f.name, items: [.init(key: f.key, name: f.name)]) }
-        .sheet(isPresented: Binding(get: { !moving.isEmpty }, set: { if !$0 { moving = [] } })) { FolderPicker(spot: spot, moving: moving) { to in let list = moving; moving = []; move(list, to) } }
-        .fileImporter(isPresented: $picking, allowedContentTypes: [.item, .folder], allowsMultipleSelection: true) { r in if case .success(let u) = r { put(u, scoped: true) } }
-        .photosPicker(isPresented: $photos, selection: $picked, matching: .any(of: [.images, .videos]))
-        .onChange(of: picked) { _, p in if !p.isEmpty { picked = []; put(p) } }
-        .onChange(of: m.arrived, initial: true) { _, u in if top, !u.isEmpty { m.arrived = []; put(u, scoped: false) } }
-        .alert(t("새 폴더", "New folder"), isPresented: $making) { TextField(t("이름", "Name"), text: $name); Button(t("만들기", "Create")) { create() }; Button(t("취소", "Cancel"), role: .cancel) {} }
-        .alert(t("이름 바꾸기", "Rename"), isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
-            TextField(t("이름", "Name"), text: $name)
-            Button(t("바꾸기", "Rename")) { if let f = naming { rename(f) } }
-            Button(t("취소", "Cancel"), role: .cancel) {}
-        }
-        .confirmationDialog(asking.count == 1 ? t("'\(asking[0].name)'을(를) 지울까요?", "Delete “\(asking[0].name)”?") : t("\(asking.count)개를 지울까요?", "Delete \(asking.count) items?"), isPresented: Binding(get: { !asking.isEmpty }, set: { if !$0 { asking = [] } }), titleVisibility: .visible) {
-            Button(t("지우기", "Delete"), role: .destructive) { let list = asking; asking = []; trash(list) }
-        } message: { Text(t("30일 동안 휴지통에 있습니다. 설정에서 되살릴 수 있습니다.", "Stays in the trash for 30 days. You can recover it in Settings.")) }
     }
+
+    private var sheets: some View {
+        page
+            .quickLookPreview($look)
+            .sheet(item: $share) { ShareSheet(items: $0.items) }
+            .sheet(item: $link) { f in LinkSheet(spot: spot, title: f.name, items: [.init(key: f.key, name: f.name)]) }
+            .sheet(isPresented: on($moving)) { FolderPicker(spot: spot, moving: moving) { to in let list = moving; moving = []; move(list, to) } }
+            .fileImporter(isPresented: $picking, allowedContentTypes: [.item, .folder], allowsMultipleSelection: true) { r in if case .success(let u) = r { put(u, scoped: true) } }
+            .photosPicker(isPresented: $photos, selection: $picked, matching: .any(of: [.images, .videos]))
+            .onChange(of: picked) { _, p in if !p.isEmpty { picked = []; put(p) } }
+            .onChange(of: m.arrived, initial: true) { _, u in if top, !u.isEmpty { m.arrived = []; put(u, scoped: false) } }
+    }
+
+    var body: some View {
+        sheets
+            .alert(t("새 폴더", "New folder"), isPresented: $making) { TextField(t("이름", "Name"), text: $name); Button(t("만들기", "Create")) { create() }; Button(t("취소", "Cancel"), role: .cancel) {} }
+            .alert(t("이름 바꾸기", "Rename"), isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
+                TextField(t("이름", "Name"), text: $name)
+                Button(t("바꾸기", "Rename")) { if let f = naming { rename(f) } }
+                Button(t("취소", "Cancel"), role: .cancel) {}
+            }
+            .confirmationDialog(question, isPresented: on($asking), titleVisibility: .visible) {
+                Button(t("지우기", "Delete"), role: .destructive) { let list = asking; asking = []; trash(list) }
+            } message: { Text(t("30일 동안 휴지통에 있습니다. 설정에서 되살릴 수 있습니다.", "Stays in the trash for 30 days. You can recover it in Settings.")) }
+    }
+
+    private var question: String { asking.count == 1 ? t("'\(asking[0].name)'을(를) 지울까요?", "Delete “\(asking[0].name)”?") : t("\(asking.count)개를 지울까요?", "Delete \(asking.count) items?") }
+    private func on(_ list: Binding<[Item]>) -> Binding<Bool> { Binding(get: { !list.wrappedValue.isEmpty }, set: { if !$0 { list.wrappedValue = [] } }) }
 
     @ToolbarContentBuilder private var bar: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) { if top { SpotPicker() } }

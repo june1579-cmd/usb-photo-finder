@@ -24,7 +24,7 @@ ipa)
   lipo -archs "$APP/MoveBox"; ls -lh "$OUT/MoveBox.ipa"; shasum -a 256 "$OUT/MoveBox.ipa"
   ;;
 build-tests)
-  build build-tests -configuration Debug -sdk iphonesimulator -destination "generic/platform=iOS Simulator" build-for-testing
+  build build-tests -configuration Debug -sdk iphonesimulator -destination "generic/platform=iOS Simulator" OTHER_SWIFT_FLAGS='$(inherited) -Xfrontend -warn-long-expression-type-checking=1500 -Xfrontend -warn-long-function-bodies=3000' build-for-testing
   ;;
 test) # tools 폴더에 cloudserver, versitygw, media 가 있어야 한다
   T="$PWD/../tools"; W=/tmp/mb; rm -rf $W; mkdir -p "$W/pc/무브박스/파일/강습 자료" $W/gw/movebox
@@ -37,30 +37,35 @@ test) # tools 폴더에 cloudserver, versitygw, media 가 있어야 한다
   RUNTIME=$(xcrun simctl list runtimes -j | python3 -c "import json,sys; r=[x for x in json.load(sys.stdin)['runtimes'] if x['isAvailable'] and x['platform']=='iOS']; print(sorted(r,key=lambda x:[int(n) for n in x['version'].split('.')])[-1]['identifier'])")
   sudo systemsetup -settimezone Asia/Seoul > /dev/null 2>&1 || true
   TYPE=${DEVICE:-iPhone-13-Pro}; ID=$(xcrun simctl create "movebox" "com.apple.CoreSimulator.SimDeviceType.$TYPE" "$RUNTIME")
+  G="$HOME/Library/Developer/CoreSimulator/Devices/$ID/data/Library/Preferences"; mkdir -p "$G" # 켜기 전에 한국어로 정해 둔다
+  /usr/libexec/PlistBuddy -c "Add :AppleLanguages array" -c "Add :AppleLanguages:0 string ko-KR" -c "Add :AppleLanguages:1 string en-US" -c "Add :AppleLocale string ko_KR" "$G/.GlobalPreferences.plist" > /dev/null
   xcrun simctl bootstatus "$ID" -b > /dev/null; echo "$TYPE $RUNTIME 켜짐 $(date +%T)"
-  xcrun simctl spawn "$ID" defaults write -g AppleLanguages -array ko-KR en-US || true; xcrun simctl spawn "$ID" defaults write -g AppleLocale -string ko_KR || true
-  xcrun simctl shutdown "$ID"; xcrun simctl bootstatus "$ID" -b > /dev/null
   APP="$DD/Build/Products/Debug-iphonesimulator/MoveBox.app"
   for N in 1 2 3 4 5 6; do if xcrun simctl install "$ID" "$APP"; then break; fi; [ $N = 6 ] && exit 1; sleep 15; done
   for S in photos contacts calendar reminders; do xcrun simctl privacy "$ID" grant $S $BUNDLE || true; done
   xcrun simctl addmedia "$ID" "$T"/media/*; echo "사진 넣음 $(date +%T)"
   # 상태 막대를 보기 좋게
   xcrun simctl status_bar "$ID" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
-  export TEST_RUNNER_MB_S3=http://127.0.0.1:7070 TEST_RUNNER_SHOTS="$OUT/shots" TEST_RUNNER_MB_DROP="$W/넘겨받은 파일.txt"
+  export TEST_RUNNER_MB_S3=http://127.0.0.1:7070 TEST_RUNNER_SHOTS="$OUT/shots" TEST_RUNNER_MB_DROP="$W/넘겨받은 파일.txt" TEST_RUNNER_MB_STOP="$W/stop"
   FAILED=0
   fresh() { # 빈 드라이브와 새 열쇠로 PC 를 다시 켠다
     kill $PC 2>/dev/null || true; sleep 1; rm -rf "$W/pc/아이폰 사진" "$W/pc/무브박스/.movebox" "$W/pc/무브박스/연락처와 캘린더"
     "$T/cloudserver" -dir $W/pc -link $W/link.txt >> "$OUT/logs/pc.log" 2>&1 & PC=$!
-    sleep 2; export TEST_RUNNER_MB_LINK="$(cat $W/link.txt)" TEST_RUNNER_MB_PID=$PC
+    sleep 2; export TEST_RUNNER_MB_LINK="$(cat $W/link.txt)"
+    ( while kill -0 $PC 2>/dev/null; do if [ -f "$W/stop" ]; then rm -f "$W/stop"; kill $PC; fi; sleep 1; done ) > /dev/null 2>&1 & # 시험이 끄라고 하면 끈다
   }
   run() { # 이름, 시험
     local name=$1; shift; echo "$name $(date +%T)"
     build "$name" -configuration Debug -destination "id=$ID" "$@" test-without-building || FAILED=1
     grep -hE "\[측정\]|Test Case .*(passed|failed|skipped)|Test skipped" "$OUT/logs/$name.log" | sed 's/^.*\(Test Case\|\[측정\)/\1/' | sort -u | head -60 || true
   }
-  fresh; run first -only-testing:MoveBoxUITests/WalkTests/test0First
+  W1="-only-testing:MoveBoxUITests/WalkTests"
+  fresh; run first $W1/test0First
   fresh; run unit -only-testing:MoveBoxTests
-  fresh; run ui -only-testing:MoveBoxUITests/WalkTests/test1Everything -only-testing:MoveBoxUITests/WalkTests/test2More
+  fresh; run ui $W1/test1Everything $W1/test2Photos $W1/test3Files $W1/test4Keep
+  xcrun simctl ui "$ID" appearance dark; TEST_RUNNER_MB_KIND=어두움 run dark $W1/test6Around
+  xcrun simctl ui "$ID" appearance light; xcrun simctl ui "$ID" content_size extra-extra-extra-large; TEST_RUNNER_MB_KIND=큰글자 run large $W1/test6Around
+  xcrun simctl ui "$ID" content_size large; run looks $W1/test5Looks
   # 보관된 파일이 넣은 원본과 바이트까지 같은지 밖에서 센다
   python3 - "$T/media" "$W/pc" "$W/gw/movebox" <<'P' | tee "$OUT/logs/compare.txt" || FAILED=1
 import hashlib, os, sys

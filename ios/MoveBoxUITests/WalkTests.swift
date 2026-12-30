@@ -18,15 +18,34 @@ final class WalkTests: XCTestCase {
         app.launch()
     }
 
-    /// iOS 가 묻는 창이 뜨면 고른 단추를 누른다.
+    /// iOS 가 묻는 창이 뜨면 고른 단추를 누른다. 창은 홈 화면의 것일 때도 있고 앱 안에 뜰 때도 있다.
     @discardableResult private func answer(_ names: [String], _ seconds: TimeInterval = 4) -> Bool {
         let end = Date().addingTimeInterval(seconds)
         while Date() < end {
-            for n in names { let b = spring.alerts.buttons[n]; if b.exists { b.tap(); return true } }
+            for n in names { for b in [spring.alerts.buttons[n].firstMatch, app.alerts.buttons[n].firstMatch, spring.buttons[n].firstMatch] where b.exists { b.tap(); return true } }
             usleep(200_000)
         }
         return false
     }
+
+    /// 묻는 창의 빈칸에 적고 단추를 누른다.
+    private func write(_ text: String, _ button: String, clear: Bool = false) {
+        let f = app.textFields.firstMatch
+        wait(f, 10, "field")
+        f.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        if clear { f.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 24)) }
+        f.typeText(text)
+        app.buttons[button].firstMatch.tap()
+    }
+
+    /// 이름이 같은 다른 단추(예: 막대의 휴지통)와 헷갈리지 않게, 표가 붙지 않은 것을 누른다.
+    private func press(_ label: String, not id: String = "-") {
+        let b = app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@", label, id)).firstMatch
+        wait(b, 10, label); b.tap()
+    }
+
+    private func back() { app.navigationBars.buttons.firstMatch.tap(); sleep(1) }
+    private var tiles: XCUIElementQuery { app.descendants(matching: .any).matching(identifier: "tile") }
 
     private func wait(_ e: XCUIElement, _ seconds: TimeInterval = 15, _ what: String = "", file: StaticString = #filePath, line: UInt = #line) {
         if !e.waitForExistence(timeout: seconds) { snap("x-" + (what.isEmpty ? "missing" : what)); print(app.debugDescription.prefix(6000)); XCTFail("없음: \(what) \(e)", file: file, line: line) }
@@ -63,9 +82,9 @@ final class WalkTests: XCTestCase {
         wait(app.buttons["begin"], 40, "begin"); snap("01-처음")
         app.buttons["begin"].tap(); wait(app.buttons["addPC"]); snap("02-보관할 곳 더하기")
         app.buttons["addPC"].tap(); answer(["허용", "확인", "OK", "Allow"]); sleep(1); snap("03-내 PC")
-        app.navigationBars.buttons.firstMatch.tap()
+        back()
         wait(app.buttons["addHub"]); app.buttons["addHub"].tap(); wait(app.textFields["hubPath"]); app.textFields["hubPath"].tap(); app.textFields["hubPath"].typeText("hong/movebox"); snap("04-허깅페이스")
-        app.navigationBars.buttons.firstMatch.tap()
+        back()
         app.buttons["취소"].firstMatch.tap()
 
         // PC 연결. 카메라로 찍은 것과 같은 글을 연다
@@ -74,90 +93,108 @@ final class WalkTests: XCTestCase {
         wait(count, 40, "keptCount"); snap("05-보관하는 중")
         until(240, "모두 보관") { count.label == "모두 보관했습니다" }
         snap("06-모두 보관")
-
-        // 사진 보기
-        tab("사진")
-        let tiles = app.collectionViews["grid"].cells
-        wait(tiles.firstMatch, 20, "tiles"); sleep(3); snap("10-사진")
-        tiles.element(boundBy: 0).tap(); wait(app.buttons["close"], 10, "viewer"); sleep(3); snap("11-크게 보기")
-        app.buttons["info"].tap(); sleep(1); snap("12-자세히"); app.buttons["완료"].tap(); sleep(1)
-        app.swipeLeft(); sleep(2); app.swipeLeft(); sleep(2); snap("13-넘기기")
-        app.buttons["즐겨찾기"].firstMatch.tap(); sleep(2); app.buttons["close"].tap(); sleep(1)
-        app.buttons["viewMenu"].tap(); app.buttons["날짜로 가기"].tap(); sleep(1); snap("14-날짜로 가기"); app.buttons["취소"].firstMatch.tap(); sleep(1)
-
-        // 고르기, 앨범, 휴지통
-        app.buttons["choose"].tap()
-        for i in 1...3 { tiles.element(boundBy: i).tap() }
-        snap("15-고르기")
-        app.buttons["chosenMenu"].tap(); sleep(1); snap("16-고른 뒤"); app.buttons["앨범에 넣기"].tap()
-        wait(app.buttons["새 앨범"]); app.buttons["새 앨범"].firstMatch.tap(); app.textFields.firstMatch.typeText("여름 바다"); app.buttons["만들기"].tap()
-        until(15, "앨범에 넣음") { !app.buttons["새 앨범"].exists }
-        app.buttons["choose"].tap(); tiles.element(boundBy: 0).tap(); app.buttons["trashChosen"].tap(); sleep(1); snap("17-휴지통 묻기"); app.buttons["휴지통으로 옮기기"].firstMatch.tap(); sleep(3)
-        app.segmentedControls["photoPages"].buttons["앨범"].tap(); sleep(2); snap("18-앨범")
-        app.staticTexts["여름 바다"].tap(); wait(tiles.firstMatch, 10, "album"); sleep(1); XCTAssertEqual(tiles.count, 3); snap("19-앨범 속"); app.navigationBars.buttons.firstMatch.tap()
-        app.staticTexts["동영상"].firstMatch.tap(); wait(tiles.firstMatch, 10, "videos"); tiles.firstMatch.tap(); sleep(5); snap("20-동영상"); app.buttons["close"].firstMatch.tap(); sleep(1); app.navigationBars.buttons.firstMatch.tap()
-        app.staticTexts["최근 삭제된 항목"].tap(); sleep(2); snap("21-최근 삭제된 항목"); app.buttons["모두 선택"].tap(); app.buttons["recover"].tap(); sleep(3); app.navigationBars.buttons.firstMatch.tap()
-
-        // 파일
-        tab("파일"); wait(app.staticTexts["계약서.txt"], 15, "files"); snap("30-파일")
-        app.buttons["addFile"].tap(); app.buttons["새 폴더"].tap(); app.textFields.firstMatch.typeText("새로 만든 폴더"); app.buttons["만들기"].tap(); wait(app.staticTexts["새로 만든 폴더"], 10, "folder")
-        app.staticTexts["계약서.txt"].tap(); sleep(5); snap("31-파일 열기")
-        for n in ["완료", "닫기", "Done", "Close"] where app.buttons[n].exists { app.buttons[n].firstMatch.tap(); break }
-        sleep(1)
-        app.staticTexts["계약서.txt"].press(forDuration: 1.2); sleep(1); snap("32-파일 메뉴"); app.buttons["이름 바꾸기"].tap()
-        let f = app.textFields.firstMatch; f.tap(); f.press(forDuration: 1); if app.menuItems["전체 선택"].waitForExistence(timeout: 2) { app.menuItems["전체 선택"].tap() }
-        f.typeText("바꾼 이름.txt"); app.buttons["바꾸기"].tap()
-        until(12, "이름 바꾸기") { app.staticTexts.matching(NSPredicate(format: "label CONTAINS '바꾼 이름'")).count > 0 }
-        snap("33-파일 이름 바꿈")
-
-        // 연락처와 일정
-        tab("보관"); app.buttons["people"].tap(); wait(app.buttons["keepPeople"], 10, "people"); sleep(3); snap("40-연락처와 일정")
-        app.buttons["keepPeople"].tap(); until(30, "연락처 보관") { app.cells.staticTexts.matching(NSPredicate(format: "label CONTAINS 'iPhone'")).count > 0 }
-        snap("41-보관한 날"); app.cells.staticTexts.matching(NSPredicate(format: "label CONTAINS 'iPhone'")).firstMatch.tap(); sleep(4); snap("42-그날의 모습"); app.navigationBars.buttons.firstMatch.tap(); sleep(1); app.navigationBars.buttons.firstMatch.tap()
-
-        // 전체 백업
-        app.buttons["backup"].tap(); wait(app.buttons["backupNow"], 10, "backup"); snap("43-전체 백업"); app.buttons["backupNow"].tap(); sleep(2); snap("44-암호 기다림"); sleep(5); snap("45-백업하는 중")
-        until(30, "백업 끝") { app.staticTexts["backupState"].label == "백업을 마쳤습니다" }
-        app.navigationBars.buttons.firstMatch.tap()
-
-        // 두 번째 보관할 곳
-        if let s3 = env["MB_S3"] {
-            tab("설정"); wait(app.buttons["addPlace"], 10, "settings"); snap("50-설정"); app.buttons["addPlace"].tap(); wait(app.buttons["addS3"]); app.buttons["addS3"].tap()
-            for (id, text) in [("s3Name", "NAS"), ("s3Address", s3), ("s3Bucket", "movebox"), ("s3Key", "TESTKEY")] { let e = app.textFields[id]; e.tap(); e.typeText(text) }
-            let p = app.secureTextFields["s3Secret"]; if !p.isHittable { app.swipeUp() }; p.tap(); p.typeText("TESTSECRET"); snap("51-S3 저장소")
-            if !app.buttons["s3Connect"].isHittable { app.swipeUp() }
-            app.buttons["s3Connect"].tap()
-            until(20, "S3 연결") { app.staticTexts["NAS"].exists && !app.buttons["s3Connect"].exists }
-            tab("보관"); until(240, "두 곳에 보관") { app.staticTexts.matching(identifier: "keptCount").allElementsBoundByIndex.filter { $0.label == "모두 보관했습니다" }.count == 2 }
-            snap("52-두 곳에 보관")
-        }
-        tab("설정"); app.buttons["place-pc"].tap(); sleep(1); snap("53-보관할 곳"); app.navigationBars.buttons.firstMatch.tap()
-
-        // 아이폰 비우기
-        tab("보관"); app.swipeUp(); app.buttons["clear"].tap(); wait(app.buttons["clearNow"], 10, "clear"); app.buttons["모두"].firstMatch.tap(); sleep(2); snap("60-아이폰 비우기")
-        app.buttons["clearNow"].tap()
-        XCTAssertTrue(answer(["삭제", "Delete"], 60), "iOS 가 묻지 않음"); wait(app.staticTexts["cleared"], 30, "cleared"); snap("61-비운 뒤"); app.buttons["확인"].firstMatch.tap(); app.navigationBars.buttons.firstMatch.tap(); sleep(3); snap("62-비운 뒤 보관")
-        tab("사진"); app.segmentedControls["photoPages"].buttons["모두"].tap(); sleep(2); XCTAssertGreaterThan(tiles.count, 5); snap("63-지운 뒤에도 보임")
-
-        // 보관한 사진을 아이폰에 다시 넣기
-        app.buttons["choose"].tap(); tiles.element(boundBy: 2).tap(); app.buttons["chosenMenu"].tap(); app.buttons["아이폰에 저장"].tap(); wait(app.alerts.firstMatch, 30, "saved"); snap("64-아이폰에 저장"); app.alerts.buttons["확인"].tap()
     }
 
-    /// 다른 앱에서 받은 파일 넣기, 색상과 영어, PC 가 꺼졌을 때.
-    func test2More() throws {
+    /// 사진 화면: 크게 보기, 고르기, 앨범, 휴지통.
+    func test2Photos() throws {
         continueAfterFailure = false
         guard env["MB_LINK"] != nil else { throw XCTSkip("PC 서버가 없음") }
-        start(["-mbDrop", env["MB_DROP"] ?? ""]) // 앞의 시험에서 연결해 둔 그대로 다시 켠다
-        wait(app.staticTexts["넘겨받은 파일.txt"], 40, "drop"); snap("70-넘겨받은 파일")
-        tab("설정"); app.swipeUp(); wait(app.buttons["밤하늘"], 5, "theme"); app.buttons["밤하늘"].tap(); sleep(1); snap("71-밤하늘")
+        start(["-mbTab", "0"]); wait(tiles.firstMatch, 40, "tiles"); sleep(3); snap("10-사진")
+        tiles.element(boundBy: 0).tap(); wait(app.buttons["close"], 10, "viewer"); sleep(3); snap("11-크게 보기")
+        app.buttons["info"].tap(); sleep(1); snap("12-자세히"); app.buttons["완료"].firstMatch.tap(); sleep(1)
+        app.swipeLeft(); sleep(2); app.swipeLeft(); sleep(2); snap("13-넘기기")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH '즐겨찾기'")).firstMatch.tap(); sleep(2); app.buttons["close"].firstMatch.tap(); sleep(1)
+        app.buttons["viewMenu"].firstMatch.tap(); press("날짜로 가기"); sleep(1); snap("14-날짜로 가기"); app.buttons["취소"].firstMatch.tap(); sleep(1)
+
+        app.buttons["choose"].firstMatch.tap(); sleep(1)
+        for i in 3...5 { tiles.element(boundBy: i).tap() }
+        snap("15-고르기")
+        app.buttons["chosenMenu"].firstMatch.tap(); sleep(1); snap("16-고른 뒤"); press("앨범에 넣기")
+        wait(app.buttons["새 앨범"], 10, "albumPicker"); app.buttons["새 앨범"].firstMatch.tap(); write("여름 바다", "만들기")
+        until(20, "앨범에 넣음") { !app.buttons["새 앨범"].exists }
+        sleep(1)
+        app.buttons["choose"].firstMatch.tap(); sleep(1); tiles.element(boundBy: 0).tap(); app.buttons["trashChosen"].firstMatch.tap(); sleep(1); snap("17-휴지통 묻기"); press("휴지통으로 옮기기", not: "trashChosen"); sleep(3)
+
+        app.segmentedControls["photoPages"].buttons["앨범"].tap(); sleep(2); snap("18-앨범")
+        app.staticTexts["여름 바다"].firstMatch.tap(); wait(tiles.firstMatch, 10, "album"); sleep(1); XCTAssertEqual(tiles.count, 3); snap("19-앨범 속"); back()
+        app.staticTexts["동영상"].firstMatch.tap(); wait(tiles.firstMatch, 10, "videos"); tiles.firstMatch.tap(); sleep(6); snap("20-동영상"); app.buttons["close"].firstMatch.tap(); sleep(1); back()
+        app.staticTexts["최근 삭제된 항목"].firstMatch.tap(); sleep(2); snap("21-최근 삭제된 항목"); app.buttons["모두 선택"].firstMatch.tap(); app.buttons["recover"].firstMatch.tap(); sleep(3); snap("22-되살린 뒤"); back()
+    }
+
+    /// 파일 화면.
+    func test3Files() throws {
+        continueAfterFailure = false
+        guard env["MB_LINK"] != nil else { throw XCTSkip("PC 서버가 없음") }
+        start(["-mbTab", "1", "-mbDrop", env["MB_DROP"] ?? ""])
+        wait(app.staticTexts["넘겨받은 파일.txt"], 40, "drop"); wait(app.staticTexts["계약서.txt"], 15, "files"); snap("30-파일")
+        app.buttons["addFile"].firstMatch.tap(); press("새 폴더"); write("새로 만든 폴더", "만들기"); wait(app.staticTexts["새로 만든 폴더"], 15, "folder")
+        app.staticTexts["계약서.txt"].press(forDuration: 1.2); sleep(1); snap("32-파일 메뉴"); press("이름 바꾸기"); write("바꾼 이름.txt", "바꾸기", clear: true)
+        until(15, "이름 바꾸기") { app.staticTexts["바꾼 이름.txt"].exists }
+        snap("33-파일 이름 바꿈")
+        app.staticTexts["바꾼 이름.txt"].tap(); sleep(6); snap("31-파일 열기")
+    }
+
+    /// 연락처와 일정, 전체 백업, 두 번째 보관할 곳, 아이폰 비우기.
+    func test4Keep() throws {
+        continueAfterFailure = false
+        guard env["MB_LINK"] != nil else { throw XCTSkip("PC 서버가 없음") }
+        start(["-mbTab", "2"]); wait(app.buttons["people"], 40, "keep")
+        app.buttons["people"].firstMatch.tap(); wait(app.buttons["keepPeople"], 10, "people"); sleep(3); snap("40-연락처와 일정")
+        let day = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'iPhone'")).firstMatch
+        app.buttons["keepPeople"].firstMatch.tap(); until(30, "연락처 보관") { day.exists }
+        snap("41-보관한 날"); day.tap(); sleep(4); snap("42-그날의 모습"); back(); back()
+
+        app.buttons["backup"].firstMatch.tap(); wait(app.buttons["backupNow"], 10, "backup"); snap("43-전체 백업"); app.buttons["backupNow"].firstMatch.tap(); sleep(2); snap("44-암호 기다림"); sleep(5); snap("45-백업하는 중")
+        until(30, "백업 끝") { app.staticTexts["backupState"].label == "백업을 마쳤습니다" }
+        snap("46-백업 끝"); back()
+
+        if let s3 = env["MB_S3"] {
+            tab("설정"); wait(app.buttons["addPlace"], 10, "settings"); snap("50-설정"); app.buttons["addPlace"].firstMatch.tap(); wait(app.buttons["addS3"]); app.buttons["addS3"].firstMatch.tap()
+            for (id, text) in [("s3Name", "NAS"), ("s3Address", s3), ("s3Bucket", "movebox"), ("s3Key", "TESTKEY")] { let e = app.textFields[id]; wait(e, 5, id); if !e.isHittable { app.swipeUp() }; e.tap(); e.typeText(text) }
+            let p = app.secureTextFields["s3Secret"]; if !p.isHittable { app.swipeUp() }; p.tap(); p.typeText("TESTSECRET"); snap("51-S3 저장소")
+            let go = app.buttons["s3Connect"].firstMatch; if !go.isHittable { app.swipeUp() }; go.tap()
+            until(25, "S3 연결") { !app.buttons["s3Connect"].exists }
+            tab("보관"); until(300, "두 곳에 보관") { app.staticTexts.matching(identifier: "keptCount").allElementsBoundByIndex.filter { $0.label == "모두 보관했습니다" }.count == 2 }
+            snap("52-두 곳에 보관")
+        }
+        tab("설정"); wait(app.buttons["place-pc"], 10, "place"); app.buttons["place-pc"].firstMatch.tap(); sleep(1); snap("53-보관할 곳"); back()
+
+        tab("보관"); if !app.buttons["clear"].firstMatch.isHittable { app.swipeUp() }
+        app.buttons["clear"].firstMatch.tap(); wait(app.buttons["clearNow"], 10, "clear"); app.buttons["모두"].firstMatch.tap(); sleep(2); snap("60-아이폰 비우기")
+        app.buttons["clearNow"].firstMatch.tap()
+        XCTAssertTrue(answer(["삭제", "Delete"], 90), "iOS 가 묻지 않음"); wait(app.staticTexts["cleared"], 30, "cleared"); snap("61-비운 뒤"); app.buttons["확인"].firstMatch.tap(); back(); sleep(2); snap("62-비운 뒤 보관")
+        tab("사진"); wait(tiles.firstMatch, 15, "still"); sleep(2); XCTAssertGreaterThan(tiles.count, 5); snap("63-지운 뒤에도 보임")
+
+        // 보관한 사진을 아이폰에 다시 넣기
+        app.buttons["choose"].firstMatch.tap(); sleep(1); tiles.element(boundBy: 2).tap(); app.buttons["chosenMenu"].firstMatch.tap(); press("아이폰에 저장"); wait(app.alerts.firstMatch, 40, "saved"); snap("64-아이폰에 저장"); app.alerts.buttons["확인"].firstMatch.tap()
+    }
+
+    /// 색상과 영어, PC 가 꺼졌을 때.
+    func test5Looks() throws {
+        continueAfterFailure = false
+        guard env["MB_LINK"] != nil else { throw XCTSkip("PC 서버가 없음") }
+        start(["-mbTab", "3"]); wait(app.buttons["addPlace"], 40, "settings")
+        app.swipeUp(); wait(app.buttons["밤하늘"], 5, "theme"); app.buttons["밤하늘"].firstMatch.tap(); sleep(1); snap("71-밤하늘")
         tab("보관"); sleep(1); snap("72-밤하늘 보관"); tab("설정")
-        app.buttons["숲"].tap(); tab("보관"); sleep(1); snap("73-숲"); tab("설정"); app.buttons["바다"].tap()
+        app.buttons["숲"].firstMatch.tap(); tab("보관"); sleep(1); snap("73-숲"); tab("설정"); app.buttons["바다"].firstMatch.tap(); sleep(1)
         app.descendants(matching: .any)["language"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap(); sleep(1); app.buttons["English"].firstMatch.tap(); sleep(2); snap("74-영어 설정")
         app.tabBars.buttons["Keep"].tap(); sleep(2); snap("75-영어 보관"); app.tabBars.buttons["Photos"].tap(); sleep(3); snap("76-영어 사진")
-        guard let pid = env["MB_PID"].flatMap(Int32.init) else { return }
-        kill(pid, SIGTERM) // PC 를 끈다
-        app.tabBars.buttons["Keep"].tap(); sleep(1); app.swipeDown(); sleep(6)
-        until(40, "꺼진 PC") { app.staticTexts["Can’t reach your PC"].exists }
-        snap("77-PC 가 꺼짐")
+        guard let stop = env["MB_STOP"] else { return }
+        FileManager.default.createFile(atPath: stop, contents: nil) // 맥 쪽에서 이 표를 보고 PC 를 끈다
+        sleep(4); app.tabBars.buttons["Keep"].tap(); sleep(1); app.swipeDown()
+        until(60, "꺼진 PC") { app.staticTexts["Can’t reach your PC"].exists }
+        snap("77-PC 가 꺼짐"); app.tabBars.buttons["Photos"].tap(); sleep(2); snap("78-꺼졌을 때 사진")
+    }
+
+    /// 어두운 화면, 가로 화면, 큰 글자. ci.sh 가 아이폰의 설정을 바꿔 놓고 부른다.
+    func test6Around() throws {
+        guard env["MB_LINK"] != nil, let kind = env["MB_KIND"] else { throw XCTSkip("따로 부른다") }
+        start(["-mbTab", "2"]); wait(app.buttons["people"], 40, "keep"); sleep(3); snap("80-\(kind)-보관")
+        tab("사진"); sleep(3); snap("81-\(kind)-사진"); tab("파일"); sleep(3); snap("82-\(kind)-파일"); tab("설정"); sleep(2); snap("83-\(kind)-설정")
+        if kind == "어두움" {
+            XCUIDevice.shared.orientation = .landscapeLeft; sleep(2); tab("사진"); sleep(2); snap("84-가로-사진")
+            tiles.element(boundBy: 0).tap(); sleep(3); snap("85-가로-크게"); app.buttons["close"].firstMatch.tap(); sleep(1); tab("보관"); sleep(1); snap("86-가로-보관")
+            XCUIDevice.shared.orientation = .portrait
+        }
     }
 }

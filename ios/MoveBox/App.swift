@@ -40,6 +40,7 @@ final class Delegate: NSObject, UIApplicationDelegate {
         }
         m.carrier.sleep(true)
         m.carrier.wake()
+        Task { try? await Task.sleep(for: .seconds(4)); m.carrier.drained?() } // 끝났다는 알림이 먼저 지나갔을 때
     }
 }
 

@@ -179,6 +179,7 @@ actor Keeper {
         var running = false
         var trouble: Trouble?
         var skipped = 0       // 아이폰이 내주지 않아 건너뛴 것
+        var looked = false    // 아이폰의 사진을 한 번은 살폈다
     }
 
     let library: Library
@@ -236,6 +237,7 @@ actor Keeper {
         status.total = assets.count
         status.kept = done
         status.skipped = skipped.count
+        status.looked = true
         tell()
     }
 

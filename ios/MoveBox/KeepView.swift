@@ -162,13 +162,13 @@ struct SpotPanel: View {
     }
 
     private func headline(_ s: Keeper.Status) -> String {
-        if !m.looked { return t("사진을 살피는 중", "Looking at your photos") }
+        if !s.looked { return t("사진을 살피는 중", "Looking at your photos") }
         if s.total == 0 { return t("아이폰에 사진이 없습니다", "No photos on this iPhone") }
         return s.left == 0 ? t("모두 보관했습니다", "Everything is kept") : t("\(Say.count(s.left))장 남았습니다", "\(Say.count(s.left)) left")
     }
 
     private func line(_ s: Keeper.Status) -> String {
-        if !m.looked || s.total == 0 { return " " }
+        if !s.looked || s.total == 0 { return " " }
         var out = t("이 아이폰의 \(Say.count(s.total))장 가운데 \(Say.count(s.kept))장이 여기에 있습니다", "\(Say.count(s.kept)) of the \(Say.count(s.total)) on this iPhone are here")
         if s.skipped > 0 { out += t(". \(Say.count(s.skipped))장은 아이폰이 내주지 않아 건너뛰었습니다", ". \(Say.count(s.skipped)) could not be read") }
         if s.left > 0, !s.running, s.trouble == nil, m.network.cellular, !m.prefs.cellular { out += t(". Wi-Fi에 연결되면 이어집니다", ". Continues on Wi-Fi") }
