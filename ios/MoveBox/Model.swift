@@ -66,7 +66,7 @@ final class Spot: Identifiable {
     }
 
     func learned(_ p: Place) { place.at = p.at; place.outside = p.outside }
-    func set(_ p: Place) { place = p }
+    func set(_ p: Place) { let (at, out) = (place.at, place.outside); place = p; place.at = at; place.outside = out }
 
     private func told(_ s: Keeper.Status) {
         let more = s.kept != status.kept
@@ -83,6 +83,7 @@ final class Spot: Identifiable {
         defer { busy = false }
         do {
             if place.isPC { info = try await store.info() } else if !sealed { try await store.sealed(); sealed = true }
+            if try await library.swapped() { await keeper.reset() }
             try await library.refresh()
             let near = await store.route.near
             reach = !place.isPC ? .web : near ? .near : .far
@@ -250,6 +251,8 @@ final class Model {
         write()
         Task { await scan() }
     }
+
+    func rename(_ p: Place) { spots.first { $0.id == p.id }?.set(p); write() }
 
     func forget(_ s: Spot) async {
         await s.keeper.stop()

@@ -261,6 +261,15 @@ actor Keeper {
         wake()
     }
 
+    /// 보관함이 바뀌었다. 하던 것을 모두 버리고 처음으로 돌아간다.
+    func reset() {
+        stop()
+        for p in parcels.values { scrap(p) }
+        queue = []; skipped = []; tries = [:]; extra = []; member = [:]
+        status = Status()
+        tell()
+    }
+
     /// 다 보내거나 멈출 때까지 기다린다.
     func finish() async {
         if idle { return }

@@ -101,9 +101,20 @@ func (s *Server) Use(p Places) {
 	if !same {
 		s.index.reset()
 		if p.Inner != "" {
-			go s.sweep(time.Now())
+			go func() {
+				s.mark()
+				s.sweep(time.Now())
+			}()
 		}
 		s.nudge()
+	}
+}
+
+// mark 는 드라이브마다 번호를 적어 둔다. 앱은 번호가 달라지면 다른 드라이브인 줄 알고, 옛 드라이브에 있던 사진을 보관했다고 믿지 않는다.
+func (s *Server) mark() {
+	name := in(s.where().Inner, "store.json")
+	if _, err := os.Stat(name); errors.Is(err, os.ErrNotExist) && !s.away() {
+		_ = s.putInner(Inner+"store.json", []byte(`{"id":"`+random(8)+`"}`))
 	}
 }
 

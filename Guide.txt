@@ -3,7 +3,9 @@
 
 MoveBox moves photos and videos from an iPhone or a Galaxy to any drive you choose, over the cable.
 There is nothing to install. Double-click MoveBox.exe and it opens.
-It puts no app on the phone and sends nothing over the internet.
+Moving over the cable puts no app on the phone and sends nothing over the internet.
+
+With the iPhone app, the drive you choose also works like your own iCloud. See "iPhone app" below.
 
 - iPhone: iPhone 7 and later
 - Galaxy: any Galaxy, or other Android phone, that offers File transfer over the cable
@@ -74,6 +76,43 @@ Click "Delete from iPhone" (or Galaxy) after moving, or open Moved and choose wh
 Try it with two or three photos first.
 
 
+iPhone app (use your drive like iCloud)
+---------------------------------------
+Click "iPhone app" at the top, then "Turn on". The MoveBox app on your iPhone can now use the drive you chose.
+"iPhone app setup.txt" explains how to install the app.
+
+[Connecting]
+1. Pick the drive and click "Turn on". If Windows asks once about the firewall, choose Yes.
+2. Scan the QR code with My PC in the iPhone app. One iPhone can use a code once, within 10 minutes.
+3. On the iPhone, allow the local network, and choose Allow Full Access for photos.
+
+[What the app does]
+- Photos and videos: keeps originals automatically and shows them by date and album.
+  They go into the same "iPhone Photos" folder, with the same names, as when you use the cable,
+  so nothing is stored twice, and photos moved by cable appear in the app as well.
+- Free up space: reads each file back from the drive and deletes only photos that match the originals.
+- Files: this is the "MoveBox \ Files" folder. What you put in on the PC shows up on the iPhone, and the other way round.
+  You can also make a link for someone else.
+- Contacts, calendars and reminders: kept daily. Bring back what was deleted or changed.
+- Full iPhone backup: keeps everything, including settings and app data. It starts once you enter the passcode on the iPhone.
+  To put it back, use Restore on this page.
+
+[It keeps running after you close the window]
+Click the MoveBox icon next to the clock to open the window again. To quit, right-click the icon and choose Quit.
+"Start with Windows" turns it on whenever the PC starts.
+The iPhone cannot connect while the PC is off or asleep, so give the PC a longer sleep time in Windows Settings if you use it often.
+
+[Away from home]
+Turn on "Use away from home", sign in on the Tailscale page that opens, and choose Connect.
+If one more page asks for permission, choose Enable. A free account is enough, and there is nothing to install on the iPhone.
+This creates an https address for your PC, but only iPhones that received a key through the QR code can use it.
+Turn it off when you do not need it.
+
+[Good to know]
+- This is not real-time syncing between devices. Deleting a photo on the iPhone does not touch the kept copy.
+- Anything stored on a single drive is lost if that drive fails. Add a second place in the app for what matters most.
+
+
 Troubleshooting
 ---------------
 - Nothing happens after plugging in: unlock the phone and plug the cable in again. Try another cable if this one only charges.
@@ -82,11 +121,14 @@ Troubleshooting
 - Videos over 4GB are not moved: the drive uses FAT32. Format it as exFAT. (Formatting erases the drive, so copy its files first.)
 - Some photos could not be deleted from an iPhone: the last screen lists when each was taken and why it stayed.
   If it says to plug the cable in again, do that and delete once more. Delete the rest in the Photos app on the iPhone.
+- The iPhone app cannot find the PC: check that both are on the same router and that iPhone app is turned on.
+  If the page shows Allow, click it to open the firewall. On the iPhone, check Settings > Apps > MoveBox > Local Network.
+  Guest Wi-Fi often keeps devices from reaching each other.
 - Anything else: movebox_log.txt next to the program records what happened.
 
 
 When you no longer need it
 --------------------------
-Delete the MoveBox folder.
-Temporary files used to draw the window are in %LOCALAPPDATA%\MoveBox and can be deleted too.
-The folders with your photos stay. The hidden folder .movebox inside them is the record of what was moved.
+If iPhone app is on, choose Turn off first. Then delete the MoveBox folder.
+Temporary files used to draw the window, and the keys of your iPhone app, are in %LOCALAPPDATA%\MoveBox and can be deleted too.
+The folders with your photos and the "MoveBox" folder on the drive stay. The hidden folder .movebox inside them is the record of what was moved.

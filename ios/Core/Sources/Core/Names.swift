@@ -3,7 +3,7 @@ import Foundation
 /// 보관한 파일의 이름을 짓는다. 케이블로 옮기는 무브박스와 글자 하나까지 같아야, 같은 사진을 두 번 두지 않는다.
 enum Names {
     static let photos = "photos/", files = "files/", people = "people/", inner = ".movebox/"
-    static let log = inner + "log/", base = inner + "base/", tiles = inner + "thumb/", trash = inner + "trash/"
+    static let log = inner + "log/", base = inner + "base/", tiles = inner + "thumb/", trash = inner + "trash/", mark = inner + "store.json"
     static let keep = ".keep"
     static let edited = ["_편집본", "_edited"]
 

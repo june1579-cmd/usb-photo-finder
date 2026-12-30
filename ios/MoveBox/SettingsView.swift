@@ -80,6 +80,7 @@ struct PlaceView: View {
     var body: some View {
         Form {
             Section {
+                LabeledContent(t("이름", "Name")) { TextField("", text: Binding(get: { spot.place.name }, set: { let n = $0; if !n.isEmpty { var p = spot.place; p.name = n; m.rename(p) } })).multilineTextAlignment(.trailing).submitLabel(.done) }
                 LabeledContent(t("상태", "Status")) { Text(state) }
                 if let i = spot.info { LabeledContent(t("남은 자리", "Free space"), value: Say.size(i.free) + " / " + Say.size(i.total)); if let v = i.version { LabeledContent(t("PC의 무브박스", "MoveBox on the PC"), value: v) } }
                 LabeledContent(t("보관한 사진", "Photos kept"), value: Say.shots(spot.shots.count) + ", " + Say.size(spot.bytes))

@@ -288,10 +288,20 @@ final class Store: @unchecked Sendable {
 
     /// 파일의 크기. 없으면 nil.
     func size(_ key: String) async throws -> Int64? {
-        do {
-            let (_, h) = try await call("HEAD", path: path(key))
-            return Int64(h.value(forHTTPHeaderField: "Content-Length") ?? "") ?? h.expectedContentLength
-        } catch Trouble.missing { return nil }
+        var turn = 0
+        while true {
+            turn += 1
+            do {
+                var r = try await link("HEAD", key)
+                r.timeoutInterval = 60
+                r.cachePolicy = .reloadIgnoringLocalCacheData
+                let (d, h) = try await reach { try await self.wire.send(r, body: nil) }
+                if (200..<300).contains(h.statusCode) { return Int64(h.value(forHTTPHeaderField: "Content-Length") ?? "") ?? h.expectedContentLength }
+                if h.statusCode == 404 { return nil }
+                if h.statusCode == 403, turn == 1 { _ = try await list("", most: 1); continue } // HEAD 의 답에는 까닭이 없다. 시계가 달랐던 것이면 여기서 맞춰진다
+                throw Store.trouble(h.statusCode, d, pc: isPC)
+            } catch let t as Trouble where t.again && t != .unplugged && turn < 3 { try await Task.sleep(nanoseconds: 400_000_000 * UInt64(turn)) }
+        }
     }
 
     /// 서명을 주소에 붙인 요청. 웹하드는 다른 서버로 넘기기도 하므로 머리글에 적지 않는다. 앱이 잠든 사이의 올리기도 이것을 쓴다.
@@ -299,6 +309,7 @@ final class Store: @unchecked Sendable {
         let base = try await route.base()
         var r = URLRequest(url: signer.presign(method, base, path(key), query: query, expires: expires, now: now.addingTimeInterval(-60)))
         r.httpMethod = method
+        if method != "PUT" { r.setValue("identity", forHTTPHeaderField: "Accept-Encoding") } // 줄여서 보내면 크기와 자리가 어긋난다
         for (k, v) in headers { r.setValue(v, forHTTPHeaderField: k) }
         named(&r)
         return r

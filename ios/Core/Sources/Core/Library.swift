@@ -9,6 +9,28 @@ final class Library: Sendable {
 
     init(_ store: Store, _ book: Book) { self.store = store; self.book = book }
 
+    private struct Mark: Codable { var id: String }
+
+    /// 보관함에 적힌 번호. 아직 없으면 nil.
+    private func number() async throws -> String? {
+        do { return try JSONDecoder().decode(Mark.self, from: try await store.read(Names.mark)).id } catch Trouble.missing { return nil }
+    }
+
+    /// 보관함이 지난번 그대로인지 본다. PC 의 드라이브를 바꿨으면, 옛 드라이브에 있던 것을 보관했다고 믿지 않도록 처음부터 다시 살핀다. 바뀌었으면 참.
+    func swapped() async throws -> Bool {
+        var now = try await number()
+        if now == nil {
+            let new = Names.random(8)
+            do { try await store.write(Names.mark, try JSONEncoder().encode(Mark(id: new)), type: "application/json", fresh: true); now = new } catch Trouble.present { now = try await number() }
+        }
+        guard let now else { throw Trouble.odd(0, "store") }
+        let key = id + "|store", old = book.note(key)
+        if old == now { return false }
+        if old != nil { try book.forget(id) }
+        book.note(key, now)
+        return old != nil
+    }
+
     /// 아직 읽지 않은 기록을 읽는다. 새 것이 있었으면 참.
     @discardableResult
     func refresh() async throws -> Bool {

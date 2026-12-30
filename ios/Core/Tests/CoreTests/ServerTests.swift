@@ -200,6 +200,23 @@ final class ServerTests: XCTestCase {
         }
     }
 
+    /// PC 의 드라이브를 다른 것으로 바꾸면, 옛 드라이브에 있던 것을 보관했다고 믿지 않고 새 드라이브에 다시 보관한다.
+    func testSwap() async throws {
+        let p = try Servers.s3(), source = FakeSource(), base = try Base(":memory:"), a = try Rig(p, source: source, base: base), assets = source.fill(3, from: 700)
+        var gone = try await a.library.swapped(); XCTAssertFalse(gone)
+        await a.keeper.look(assets); await a.keeper.start(); await a.keeper.finish()
+        gone = try await a.library.swapped(); XCTAssertFalse(gone)
+        var q = p; q.folder = "t" + Names.random(4) + "/"
+        let b = try Rig(q, source: source, base: base)
+        await b.keeper.look(assets); var s = await b.keeper.status; XCTAssertEqual(s.kept, 3)
+        gone = try await b.library.swapped(); XCTAssertTrue(gone)
+        await b.keeper.reset(); try await b.library.refresh()
+        XCTAssertEqual(b.library.book.shots(b.library.id).count, 0)
+        await b.keeper.look(assets); s = await b.keeper.status; XCTAssertEqual(s.kept, 0)
+        await b.keeper.start(); await b.keeper.finish(); s = await b.keeper.status; XCTAssertEqual(s.kept, 3)
+        let files = try await b.library.store.all("photos/").count; XCTAssertEqual(files, 5)
+    }
+
     /// 두 기기가 함께 쓰고, 기록이 많아지면 하나로 합친다.
     func testTwoDevices() async throws {
         let p = try Servers.s3(), source = FakeSource()
