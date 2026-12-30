@@ -104,6 +104,9 @@ module.exports = async (p, t) => {
   await p.click('#clAutoOn'); await sleep(900);
   const run = execFileSync('reg', ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', '/v', 'MoveBox']).toString(); check('Windows 와 함께 시작한다', run.includes('--tray'), run);
   await p.click('#clAutoOn'); await sleep(900);
+  check('켜 두는 동안 PC 가 잠들지 않게 한다', (await state()).awake === true);
+  await p.click('#clAwakeOn'); await sleep(700); const asleep = JSON.parse(fs.readFileSync(path.join(home, 'settings.json'), 'utf8')).cloud.sleep;
+  check('절전을 막지 않게 바꿀 수 있다', asleep === true && (await state()).awake === false, String(asleep)); await p.click('#clAwakeOn'); await sleep(500);
   let rule = ''; for (let i = 0; i < 20 && !rule; i++) { try { rule = execFileSync('netsh', ['advfirewall', 'firewall', 'show', 'rule', 'name=MoveBox', 'verbose']).toString(); } catch { await sleep(500); } }
   check('방화벽을 열어 둔다', rule.includes('MoveBox-test.exe'), rule.slice(0, 400));
   try { execFileSync('netsh', ['advfirewall', 'firewall', 'delete', 'rule', 'name=MoveBox']); } catch { /* 없으면 그만 */ }

@@ -313,12 +313,15 @@ func RenameNew(from, to string) error {
 
 var setThreadExecutionState = windows.NewLazySystemDLL("kernel32.dll").NewProc("SetThreadExecutionState")
 
+// Stay 는 절전까지의 시간을 처음부터 다시 세게 한다(ES_SYSTEM_REQUIRED). 화면은 꺼져도 된다.
+func Stay() { setThreadExecutionState.Call(1) }
+
 // KeepAwake 는 옮기는 동안 PC 가 저절로 절전에 들어가지 않게 한다. 돌려준 함수를 부르면 되돌린다.
 func KeepAwake() func() {
 	stop := make(chan struct{})
 	go func() {
 		for {
-			setThreadExecutionState.Call(1) // ES_SYSTEM_REQUIRED: 부를 때마다 절전까지의 시간을 다시 센다
+			Stay()
 			select {
 			case <-stop:
 				return

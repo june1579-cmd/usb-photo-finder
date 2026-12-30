@@ -39,6 +39,7 @@ func (h *testHost) Name() string          { return "PC" }
 func (h *testHost) Lang() string          { return "ko" }
 func (h *testHost) Version() string       { return "1" }
 func (h *testHost) Paired(string)         {}
+func (h *testHost) Stay()                 {}
 func (h *testHost) Space() (int64, int64) { return h.total.Load(), h.free.Load() }
 func (h *testHost) Backup(a BackupAsk) Backup {
 	if a.Do != "" {

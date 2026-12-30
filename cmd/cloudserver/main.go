@@ -30,6 +30,7 @@ func (h *host) Name() string           { return "시험용 PC" }
 func (h *host) Lang() string           { return h.lang }
 func (h *host) Version() string        { return "시험판" }
 func (h *host) Paired(string)          {}
+func (h *host) Stay()                  {}
 func (h *host) Log(f string, a ...any) { log.Printf(f, a...) }
 func (h *host) Space() (int64, int64) {
 	var st syscall.Statfs_t

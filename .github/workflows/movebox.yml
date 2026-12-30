@@ -109,7 +109,7 @@ jobs:
       - name: 내보낼 파일
         shell: pwsh
         run: |
-          Copy-Item 사용법.txt, Guide.txt out/
+          Copy-Item 사용법.txt, Guide.txt, "아이폰 앱 설치.txt", "iPhone app setup.txt" out/
           Copy-Item LICENSES.txt out/라이선스.txt
           Get-FileHash out/MoveBox.exe -Algorithm SHA256 | Format-List
 
@@ -133,8 +133,13 @@ jobs:
           files: |
             out/MoveBox.exe
             Guide.txt
+            iPhone app setup.txt
           body: |
             아이폰과 갤럭시의 사진과 동영상을 케이블로 원하는 드라이브에 옮기는 Windows 프로그램입니다.
             `MoveBox.exe` 를 받아 여세요. 설치할 것이 없습니다. 한국어와 영어로 쓸 수 있습니다.
 
+            `MoveBox.ipa` 는 함께 쓰는 아이폰 앱입니다. 고른 드라이브나 웹하드를 나만의 iCloud 처럼 씁니다.
+            설치하는 법은 [아이폰 앱 설치.txt](https://github.com/june1579-cmd/usb-photo-finder/blob/movebox/%EC%95%84%EC%9D%B4%ED%8F%B0%20%EC%95%B1%20%EC%84%A4%EC%B9%98.txt)에 있습니다.
+
             Moves photos and videos from an iPhone or a Galaxy to any drive over the cable. Download `MoveBox.exe` and open it.
+            `MoveBox.ipa` is the companion iPhone app, which keeps your photos and files on a drive or web storage you choose. See `iPhone app setup.txt`.

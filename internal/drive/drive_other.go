@@ -57,6 +57,9 @@ func RenameNew(from, to string) error {
 
 func KeepAwake() func() { return func() {} }
 
+// Stay 는 Windows 에서만 하는 일이 있다.
+func Stay() {}
+
 func Kind(err error) string {
 	switch {
 	case errors.Is(err, syscall.ENOSPC):

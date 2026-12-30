@@ -30,6 +30,7 @@ type CloudSettings struct {
 	Port    int               `json:"port"`
 	Outside bool              `json:"outside"`         // 밖에서도 사용
 	Auto    bool              `json:"auto"`            // Windows 와 함께 시작
+	Sleep   bool              `json:"sleep,omitempty"` // 켜 두는 동안에도 PC 가 절전에 들어가도 된다
 	Wall    string            `json:"wall"`            // 방화벽을 열어 준 실행 파일
 	Phones  []string          `json:"phones"`          // 케이블로 한 번이라도 꽂은 아이폰들
 	Backups map[string]mark   `json:"backups"`         // 아이폰마다 마지막 전체 백업
@@ -55,6 +56,7 @@ type cloudInfo struct {
 	WantOut bool          `json:"wantOut"`
 	Backup  cloud.Backup  `json:"backup"`
 	Auto    bool          `json:"auto"`
+	Awake   bool          `json:"awake"` // 켜 두는 동안 PC 가 저절로 절전에 들어가지 않게 한다
 	Wall    bool          `json:"wall"`
 	Problem string        `json:"problem"`
 	Pairing int           `json:"pairing"` // 새 아이폰이 연결될 때마다 늘어난다. 화면이 QR 을 닫는다
@@ -111,6 +113,7 @@ func (h cloudHost) Lang() string {
 }
 
 func (h cloudHost) Version() string                         { return Version }
+func (h cloudHost) Stay()                                   { drive.Stay() }
 func (h cloudHost) Log(f string, args ...any)               { h.a.log.Printf(f, args...) }
 func (h cloudHost) Backup(ask cloud.BackupAsk) cloud.Backup { return h.a.backupAsked(ask) }
 
@@ -273,7 +276,7 @@ func (a *App) cloudLook() {
 	s, d := a.cloud, a.serving
 	c := a.st.Settings.Cloud
 	a.mu.Unlock()
-	info := cloudInfo{On: s != nil, Drive: d, Label: c.Label, Auto: c.Auto, Wall: c.Wall != "" && c.Wall == exe(), WantOut: c.Outside, Phones: []cloud.Key{}, At: []string{}}
+	info := cloudInfo{On: s != nil, Drive: d, Label: c.Label, Auto: c.Auto, Awake: !c.Sleep, Wall: c.Wall != "" && c.Wall == exe(), WantOut: c.Outside, Phones: []cloud.Key{}, At: []string{}}
 	if d != nil {
 		info.Folder = c.Bases[d.Serial]
 		if total, free := drive.Space(d.Root); total > 0 {
@@ -300,10 +303,15 @@ func (a *App) cloudLook() {
 }
 
 func (a *App) watchCloud() {
+	var stayed time.Time
 	for a.sleep(1500 * time.Millisecond) {
 		a.mu.Lock()
-		on, open := a.cloud != nil, a.cloudSeen
+		on, open, awake := a.cloud != nil, a.cloudSeen, !a.st.Settings.Cloud.Sleep
 		a.mu.Unlock()
+		if on && awake && time.Since(stayed) > 20*time.Second { // 밤에 충전하는 아이폰이 언제든 연결할 수 있게
+			drive.Stay()
+			stayed = time.Now()
+		}
 		if on || time.Since(open) < 5*time.Second {
 			a.cloudLook()
 		}
@@ -378,6 +386,13 @@ func (a *App) cloudDo(in cloudAsk) error {
 		}
 		a.mu.Lock()
 		a.st.Settings.Cloud.Auto = in.On
+		err := a.st.Settings.save(a.home)
+		a.mu.Unlock()
+		a.cloudLook()
+		return err
+	case "awake":
+		a.mu.Lock()
+		a.st.Settings.Cloud.Sleep = !in.On
 		err := a.st.Settings.save(a.home)
 		a.mu.Unlock()
 		a.cloudLook()

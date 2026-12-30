@@ -44,7 +44,7 @@ function cloud() {
   put($('clDriveNote'), c.drive ? L.free(size(c.drive.free)) + (c.on && (c.ready || c.waiting) ? '. ' + L.clCount(c.ready, c.waiting) : '') : '');
   show($('clOpen'), !!c.drive && c.on);
 
-  for (const id of ['clPhonesRow', 'clOutRow', 'clAutoRow']) show($(id), c.on);
+  for (const id of ['clPhonesRow', 'clOutRow', 'clAutoRow', 'clAwakeRow']) show($(id), c.on);
   phones(c.phones);
 
   const o = c.outside, step = !c.wantOut ? 'off' : o.step === 'off' ? 'starting' : o.step;
@@ -67,6 +67,7 @@ function cloud() {
   $('clBackupDo').disabled = !on && !c.drive;
   show($('clRestore'), !on && !!b.last && !!c.drive);
   flip2($('clAutoOn'), c.auto);
+  flip2($('clAwakeOn'), c.awake);
 
   if (code && (pairing !== c.pairing || !c.on)) code = null; // 아이폰이 찍어 연결됐다
   if (code && Date.now() - codeAt > 9 * 60e3) { codeAt = Date.now(); showCode(); }
@@ -114,6 +115,7 @@ $('clOpen').onclick = () => act(() => cloudDo('open'));
 $('clOutOn').onclick = () => act(() => cloudDo('outside', { on: !S.cloud.wantOut }));
 $('clOutDo').onclick = () => act(() => cloudDo('visit'));
 $('clAutoOn').onclick = () => act(() => cloudDo('auto', { on: !S.cloud.auto }));
+$('clAwakeOn').onclick = () => act(() => cloudDo('awake', { on: !S.cloud.awake }));
 $('clBackupDo').onclick = () => act(() => cloudDo(['waiting', 'running'].includes(S.cloud.backup.state) ? 'stopbackup' : 'backup'));
 $('clRestore').onclick = () => { $('clRestoreSteps').replaceChildren(...L.clRestoreSteps.map(s => { const li = document.createElement('li'); li.textContent = s; return li; })); $('clHow').showModal(); };
 $('clHowNo').onclick = () => $('clHow').close();

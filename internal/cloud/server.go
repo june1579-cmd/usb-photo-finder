@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -28,6 +29,7 @@ type Host interface {
 	Space() (total, free int64)  // 고른 드라이브. 연결되어 있지 않으면 0, 0
 	Backup(ask BackupAsk) Backup // 아이폰 전체 백업을 시작하거나 멈추고, 지금 모습을 돌려준다
 	Paired(name string)          // 새 아이폰이 연결됨
+	Stay()                       // 앱이 쓰는 중이니 PC 가 절전에 들어가지 않게 한다
 	Log(format string, args ...any)
 }
 
@@ -71,6 +73,7 @@ type Server struct {
 	index   *index
 	quit    chan struct{}
 	once    sync.Once
+	stayed  atomic.Int64 // 마지막으로 절전을 미룬 때(초)
 }
 
 // New 는 서버를 준비한다. 아직 네트워크에 열지 않는다.
@@ -219,6 +222,13 @@ func (s *Server) Outside(url string) {
 	s.mu.Unlock()
 }
 
+// stay 는 아이폰이 보내는 사이에 PC 가 잠들지 않게 한다.
+func (s *Server) stay() {
+	if now, last := time.Now().Unix(), s.stayed.Load(); now-last >= 20 && s.stayed.CompareAndSwap(last, now) {
+		s.host.Stay()
+	}
+}
+
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer func() {
 		if e := recover(); e != nil && e != http.ErrAbortHandler {
@@ -243,6 +253,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.keys.seen(id, r, s.host)
+	s.stay()
+	defer s.stay() // 큰 파일은 받는 데만 한참 걸린다
 	if strings.HasPrefix(r.URL.Path, "/x/") {
 		s.extra.ServeHTTP(w, r)
 		return

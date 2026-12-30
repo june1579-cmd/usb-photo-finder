@@ -100,7 +100,8 @@ Click "iPhone app" at the top, then "Turn on". The MoveBox app on your iPhone ca
 [It keeps running after you close the window]
 Click the MoveBox icon next to the clock to open the window again. To quit, right-click the icon and choose Quit.
 "Start with Windows" turns it on whenever the PC starts.
-The iPhone cannot connect while the PC is off or asleep, so give the PC a longer sleep time in Windows Settings if you use it often.
+While this is on, the PC does not go to sleep by itself, so an iPhone charging at night can still connect.
+To save power, turn off "Keep the PC awake". The iPhone then cannot connect while the PC is asleep.
 
 [Away from home]
 Turn on "Use away from home", sign in on the Tailscale page that opens, and choose Connect.
