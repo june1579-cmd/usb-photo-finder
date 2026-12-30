@@ -38,7 +38,7 @@ test) # tools 폴더에 cloudserver, versitygw, media 가 있어야 한다
   sudo systemsetup -settimezone Asia/Seoul > /dev/null 2>&1 || true
   TYPE=${DEVICE:-iPhone-13-Pro}; ID=$(xcrun simctl create "movebox" "com.apple.CoreSimulator.SimDeviceType.$TYPE" "$RUNTIME")
   G="$HOME/Library/Developer/CoreSimulator/Devices/$ID/data/Library/Preferences"; mkdir -p "$G" # 켜기 전에 한국어로 정해 둔다
-  /usr/libexec/PlistBuddy -c "Add :AppleLanguages array" -c "Add :AppleLanguages:0 string ko-KR" -c "Add :AppleLanguages:1 string en-US" -c "Add :AppleLocale string ko_KR" "$G/.GlobalPreferences.plist" > /dev/null
+  python3 -c "import os,plistlib,sys; p=sys.argv[1]; d=plistlib.load(open(p,'rb')) if os.path.exists(p) else {}; d.update(AppleLanguages=['ko-KR','en-US'],AppleLocale='ko_KR'); plistlib.dump(d,open(p,'wb'))" "$G/.GlobalPreferences.plist"
   xcrun simctl bootstatus "$ID" -b > /dev/null; echo "$TYPE $RUNTIME 켜짐 $(date +%T)"
   APP="$DD/Build/Products/Debug-iphonesimulator/MoveBox.app"
   for N in 1 2 3 4 5 6; do if xcrun simctl install "$ID" "$APP"; then break; fi; [ $N = 6 ] && exit 1; sleep 15; done

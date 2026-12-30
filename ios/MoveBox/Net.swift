@@ -29,6 +29,14 @@ final class Net: @unchecked Sendable {
 
     /// 같은 Wi-Fi 에서 PC 가 있을 수 있는 자리들
     @Sendable static func neighbors(_ port: Int) async -> [String] {
-        own().prefix(1).flatMap { me in (1...254).map { me & 0xFFFFFF00 | UInt32($0) }.filter { $0 != me }.map { "\($0 >> 24).\($0 >> 16 & 255).\($0 >> 8 & 255).\($0 & 255):\(port)" } }
+        guard let me = own().first else { return [] }
+        let near: UInt32 = me & 0xFFFF_FF00
+        var out: [String] = []
+        for i in UInt32(1)...254 where near | i != me {
+            let a: UInt32 = near | i
+            let parts: [UInt32] = [a >> 24, (a >> 16) & 255, (a >> 8) & 255, a & 255]
+            out.append(parts.map(String.init).joined(separator: ".") + ":" + String(port))
+        }
+        return out
     }
 }

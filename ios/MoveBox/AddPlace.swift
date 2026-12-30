@@ -145,11 +145,13 @@ struct HubForm: View {
                 SecureField(t("비밀 열쇠", "Secret key"), text: $secret).accessibilityIdentifier("hubSecret")
             }
             if let wrong { Section { Text(wrong.0).font(.headline).foregroundStyle(theme.bad); Text(wrong.1).font(.subheadline) } }
-            Section { Button { save() } label: { HStack { Text(t("연결하기", "Connect")).fontWeight(.semibold); Spacer(); if busy { ProgressView() } } }.disabled(busy || path.isEmpty || key.isEmpty || secret.isEmpty) } footer: { Text(t("열쇠는 이 아이폰의 열쇠고리에만 보관합니다.", "The key is stored only in this iPhone’s keychain.")) }
+            Section { Button { save() } label: { HStack { Text(t("연결하기", "Connect")).fontWeight(.semibold); Spacer(); if busy { ProgressView() } } }.disabled(waiting) } footer: { Text(t("열쇠는 이 아이폰의 열쇠고리에만 보관합니다.", "The key is stored only in this iPhone’s keychain.")) }
         }
         .navigationTitle("Hugging Face").navigationBarTitleDisplayMode(.inline)
         .onAppear { if let old, path.isEmpty { path = (old.at.first.flatMap { URL(string: $0)?.host?.split(separator: ".").first }.map(String.init) ?? "") + "/" + old.bucket; key = old.key } }
     }
+
+    private var waiting: Bool { busy || path.isEmpty || key.isEmpty || secret.isEmpty }
 
     /// 이 버킷 하나에만 쓸 수 있는 토큰을 만드는 화면
     private var page: URL? {
