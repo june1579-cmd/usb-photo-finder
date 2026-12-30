@@ -56,8 +56,44 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with: { name: "logs-${{ matrix.os }}", path: "ios/build/out/logs\nios/build/out/shots", retention-days: 5 }
+  app: # 내 아이폰에 들어가는 것과 같은 Xcode 로 만든 앱. 아래의 next 가 새 iOS 에서 이것을 눌러 본다
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: 준비
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet xcodegen
+          (cd ios && xcodegen generate --quiet); xcodebuild -version
+      - run: bash ios/ci.sh app
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with: { name: app, path: ios/build/out/app.tar, retention-days: 1 }
+  next: # 새 iOS(27)의 가상 아이폰에서 같은 시험을 한다
+    needs: [tools, app]
+    runs-on: xcode-27
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with: { name: tools, path: tools }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with: { name: app, path: given }
+      - name: 준비
+        run: |
+          command -v xcodegen > /dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet xcodegen
+          (cd ios && xcodegen generate --quiet)
+          sw_vers; xcodebuild -version; xcrun simctl list runtimes | grep iOS
+      - name: 만들기
+        run: bash ios/ci.sh build-tests
+      - name: 가상 아이폰에서 시험
+        env: { GIVEN: "${{ github.workspace }}/given/app.tar" }
+        run: bash ios/ci.sh test
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with: { name: logs-next, path: "ios/build/out/logs\nios/build/out/shots", retention-days: 5 }
   release: # 시험을 모두 지난 것만, movebox 갈래에서만 올린다
-    needs: build
+    needs: [build, next]
     if: github.ref == 'refs/heads/movebox'
     runs-on: ubuntu-latest
     timeout-minutes: 10

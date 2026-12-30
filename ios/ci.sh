@@ -1,5 +1,5 @@
 #!/bin/bash
-# 맥에서 아이폰 앱을 만들고 시험한다. 사용: ios/ci.sh ipa | build-tests | test
+# 맥에서 아이폰 앱을 만들고 시험한다. 사용: ios/ci.sh ipa | app | build-tests | test
 set -euo pipefail
 cd "$(dirname "$0")"
 OUT="$PWD/build/out"; DD="$PWD/build/dd"; mkdir -p "$OUT/shots" "$OUT/logs"
@@ -22,6 +22,10 @@ ipa)
   (cd "$OUT" && zip -qry MoveBox.ipa Payload && rm -rf Payload)
   /usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" -c "Print CFBundleShortVersionString" -c "Print CFBundleVersion" -c "Print MinimumOSVersion" -c "Print BGTaskSchedulerPermittedIdentifiers" "$APP/Info.plist"
   lipo -archs "$APP/MoveBox"; ls -lh "$OUT/MoveBox.ipa"; shasum -a 256 "$OUT/MoveBox.ipa"
+  ;;
+app) # 가상 아이폰용 앱만 만들어 묶는다. 다른 iOS 가 있는 맥에 넘겨 GIVEN 으로 시험한다
+  build app -configuration Debug -sdk iphonesimulator -destination "generic/platform=iOS Simulator" build
+  tar -cf "$OUT/app.tar" -C "$DD/Build/Products/Debug-iphonesimulator" MoveBox.app; ls -lh "$OUT/app.tar"
   ;;
 build-tests)
   build build-tests -configuration Debug -sdk iphonesimulator -destination "generic/platform=iOS Simulator" OTHER_SWIFT_FLAGS='$(inherited) -Xfrontend -warn-long-expression-type-checking=1500 -Xfrontend -warn-long-function-bodies=3000' build-for-testing
@@ -62,6 +66,10 @@ test) # tools 폴더에 cloudserver, versitygw, media 가 있어야 한다
   W1="-only-testing:MoveBoxUITests/WalkTests"
   fresh; run first $W1/test0First
   fresh; run unit -only-testing:MoveBoxTests
+  if [ -n "${GIVEN:-}" ]; then # 앱 안의 시험은 여기서 만든 앱으로 끝났다. 화면 시험은 넘겨받은 앱으로 한다
+    rm -rf "$APP"; tar -xf "$GIVEN" -C "$(dirname "$APP")"; xcrun simctl install "$ID" "$APP"
+    echo "넘겨받은 앱: Xcode $(/usr/libexec/PlistBuddy -c "Print DTXcode" "$APP/Info.plist") · $(/usr/libexec/PlistBuddy -c "Print DTSDKName" "$APP/Info.plist")"
+  fi
   fresh; run ui $W1/test1Everything $W1/test2Photos $W1/test3Files $W1/test4Keep
   xcrun simctl ui "$ID" appearance dark; TEST_RUNNER_MB_KIND=어두움 run dark $W1/test6Around
   xcrun simctl ui "$ID" appearance light; xcrun simctl ui "$ID" content_size extra-extra-extra-large; TEST_RUNNER_MB_KIND=큰글자 run large $W1/test6Around
@@ -88,5 +96,5 @@ P
   xcrun simctl shutdown "$ID" || true
   exit $FAILED
   ;;
-*) echo "사용: $0 ipa | build-tests | test"; exit 2 ;;
+*) echo "사용: $0 ipa | app | build-tests | test"; exit 2 ;;
 esac
