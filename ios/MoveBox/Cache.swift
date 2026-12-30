@@ -120,7 +120,7 @@ final class Movie: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sendable 
         }
         guard let d = r.dataRequest else { r.finishLoading(); return true }
         let start = d.currentOffset, end = d.requestsAllDataToEndOfResource ? note.n : min(note.n, d.requestedOffset + Int64(d.requestedLength)), k = ObjectIdentifier(r)
-        nonisolated(unsafe) let ask = r, want = d
+        let ask = r, want = d
         jobs[k] = Task { [self] in
             var at = start
             do {

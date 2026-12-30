@@ -121,7 +121,7 @@ enum Take {
         let folder = FileManager.default.temporaryDirectory.appending(path: "share-" + Names.random(4))
         var out: [URL] = []
         for (i, s) in shots.enumerated() {
-            let files = await spot.library.book.files(spot.id, s.id)
+            let files = spot.library.book.files(spot.id, s.id)
             guard let f = shown(files) else { continue }
             let last = String(f.k.split(separator: "/").last ?? "")
             out.append(try await Originals.shared.named(spot.store, f, Names.plain(last), in: folder))
