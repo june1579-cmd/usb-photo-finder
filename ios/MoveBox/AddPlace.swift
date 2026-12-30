@@ -56,7 +56,7 @@ struct ScanView: View {
                             }.buttonStyle(Bright())
                         }.foregroundStyle(.white).padding(24)
                     }
-                    if busy { Color.black.opacity(0.55); VStack(spacing: 12) { ProgressView().tint(.white); Text(t("PC에 연결하는 중", "Connecting to your PC")).foregroundStyle(.white) } }
+                    if busy { Color.black.opacity(0.55); VStack(spacing: 12) { ProgressView().tint(.white); Text(t("PC에 연결하는 중", "Connecting to your PC")).foregroundStyle(.white); Text(t("'로컬 네트워크'를 물으면 '허용'을 누르세요", "If asked about the local network, choose Allow")).font(.footnote).foregroundStyle(.white.opacity(0.8)) } }
                 }.frame(height: 300).clipShape(RoundedRectangle(cornerRadius: 12))
                 if let wrong { VStack(alignment: .leading, spacing: 4) { Text(wrong.0).font(.headline).foregroundStyle(theme.bad); Text(wrong.1).font(.subheadline).foregroundStyle(theme.ink) }.accessibilityIdentifier("scanError") }
                 VStack(alignment: .leading, spacing: 8) {

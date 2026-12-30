@@ -233,8 +233,14 @@ final class Model {
         pins.set(spots.map(\.place.mark).filter { !$0.isEmpty } + [p.mark])
         defer { write() }
         if let old = spots.first(where: { $0.id == p.id })?.place { p.photos = old.photos; p.videos = old.videos; p.people = old.people; if p.outside.isEmpty { p.outside = old.outside } }
+        if p.isPC { // 처음에는 iOS 가 '로컬 네트워크'를 묻는 동안 연결이 막힌다. 허용을 누를 때까지 몇 번 더 불러 본다
+            let probe = Store(p, wire: wire, device: prefs.device, model: ProcessInfo.processInfo.machine), end = Date().addingTimeInterval(25)
+            while true {
+                do { _ = try await probe.info(); break } catch let x as Trouble where (x == .away || x == .local) && Date() < end { try await Task.sleep(for: .seconds(1)) }
+            }
+        }
         let s = Spot(p, self)
-        if p.isPC { _ = try await s.store.info() } else {
+        if !p.isPC {
             try await s.store.sealed()
             _ = try await s.store.list(Names.log, most: 1)
         }

@@ -6,6 +6,7 @@ import FoundationNetworking
 /// 보관할 곳이 들어주지 않은 까닭.
 enum Trouble: Error, Equatable, Sendable {
     case away                // 부를 수 없다: PC 가 꺼졌거나 다른 네트워크이거나 인터넷이 끊겼다
+    case local               // 아이폰의 설정에서 '로컬 네트워크'가 꺼져 있다
     case unplugged           // PC 는 켜져 있는데 드라이브가 빠졌다
     case denied              // 열쇠가 맞지 않는다
     case full                // 자리가 없다
@@ -16,7 +17,7 @@ enum Trouble: Error, Equatable, Sendable {
 
     var again: Bool { // 잠시 뒤에 다시 해 볼 만한지
         switch self {
-        case .away, .unplugged: return true
+        case .away, .local, .unplugged: return true
         case .odd(let code, _): return code >= 500 || code == 429
         default: return false
         }
@@ -70,6 +71,7 @@ actor Route {
     private let wire: Wire
     private var found: URL?
     private var finding: Task<URL, Error>?
+    private var shut = false     // iOS 가 같은 Wi-Fi 로 나가지 못하게 막았다
     private let neighbors: (@Sendable (Int) async -> [String])? // 같은 Wi-Fi 에 있을 법한 자리들
     private let changed: (@Sendable (Place) -> Void)?
 
@@ -115,12 +117,16 @@ actor Route {
         var r = URLRequest(url: u)
         r.timeoutInterval = seconds
         r.cachePolicy = .reloadIgnoringLocalCacheData
-        guard let (d, h) = try? await wire.send(r, body: nil), h.statusCode == 200, String(decoding: d, as: UTF8.self) == place.id else { return nil }
-        return base
+        do {
+            let (d, h) = try await wire.send(r, body: nil)
+            return h.statusCode == 200 && String(decoding: d, as: UTF8.self) == place.id ? base : nil
+        } catch Trouble.local { shut = true } catch {}
+        return nil
     }
 
     private func search() async throws -> URL {
         let at = place.at, outside = place.outside
+        shut = false
         let first = await withTaskGroup(of: URL?.self) { g -> URL? in
             for a in at { g.addTask { await self.hello(a, 4) } }
             if !outside.isEmpty {
@@ -133,6 +139,7 @@ actor Route {
             return nil
         }
         if let first { return first }
+        if shut { throw Trouble.local }
         if let neighbors, let port = at.first.flatMap(Route.url)?.port { // 공유기가 PC 의 번호를 바꿨을 수 있다
             let list = await neighbors(port)
             var i = 0
@@ -211,7 +218,7 @@ final class Store: @unchecked Sendable {
         do { return try await f() } catch let t as Trouble { throw t } catch {
             if Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled { throw CancellationError() }
             await route.lost()
-            throw Trouble.away
+            throw (error as? Trouble) ?? Trouble.away
         }
     }
 

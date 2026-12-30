@@ -63,6 +63,7 @@ enum Say {
         switch x {
         case .away where pc: return (t("PC에 연결할 수 없습니다", "Can’t reach your PC"), t("PC가 켜져 있고 무브박스의 '아이폰 앱'이 켜져 있는지 확인해 주세요. 밖에 있을 때는 PC에서 '밖에서 사용'을 켜 두어야 합니다.", "Check that the PC is on and that iPhone app is turned on in MoveBox. Away from home, Use away from home has to be on as well."))
         case .away: return (t("인터넷에 연결할 수 없습니다", "No internet connection"), t("연결되면 저절로 이어집니다.", "It continues by itself once you are connected."))
+        case .local: return (t("'로컬 네트워크'가 꺼져 있습니다", "Local Network is off"), t("아이폰의 설정 > 앱 > 무브박스에서 '로컬 네트워크'를 켜야 PC에 연결할 수 있습니다.", "Turn on Settings > Apps > MoveBox > Local Network to reach your PC."))
         case .unplugged: return (t("PC에 드라이브가 없습니다", "The drive is not connected"), t("보관하던 드라이브를 PC에 꽂으면 저절로 이어집니다.", "Plug the drive into the PC and it continues by itself."))
         case .denied where pc: return (t("PC가 이 아이폰을 모릅니다", "The PC no longer knows this iPhone"), t("PC의 무브박스에서 '아이폰 추가'를 눌러 QR 코드를 다시 찍어 주세요.", "In MoveBox on the PC, choose Add an iPhone and scan the code again."))
         case .denied: return (t("열쇠가 맞지 않습니다", "The key was not accepted"), t("설정에서 이 보관할 곳을 열고 열쇠를 다시 넣어 주세요.", "Open this place in Settings and enter the key again."))

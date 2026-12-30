@@ -10,6 +10,7 @@ struct KeepView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 0) {
+                    if let d = Signed.until, d.timeIntervalSinceNow < 2 * 86400 { Expiring(until: d) }
                     if m.photos == .denied || m.photos == .restricted { Closed() }
                     if m.photos == .limited { Limited() }
                     ForEach(m.spots) { SpotPanel(spot: $0) }
@@ -20,7 +21,11 @@ struct KeepView: View {
             .refreshable { await m.refresh() }
             .navigationTitle(t("보관", "Keep")).navigationBarTitleDisplayMode(.inline)
         }
+        .onChange(of: busy, initial: true) { _, on in UIApplication.shared.isIdleTimerDisabled = on } // 이 화면을 띄워 두면 다 보관할 때까지 꺼지지 않는다
+        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
     }
+
+    private var busy: Bool { m.spots.contains { $0.status.running && $0.status.trouble == nil && $0.status.left > 0 } }
 
     private var jobs: some View {
         VStack(spacing: 0) {
@@ -48,6 +53,17 @@ struct KeepView: View {
             Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(theme.dim)
         }
         .padding(.vertical, 15).contentShape(Rectangle()).overlay(alignment: .bottom) { theme.line.frame(height: 1).padding(.leading, 42) }
+    }
+}
+
+private struct Expiring: View {
+    var until: Date
+    @Environment(\.theme) private var theme
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(t("이 앱은 \(Say.moment(until))까지 열립니다", "This app opens until \(Say.moment(until))")).font(.subheadline.weight(.semibold))
+            Text(t("PC에서 앱을 다시 설치하면 7일이 새로 시작됩니다. 지우지 말고 그 위에 설치하세요.", "Install it again from your PC to start a new 7 days. Install over it, without deleting.")).font(.caption).foregroundStyle(theme.dim)
+        }.foregroundStyle(theme.ink).padding(.horizontal, 18).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading).background(theme.phoneWash)
     }
 }
 

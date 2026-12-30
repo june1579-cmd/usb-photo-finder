@@ -51,10 +51,17 @@ final class PhoneWire: NSObject, Wire, URLSessionDelegate, @unchecked Sendable {
         func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64, totalBytesSent: Int64, totalBytesExpectedToSend: Int64) { moved?(totalBytesSent) }
     }
 
+    /// iOS 가 '로컬 네트워크'를 막아서 생긴 오류인지 가린다.
+    static func why(_ e: Error) -> Error {
+        let u = (e as NSError).userInfo
+        return "\(u["_NSURLErrorNWPathKey"] ?? "")\(u[NSUnderlyingErrorKey] ?? "")".contains("Local network prohibited") ? Trouble.local : e
+    }
+
     func send(_ request: URLRequest, body: Data?) async throws -> (Data, HTTPURLResponse) {
         var r = request
         if let body { r.httpBody = body }
-        let (d, h) = try await session.data(for: r)
+        let d: Data, h: URLResponse
+        do { (d, h) = try await session.data(for: r) } catch { throw PhoneWire.why(error) }
         guard let h = h as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         return (d, h)
     }
