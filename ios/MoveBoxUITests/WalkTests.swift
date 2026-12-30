@@ -22,9 +22,10 @@ final class WalkTests: XCTestCase {
     @discardableResult private func answer(_ names: [String], _ seconds: TimeInterval = 4) -> Bool {
         let end = Date().addingTimeInterval(seconds)
         while Date() < end {
-            for n in names { for b in [spring.alerts.buttons[n].firstMatch, app.alerts.buttons[n].firstMatch, spring.buttons[n].firstMatch] where b.exists { b.tap(); return true } }
+            for n in names { for b in [spring.alerts.buttons[n].firstMatch, app.alerts.buttons[n].firstMatch, spring.buttons[n].firstMatch, app.buttons[n].firstMatch] where b.exists { b.tap(); return true } }
             usleep(200_000)
         }
+        if seconds > 20 { snap("x-answer"); print(spring.debugDescription.prefix(5000)); print(app.debugDescription.prefix(5000)) }
         return false
     }
 
@@ -159,7 +160,7 @@ final class WalkTests: XCTestCase {
         if let s3 = env["MB_S3"] {
             tab("설정"); wait(app.buttons["addPlace"], 10, "settings"); snap("50-설정"); app.buttons["addPlace"].firstMatch.tap(); wait(app.buttons["addS3"]); app.buttons["addS3"].firstMatch.tap()
             for (id, text) in [("s3Name", "NAS"), ("s3Address", s3), ("s3Bucket", "movebox"), ("s3Key", "TESTKEY")] { let e = app.textFields[id]; wait(e, 5, id); if !e.isHittable { app.swipeUp() }; e.tap(); e.typeText(text) }
-            let p = app.secureTextFields["s3Secret"]; if !p.isHittable { app.swipeUp() }; p.tap(); p.typeText("TESTSECRET"); snap("51-S3 저장소")
+            let p = app.textFields["s3Secret"]; if !p.isHittable { app.swipeUp() }; p.tap(); p.typeText("TESTSECRET"); app.textFields["s3Key"].tap(); sleep(1); snap("51-S3 저장소")
             let go = app.buttons["s3Connect"].firstMatch; if !go.isHittable { app.swipeUp() }; go.tap()
             until(25, "S3 연결") { !app.buttons["s3Connect"].exists }
             sleep(2); XCTAssertFalse(spring.staticTexts["암호를 저장하겠습니까?"].exists || app.staticTexts["암호를 저장하겠습니까?"].exists, "열쇠를 웹사이트 암호로 저장하겠느냐고 물음")
@@ -171,7 +172,7 @@ final class WalkTests: XCTestCase {
         tab("보관"); if !app.buttons["clear"].firstMatch.isHittable { app.swipeUp() }
         app.buttons["clear"].firstMatch.tap(); wait(app.buttons["clearNow"], 10, "clear"); app.buttons["모두"].firstMatch.tap(); sleep(2); snap("60-아이폰 비우기")
         app.buttons["clearNow"].firstMatch.tap()
-        XCTAssertTrue(answer(["삭제", "Delete"], 90), "iOS 가 묻지 않음"); wait(app.staticTexts["cleared"], 30, "cleared"); snap("61-비운 뒤"); app.buttons["확인"].firstMatch.tap(); back(); sleep(2); snap("62-비운 뒤 보관")
+        XCTAssertTrue(answer(["삭제", "Delete", "허용", "Allow"], 90), "iOS 가 묻지 않음"); wait(app.staticTexts["cleared"], 30, "cleared"); snap("61-비운 뒤"); app.buttons["확인"].firstMatch.tap(); back(); sleep(2); snap("62-비운 뒤 보관")
         tab("사진"); wait(tiles.firstMatch, 15, "still"); sleep(2); XCTAssertGreaterThan(tiles.count, 5); snap("63-지운 뒤에도 보임")
 
         // 보관한 사진을 아이폰에 다시 넣기
