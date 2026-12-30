@@ -7,6 +7,8 @@ The first time takes about ten minutes. After that it takes about a minute every
 You need
 - MoveBox.ipa from this folder
 - your iPhone and a cable
+- a passcode on the iPhone. Turn it on in Settings > Face ID & Passcode (Touch ID & Passcode on models with a Home button).
+  Without one, iloader cannot select the iPhone. Leave it on, because installing again every 7 days needs it too.
 - the Apple Devices app (you already have it if you use MoveBox)
 - your Apple account and password, which you type into the program below
 
@@ -15,6 +17,7 @@ You need
 ------------
 1) Get iloader for Windows from https://iloader.app and install it. It is a free, open-source program that puts apps on an iPhone.
 2) Keep Apple Devices open, plug in the iPhone and unlock it.
+   If "Trust This Computer?" appears, tap Trust and enter the passcode. It may appear once more when you pick the iPhone in iloader.
 3) In iloader, enter your Apple account under Account and choose Login. Type the six-digit code that appears on the iPhone.
 4) Pick your iPhone under iDevice, choose Import IPA and select MoveBox.ipa.
 5) "Operation completed" means it is done.
@@ -63,6 +66,9 @@ Do not delete the app; install over it. Everything stays, even if the date has a
 Troubleshooting
 ---------------
 - iloader does not show the iPhone: keep Apple Devices open, plug the cable in again and choose Refresh Devices.
+- "Failed to enable Wi-Fi debugging ... MissingValue" when you pick the iPhone: this appears when the iPhone has no passcode.
+  Turn one on in Settings > Face ID & Passcode, plug the cable in again, choose Refresh Devices and pick the iPhone again.
+  If a passcode is already on, restart the iPhone, unlock it once and try again.
 - "Untrusted Developer": do step 1) of part 2.
 - The app cannot find the PC: both have to be on the same router. Guest Wi-Fi often keeps devices apart.
   Check Settings > Apps > MoveBox > Local Network on the iPhone.
