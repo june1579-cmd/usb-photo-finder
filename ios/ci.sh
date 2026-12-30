@@ -1,13 +1,14 @@
 #!/bin/bash
-# 맥에서 아이폰 앱을 만들고 시험한다. 사용: ios/ci.sh ipa | build-tests
+# 맥에서 아이폰 앱을 만들고 시험한다. 사용: ios/ci.sh ipa | build-tests | test
 set -euo pipefail
 cd "$(dirname "$0")"
 OUT="$PWD/build/out"; DD="$PWD/build/dd"; mkdir -p "$OUT/shots" "$OUT/logs"
+BUNDLE=app.movebox.personal
 
 build() { # 이름, 나머지는 xcodebuild 에 넘길 것
   local name=$1; shift
   if ! xcodebuild -project MoveBox.xcodeproj -scheme MoveBox -derivedDataPath "$DD" "$@" > "$OUT/logs/$name.log" 2>&1; then
-    echo "::group::$name 실패"; grep -E "error:|\*\* .* \*\*|XCTAssert|failed:|Fatal|fatal" "$OUT/logs/$name.log" | sed "s#$PWD/##g" | sort -u | head -90; echo "::endgroup::"
+    echo "::group::$name 실패"; grep -E "error:|\*\* .* \*\*|XCTAssert|failed:|Fatal|fatal|없음:|안 됨:" "$OUT/logs/$name.log" | sed "s#$PWD/##g" | sort -u | head -90; echo "::endgroup::"
     return 1
   fi
   grep -E "warning:" "$OUT/logs/$name.log" | grep "/ios/" | sed "s#$PWD/##g" | sort -u | head -40 || true
@@ -25,5 +26,57 @@ ipa)
 build-tests)
   build build-tests -configuration Debug -sdk iphonesimulator -destination "generic/platform=iOS Simulator" build-for-testing
   ;;
-*) echo "사용: $0 ipa | build-tests"; exit 2 ;;
+test) # tools 폴더에 cloudserver, versitygw, media 가 있어야 한다
+  T="$PWD/../tools"; W=/tmp/mb; rm -rf $W; mkdir -p "$W/pc/무브박스/파일/강습 자료" $W/gw/movebox
+  printf '송정 서핑 강습 계약서\n\n1. 강습은 두 시간입니다.\n2. 보드와 웨트슈트를 빌려 드립니다.\n' > "$W/pc/무브박스/파일/계약서.txt"; cp "$T/media/IMG_2003.JPG" "$W/pc/무브박스/파일/강습 자료/사진.jpg"; cp "$T/media/IMG_2005.JPG" "$W/pc/무브박스/파일/해변 안내도.jpg"
+  printf '다른 앱에서 넘겨받았습니다.\n' > "$W/넘겨받은 파일.txt"
+  chmod +x "$T/cloudserver" "$T/versitygw"
+  "$T/cloudserver" -dir $W/pc -link $W/link.txt > "$OUT/logs/pc.log" 2>&1 & PC=$!
+  "$T/versitygw" --access TESTKEY --secret TESTSECRET --port 127.0.0.1:7070 posix $W/gw > "$OUT/logs/gw.log" 2>&1 & GW=$!
+  sleep 3; cat "$OUT/logs/pc.log" | cut -c1-80
+  RUNTIME=$(xcrun simctl list runtimes -j | python3 -c "import json,sys; r=[x for x in json.load(sys.stdin)['runtimes'] if x['isAvailable'] and x['platform']=='iOS']; print(sorted(r,key=lambda x:[int(n) for n in x['version'].split('.')])[-1]['identifier'])")
+  sudo systemsetup -settimezone Asia/Seoul > /dev/null 2>&1 || true
+  TYPE=${DEVICE:-iPhone-13-Pro}; ID=$(xcrun simctl create "movebox" "com.apple.CoreSimulator.SimDeviceType.$TYPE" "$RUNTIME")
+  xcrun simctl bootstatus "$ID" -b > /dev/null; echo "$TYPE $RUNTIME 켜짐 $(date +%T)"
+  xcrun simctl spawn "$ID" defaults write -g AppleLanguages -array ko-KR en-US || true; xcrun simctl spawn "$ID" defaults write -g AppleLocale -string ko_KR || true
+  xcrun simctl shutdown "$ID"; xcrun simctl bootstatus "$ID" -b > /dev/null
+  APP="$DD/Build/Products/Debug-iphonesimulator/MoveBox.app"
+  for N in 1 2 3 4 5 6; do if xcrun simctl install "$ID" "$APP"; then break; fi; [ $N = 6 ] && exit 1; sleep 15; done
+  for S in photos contacts calendar reminders; do xcrun simctl privacy "$ID" grant $S $BUNDLE || true; done
+  xcrun simctl addmedia "$ID" "$T"/media/*; echo "사진 넣음 $(date +%T)"
+  # 상태 막대를 보기 좋게
+  xcrun simctl status_bar "$ID" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
+  export TEST_RUNNER_MB_LINK="$(cat $W/link.txt)" TEST_RUNNER_MB_S3=http://127.0.0.1:7070 TEST_RUNNER_SHOTS="$OUT/shots" TEST_RUNNER_MB_PID=$PC TEST_RUNNER_MB_DROP="$W/넘겨받은 파일.txt"
+  FAILED=0
+  build unit -configuration Debug -destination "id=$ID" -only-testing:MoveBoxTests test-without-building || FAILED=1
+  grep -hE "\[측정\]|Test Case .*(passed|failed|skipped)|Test skipped" "$OUT/logs/unit.log" | sed 's/^.*\(Test Case\|\[측정\)/\1/' | sort -u | head -60 || true
+  # QR 의 열쇠는 한 기기만 쓸 수 있다. 화면 시험은 새 열쇠로 한다
+  kill $PC; sleep 1; rm -rf "$W/pc/아이폰 사진" "$W/pc/무브박스/.movebox"
+  "$T/cloudserver" -dir $W/pc -link $W/link.txt >> "$OUT/logs/pc.log" 2>&1 & PC=$!
+  sleep 2; export TEST_RUNNER_MB_LINK="$(cat $W/link.txt)" TEST_RUNNER_MB_PID=$PC
+  build ui -configuration Debug -destination "id=$ID" -only-testing:MoveBoxUITests test-without-building || FAILED=1
+  grep -hE "Test Case .*(passed|failed|skipped)" "$OUT/logs/ui.log" | sort -u || true
+  # 보관된 파일이 넣은 원본과 바이트까지 같은지 밖에서 센다
+  python3 - "$T/media" "$W/pc" "$W/gw/movebox" <<'P' | tee "$OUT/logs/compare.txt" || FAILED=1
+import hashlib, os, sys
+def sums(d):
+    out = {}
+    for r, _, fs in os.walk(d):
+        for f in fs: out.setdefault(hashlib.sha256(open(os.path.join(r, f), "rb").read()).hexdigest(), []).append(os.path.relpath(os.path.join(r, f), d))
+    return out
+want = sums(sys.argv[1]); bad = 0
+for name, d in (("PC", sys.argv[2]), ("S3", sys.argv[3])):
+    have = sums(d) if os.path.isdir(d) else {}
+    miss = [v[0] for k, v in want.items() if k not in have]
+    print(f"{name}: 넣은 {len(want)}개 가운데 그대로 있는 것 {len(want) - len(miss)}개", "빠진 것 " + ", ".join(miss) if miss else "")
+    bad += len(miss)
+    for v in sorted(sum(have.values(), []))[:12]: print("   ", v)
+sys.exit(1 if bad else 0)
+P
+  (cd $W && find pc -type f | sort | head -80) > "$OUT/logs/files.txt" || true
+  kill $PC $GW 2>/dev/null || true
+  xcrun simctl shutdown "$ID" || true
+  exit $FAILED
+  ;;
+*) echo "사용: $0 ipa | build-tests | test"; exit 2 ;;
 esac

@@ -6,6 +6,14 @@ enum Trial {
 
     static var tab: Int? { value("mbTab").flatMap(Int.init) }
 
+    /// -mbDrop <파일> 로 켜면 다른 앱의 공유 단추에서 넘겨받은 것처럼 한다.
+    static var drop: URL? {
+        guard let p = value("mbDrop"), !p.isEmpty else { return nil }
+        let to = FileManager.default.temporaryDirectory.appending(path: URL(fileURLWithPath: p).lastPathComponent)
+        try? FileManager.default.removeItem(at: to)
+        return (try? FileManager.default.copyItem(atPath: p, toPath: to.path)) == nil ? nil : to
+    }
+
     /// -mbFresh YES 로 켜면 처음 설치한 것처럼 비우고 시작한다.
     static func start() {
         guard value("mbFresh") == "YES" else { return }

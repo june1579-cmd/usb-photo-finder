@@ -65,7 +65,7 @@ struct Root: View {
         .tint(theme.strong)
         .onOpenURL { open($0) }
         .onChange(of: m.spots.count) { a, b in if a == 0, b > 0 { tab = 2 } }
-        .onChange(of: Trial.tab, initial: true) { if let x = Trial.tab { tab = x } }
+        .onAppear { if let x = Trial.tab { tab = x }; if let u = Trial.drop { open(u) } }
         .alert(m.notice?.title ?? "", isPresented: Binding(get: { m.notice != nil }, set: { if !$0 { m.notice = nil } })) { Button(t("확인", "OK")) {} } message: { Text(m.notice?.text ?? "") }
     }
 

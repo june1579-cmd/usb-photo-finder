@@ -3,18 +3,50 @@ name: 아이폰 앱
 on:
   push:
     branches: [cloud]
-    paths: ["ios/**", ".github/workflows/iphone.yml"]
+    paths: ["ios/**", "cmd/cloudserver/**", "internal/cloud/**", ".github/workflows/iphone.yml"]
 permissions:
   contents: read
 concurrency:
   group: iphone-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  build:
-    runs-on: macos-26
-    timeout-minutes: 40
+  tools: # 앱이 상대할 서버 둘과 시험용 사진
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-go@v6
+        with: { go-version-file: go.mod }
+      - run: |
+          mkdir -p tools
+          GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -o tools/cloudserver ./cmd/cloudserver
+          GOBIN= GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go install github.com/versity/versitygw/cmd/versitygw@v1.12.0
+          cp "$(go env GOPATH)/bin/darwin_arm64/versitygw" tools/
+          sudo apt-get install -y -qq ffmpeg > /dev/null
+          pip install --break-system-packages -q pillow pillow-heif
+          python3 ios/Trial/media.py tools/media
+      - uses: actions/upload-artifact@v7
+        with: { name: tools, path: tools, retention-days: 1 }
+  compile: # 붐비지 않는 서버에서 글자가 틀린 것부터 빨리 찾는다
+    strategy: { fail-fast: false, matrix: { os: [macos-15, macos-26-intel] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          ls -d /Applications/Xcode_26*.app
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet xcodegen
+          (cd ios && xcodegen generate --quiet)
+          bash ios/ci.sh build-tests
+  build:
+    needs: tools
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { name: tools, path: tools }
       - name: 준비
         run: |
           sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
@@ -25,6 +57,10 @@ jobs:
         run: bash ios/ci.sh build-tests
       - name: 설치 파일
         run: bash ios/ci.sh ipa
+      - uses: actions/upload-artifact@v7
+        with: { name: MoveBox-ipa, path: ios/build/out/MoveBox.ipa, retention-days: 14, compression-level: 0 }
+      - name: 가상 아이폰에서 시험
+        run: bash ios/ci.sh test
       - if: always()
         uses: actions/upload-artifact@v7
-        with: { name: logs, path: ios/build/out/logs, retention-days: 5 }
+        with: { name: logs, path: "ios/build/out/logs\nios/build/out/shots", retention-days: 5 }
