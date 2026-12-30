@@ -120,7 +120,7 @@ final class Movie: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sendable 
         }
         guard let d = r.dataRequest else { r.finishLoading(); return true }
         let start = d.currentOffset, end = d.requestsAllDataToEndOfResource ? note.n : min(note.n, d.requestedOffset + Int64(d.requestedLength)), k = ObjectIdentifier(r)
-        nonisolated(unsafe) let r = r, d = d
+        nonisolated(unsafe) let ask = r, want = d
         jobs[k] = Task { [self] in
             var at = start
             do {
@@ -128,11 +128,11 @@ final class Movie: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sendable 
                     try Task.checkCancellation()
                     let data = try await store.read(note.k, at..<min(end, at + (2 << 20)))
                     if data.isEmpty { break }
-                    lane.sync { if !r.isCancelled { d.respond(with: data) } }
+                    lane.sync { if !ask.isCancelled { want.respond(with: data) } }
                     at += Int64(data.count)
                 }
-                lane.sync { if !r.isFinished, !r.isCancelled { r.finishLoading() }; jobs[k] = nil }
-            } catch { lane.sync { if !r.isFinished, !r.isCancelled { r.finishLoading(with: error) }; jobs[k] = nil } }
+                lane.sync { if !ask.isFinished, !ask.isCancelled { ask.finishLoading() }; jobs[k] = nil }
+            } catch { lane.sync { if !ask.isFinished, !ask.isCancelled { ask.finishLoading(with: error) }; jobs[k] = nil } }
         }
         return true
     }
