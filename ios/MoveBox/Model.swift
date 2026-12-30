@@ -82,6 +82,7 @@ final class Spot: Identifiable {
         busy = true
         defer { busy = false }
         do {
+            if place.isPC, !(await store.route.still()) { reach = .asking }
             if place.isPC { info = try await store.info() } else if !sealed { try await store.sealed(); sealed = true }
             if try await library.swapped() { await keeper.reset() }
             try await library.refresh()
@@ -365,12 +366,12 @@ final class Model {
         if rest != .invalid { UIApplication.shared.endBackgroundTask(rest); rest = .invalid }
         Task { await refresh(); await people.daily(); await Signed.remind() }
         ticking?.cancel()
-        ticking = Task { // 끊겼던 곳이 돌아왔는지 가끔 본다
+        ticking = Task { // 끊겼던 곳이 돌아왔는지, 이어져 있던 PC 가 꺼졌는지 가끔 본다
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(20))
                 if Task.isCancelled { return }
                 for s in spots {
-                    if case .bad = s.reach { await s.refresh(); if s.works { await scan() } } else if s.status.trouble != nil { await s.refresh(); if s.works, mayKeep { await s.keeper.start() } }
+                    if case .bad = s.reach { await s.refresh(); if s.works { await scan() } } else if s.status.trouble != nil { await s.refresh(); if s.works, mayKeep { await s.keeper.start() } } else if !(await s.store.route.still()) { await s.refresh() }
                 }
             }
         }

@@ -142,7 +142,7 @@ struct HubForm: View {
             } header: { Text(t("열쇠 만드는 법", "How to get a key")) }.font(.subheadline)
             Section(t("열쇠", "Key")) {
                 TextField("HFAK…", text: $key).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.asciiCapable).accessibilityIdentifier("hubKey")
-                SecureField(t("비밀 열쇠", "Secret key"), text: $secret).accessibilityIdentifier("hubSecret")
+                SecureField(t("비밀 열쇠", "Secret key"), text: $secret).textContentType(.oneTimeCode).accessibilityIdentifier("hubSecret") // 이렇게 하지 않으면 iOS 가 웹사이트 암호로 알고 저장하겠느냐고 묻는다
             }
             if let wrong { Section { Text(wrong.0).font(.headline).foregroundStyle(theme.bad); Text(wrong.1).font(.subheadline) } }
             Section { Button { save() } label: { HStack { Text(t("연결하기", "Connect")).fontWeight(.semibold); Spacer(); if busy { ProgressView() } } }.disabled(waiting) } footer: { Text(t("열쇠는 이 아이폰의 열쇠고리에만 보관합니다.", "The key is stored only in this iPhone’s keychain.")) }
@@ -185,7 +185,7 @@ struct S3Form: View {
     var body: some View {
         Form {
             Section { field(t("이름 (예: 회사 NAS)", "Name (for example Office NAS)"), $name, "s3Name"); field(t("주소 (https://…)", "Address (https://…)"), $address, "s3Address"); field(t("버킷", "Bucket"), $bucket, "s3Bucket"); field(t("지역 (비우면 us-east-1)", "Region (us-east-1 if empty)"), $region, "s3Region"); field(t("폴더", "Folder"), $folder, "s3Folder") } header: { Text(t("저장소", "Storage")) } footer: { Text(t("저장소의 버킷이 비공개인지 먼저 확인해 주세요.", "Please make sure the bucket is private.")) }
-            Section(t("열쇠", "Key")) { field("Access key", $key, "s3Key"); SecureField("Secret key", text: $secret).accessibilityIdentifier("s3Secret") }
+            Section(t("열쇠", "Key")) { field("Access key", $key, "s3Key"); SecureField("Secret key", text: $secret).textContentType(.oneTimeCode).accessibilityIdentifier("s3Secret") }
             if let wrong { Section { Text(wrong.0).font(.headline).foregroundStyle(theme.bad); Text(wrong.1).font(.subheadline) } }
             Section { Button { save() } label: { HStack { Text(t("연결하기", "Connect")).fontWeight(.semibold); Spacer(); if busy { ProgressView() } } }.disabled(busy || address.isEmpty || bucket.isEmpty || key.isEmpty || secret.isEmpty).accessibilityIdentifier("s3Connect") }
         }

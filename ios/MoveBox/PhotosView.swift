@@ -109,6 +109,9 @@ struct ShotList: View {
                     Text(chosen.isEmpty ? t("사진을 고르세요", "Select photos") : Say.shots(chosen.count)).font(.subheadline).foregroundStyle(theme.ink)
                     Spacer()
                     Button { asking = true } label: { Image(systemName: "trash") }.accessibilityLabel(t("휴지통으로 옮기기", "Move to trash")).accessibilityIdentifier("trashChosen")
+                        .confirmationDialog(t("\(Say.shots(chosen.count))을 휴지통으로 옮길까요?", "Move \(Say.shots(chosen.count)) to Recently Deleted?"), isPresented: $asking, titleVisibility: .visible) {
+                            Button(t("휴지통으로 옮기기", "Move"), role: .destructive) { let ids = Array(chosen); run(t("옮기는 중", "Moving")) { try await spot.library.trash(ids, true) } }
+                        } message: { Text(t("30일 뒤에 \(spot.place.name)에서 지워집니다. 아이폰에 있는 사진은 그대로입니다.", "Removed from \(spot.place.name) after 30 days. Photos on this iPhone are not touched.")) }
                 }
             }
         }
@@ -116,13 +119,10 @@ struct ShotList: View {
         .disabled(doing != nil)
         .overlay { if let doing { Doing(text: doing) } }
         .fullScreenCover(item: $viewing) { Viewer(spot: spot, list: shots, index: $0.index, album: album) }
-        .sheet(isPresented: $months) { MonthPicker(shots: shots) { jump = $0 }.presentationDetents([.medium, .large]) }
+        .sheet(isPresented: $months) { MonthPicker(shots: shots) { jump = $0 }.presentationDetents([.medium, .large]).presentationBackground(theme.page) }
         .sheet(item: $share) { ShareSheet(items: $0.items) }
         .sheet(isPresented: $albums) { AlbumPicker(spot: spot, ids: Array(chosen)) { stop() } }
         .sheet(isPresented: $linking) { LinkSheet(spot: spot, title: Say.shots(chosen.count), items: linked()) }
-        .confirmationDialog(t("\(Say.shots(chosen.count))을 휴지통으로 옮길까요?", "Move \(Say.shots(chosen.count)) to Recently Deleted?"), isPresented: $asking, titleVisibility: .visible) {
-            Button(t("휴지통으로 옮기기", "Move"), role: .destructive) { let ids = Array(chosen); run(t("옮기는 중", "Moving")) { try await spot.library.trash(ids, true) } }
-        } message: { Text(t("30일 뒤에 \(spot.place.name)에서 지워집니다. 아이폰에 있는 사진은 그대로입니다.", "Removed from \(spot.place.name) after 30 days. Photos on this iPhone are not touched.")) }
         .onChange(of: choosing) { _, on in if !on { chosen = [] } }
     }
 
@@ -314,6 +314,9 @@ struct AlbumView: View {
                         Button(t("이름 바꾸기", "Rename")) { name = now.name; naming = true }
                         Button(t("앨범 없애기", "Delete album"), role: .destructive) { asking = true }
                     } label: { Image(systemName: "square.and.pencil") }.accessibilityLabel(t("앨범 고치기", "Edit album"))
+                        .confirmationDialog(t("앨범을 없앨까요?", "Delete this album?"), isPresented: $asking, titleVisibility: .visible) {
+                            Button(t("앨범 없애기", "Delete album"), role: .destructive) { run { try await spot.library.erase(album: album.id) }; dismiss() }
+                        } message: { Text(t("앨범만 없어지고 사진은 그대로 있습니다.", "Only the album goes away. The photos stay.")) }
                 }
             }
             .alert(t("앨범 이름", "Album name"), isPresented: $naming) {
@@ -321,9 +324,6 @@ struct AlbumView: View {
                 Button(t("바꾸기", "Rename")) { let n = name.trimmingCharacters(in: .whitespaces); if !n.isEmpty { run { try await spot.library.rename(album: album.id, n) } } }
                 Button(t("취소", "Cancel"), role: .cancel) {}
             }
-            .confirmationDialog(t("앨범을 없앨까요?", "Delete this album?"), isPresented: $asking, titleVisibility: .visible) {
-                Button(t("앨범 없애기", "Delete album"), role: .destructive) { run { try await spot.library.erase(album: album.id) }; dismiss() }
-            } message: { Text(t("앨범만 없어지고 사진은 그대로 있습니다.", "Only the album goes away. The photos stay.")) }
     }
 
     private func run(_ f: @escaping () async throws -> Void) { Task { do { try await f(); await spot.reload() } catch { m.say(error, spot) } } }
@@ -412,7 +412,10 @@ struct TrashView: View {
             ToolbarItem(placement: .topBarTrailing) { if !spot.trashed.isEmpty { Button(chosen.count == spot.trashed.count ? t("모두 풀기", "Deselect all") : t("모두 선택", "Select all")) { chosen = chosen.count == spot.trashed.count ? [] : Set(spot.trashed.map(\.id)) } } }
             ToolbarItemGroup(placement: .bottomBar) {
                 if !spot.trashed.isEmpty {
-                    Button(t("아주 지우기", "Delete now")) { asking = true }.foregroundStyle(chosen.isEmpty ? theme.dim : theme.bad).disabled(chosen.isEmpty)
+                    Button(t("아주 지우기", "Delete now")) { asking = true }.tint(theme.bad).disabled(chosen.isEmpty)
+                        .confirmationDialog(t("\(Say.shots(chosen.count))을 아주 지울까요?", "Delete \(Say.shots(chosen.count)) for good?"), isPresented: $asking, titleVisibility: .visible) {
+                            Button(t("아주 지우기", "Delete"), role: .destructive) { let ids = Array(chosen); run { try await spot.library.erase(ids) } }
+                        } message: { Text(t("\(spot.place.name)에서 파일까지 지워지고 되돌릴 수 없습니다.", "The files are removed from \(spot.place.name). This can’t be undone.")) }
                     Spacer()
                     Button(t("되살리기", "Recover")) { let ids = Array(chosen); run { try await spot.library.trash(ids, false) } }.disabled(chosen.isEmpty).accessibilityIdentifier("recover")
                 }
@@ -420,9 +423,6 @@ struct TrashView: View {
         }
         .toolbar(.hidden, for: .tabBar)
         .disabled(busy)
-        .confirmationDialog(t("\(Say.shots(chosen.count))을 아주 지울까요?", "Delete \(Say.shots(chosen.count)) for good?"), isPresented: $asking, titleVisibility: .visible) {
-            Button(t("아주 지우기", "Delete"), role: .destructive) { let ids = Array(chosen); run { try await spot.library.erase(ids) } }
-        } message: { Text(t("\(spot.place.name)에서 파일까지 지워지고 되돌릴 수 없습니다.", "The files are removed from \(spot.place.name). This can’t be undone.")) }
     }
 
     private func left(_ s: Shot) -> String { let d = max(0, Int((Double(s.trashed + Library.month - Date().ms) / 86_400_000).rounded(.up))); return t("\(d)일", "\(d) d") }
@@ -466,6 +466,7 @@ struct LinkSheet: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button(t("닫기", "Close")) { dismiss() } } }
         }
         .presentationDetents([.medium])
+        .presentationBackground(theme.page)
         .onChange(of: days) { link = nil }
     }
 

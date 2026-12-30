@@ -72,6 +72,7 @@ actor Route {
     private var found: URL?
     private var finding: Task<URL, Error>?
     private var shut = false     // iOS 가 같은 Wi-Fi 로 나가지 못하게 막았다
+    private var scanned = Date.distantPast // 이웃 자리를 마지막으로 훑은 때
     private let neighbors: (@Sendable (Int) async -> [String])? // 같은 Wi-Fi 에 있을 법한 자리들
     private let changed: (@Sendable (Place) -> Void)?
 
@@ -103,6 +104,14 @@ actor Route {
     }
 
     func lost() { if place.isPC { found = nil } }
+
+    /// 붙어 있던 자리가 아직 대답하는지 짧게 본다. 꺼진 PC 를 오래 기다리지 않게 한다.
+    func still() async -> Bool {
+        guard place.isPC, let f = found else { return true }
+        if await hello(f.absoluteString, 4) != nil { return true }
+        if found == f { found = nil }
+        return false
+    }
 
     /// PC 가 알려 준 새 자리를 적어 둔다.
     func learn(at: [String], outside: String) {
@@ -140,12 +149,13 @@ actor Route {
         }
         if let first { return first }
         if shut { throw Trouble.local }
-        if let neighbors, let port = at.first.flatMap(Route.url)?.port { // 공유기가 PC 의 번호를 바꿨을 수 있다
+        if let neighbors, Date().timeIntervalSince(scanned) > 60, let port = at.first.flatMap(Route.url)?.port { // 공유기가 PC 의 번호를 바꿨을 수 있다
+            scanned = Date()
             let list = await neighbors(port)
             var i = 0
             while i < list.count {
-                let group = Array(list[i..<min(i + 32, list.count)])
-                i += 32
+                let group = Array(list[i..<min(i + 64, list.count)])
+                i += 64
                 let hit = await withTaskGroup(of: (String, URL)?.self) { g -> (String, URL)? in
                     for a in group { g.addTask { await self.hello(a, 1.5).map { (a, $0) } } }
                     for await u in g where u != nil { g.cancelAll(); return u }
@@ -197,7 +207,8 @@ final class Store: @unchecked Sendable {
         while true {
             turn += 1
             do {
-                let base = try await route.base()
+                let base: URL, began = Date()
+                do { base = try await route.base() } catch { if Date().timeIntervalSince(began) > 3 { turn = tries }; throw error } // 한참 찾아도 없으면 다시 찾아도 없다
                 var r = signer.request(method, base, path, query: query, headers: headers, payload: Signer.sha256(body ?? Data()), now: now)
                 r.timeoutInterval = seconds
                 r.cachePolicy = .reloadIgnoringLocalCacheData

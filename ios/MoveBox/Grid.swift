@@ -180,9 +180,9 @@ final class TileCell: UICollectionViewCell {
     override func updateConfiguration(using state: UICellConfigurationState) {
         super.updateConfiguration(using: state)
         tick.isHidden = !state.isEditing
-        if !state.isEditing { picture.alpha = 1; return }
+        if !state.isEditing { picture.alpha = 1; length.isHidden = false; return }
         let on = state.isSelected
-        length.isHidden = on
+        length.isHidden = true // 고르는 표와 겹친다
         tick.image = UIImage(systemName: on ? "checkmark.circle.fill" : "circle", withConfiguration: UIImage.SymbolConfiguration(paletteColors: on ? [.white, tint] : [.white]).applying(UIImage.SymbolConfiguration(pointSize: 20)))
         picture.alpha = on ? 0.62 : 1
         accessibilityTraits = on ? [.image, .selected] : .image

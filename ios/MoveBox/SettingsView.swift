@@ -103,10 +103,11 @@ struct PlaceView: View {
             }
             Section { Toggle(t("사진", "Photos"), isOn: bind(\.photos)); Toggle(t("동영상", "Videos"), isOn: bind(\.videos)); Toggle(t("연락처, 캘린더, 미리 알림", "Contacts, calendars, reminders"), isOn: bind(\.people)) } header: { Text(t("여기에 보관할 것", "What to keep here")) } footer: { if spot.place.kind == .hub { Text(t("Hugging Face는 쓰지 않는 자료를 지나치게 쌓아 두는 것을 막고 있습니다. PC를 으뜸으로 두고, 이곳은 꼭 필요한 것의 두 번째 보관 장소로 쓰는 편이 안전합니다.", "Hugging Face limits storing large amounts of unrelated data. It is safer to use your PC as the main place and this as a second copy of what matters most.")) } }.tint(theme.main)
             if !spot.place.isPC { Section { Button(t("열쇠 다시 넣기", "Enter the key again")) { keys = true } } }
-            Section { Button(t("이곳 빼기", "Remove this place"), role: .destructive) { asking = true }.accessibilityIdentifier("removePlace") } footer: { Text(t("이 아이폰의 앱에서만 빠집니다. 보관한 것은 그대로 있습니다.", "Only removed from the app on this iPhone. Everything already kept stays.")) }
+            Section { Button(t("이곳 빼기", "Remove this place"), role: .destructive) { asking = true }.accessibilityIdentifier("removePlace")
+                .confirmationDialog(t("\(spot.place.name)을(를) 뺄까요?", "Remove \(spot.place.name)?"), isPresented: $asking, titleVisibility: .visible) { Button(t("빼기", "Remove"), role: .destructive) { Task { await m.forget(spot); dismiss() } } }
+            } footer: { Text(t("이 아이폰의 앱에서만 빠집니다. 보관한 것은 그대로 있습니다.", "Only removed from the app on this iPhone. Everything already kept stays.")) }
         }
         .navigationTitle(spot.place.name).navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog(t("\(spot.place.name)을(를) 뺄까요?", "Remove \(spot.place.name)?"), isPresented: $asking, titleVisibility: .visible) { Button(t("빼기", "Remove"), role: .destructive) { Task { await m.forget(spot); dismiss() } } }
         .sheet(isPresented: $keys) { NavigationStack { if spot.place.kind == .hub { HubForm(done: { keys = false }, old: spot.place) } else { S3Form { keys = false } } } }
         .task { await spot.refresh() }
     }

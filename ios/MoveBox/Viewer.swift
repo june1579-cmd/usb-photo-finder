@@ -29,12 +29,9 @@ struct Viewer: View {
         }
         .statusBarHidden(!bars)
         .animation(.easeOut(duration: 0.15), value: bars)
-        .sheet(isPresented: $details) { if let s = shot { Details(spot: spot, shot: s).presentationDetents([.medium, .large]) } }
+        .sheet(isPresented: $details) { if let s = shot { Details(spot: spot, shot: s).presentationDetents([.medium, .large]).presentationBackground(theme.page) } }
         .sheet(item: $share) { ShareSheet(items: $0.items) }
         .sheet(isPresented: $albums) { if let s = shot { AlbumPicker(spot: spot, ids: [s.id]) } }
-        .confirmationDialog(t("휴지통으로 옮길까요?", "Move to Recently Deleted?"), isPresented: $asking, titleVisibility: .visible) {
-            Button(t("휴지통으로 옮기기", "Move"), role: .destructive) { if let s = shot { trash(s) } }
-        } message: { Text(t("30일 동안 '최근 삭제된 항목'에 있다가 \(spot.place.name)에서 지워집니다. 아이폰에 있는 사진은 그대로입니다.", "It stays in Recently Deleted for 30 days and is then removed from \(spot.place.name). Photos on this iPhone are not touched.")) }
         .alert(m.notice?.title ?? "", isPresented: Binding(get: { m.notice != nil }, set: { if !$0 { m.notice = nil } })) { Button(t("확인", "OK")) {} } message: { Text(m.notice?.text ?? "") }
     }
 
@@ -64,6 +61,9 @@ struct Viewer: View {
             tool("square.and.arrow.down", t("아이폰에 저장", "Save to iPhone")) { save(s) }
             Spacer()
             tool("trash", t("휴지통으로 옮기기", "Move to trash")) { asking = true }
+                .confirmationDialog(t("휴지통으로 옮길까요?", "Move to Recently Deleted?"), isPresented: $asking, titleVisibility: .visible) {
+                    Button(t("휴지통으로 옮기기", "Move"), role: .destructive) { trash(s) }
+                } message: { Text(t("30일 동안 '최근 삭제된 항목'에 있다가 \(spot.place.name)에서 지워집니다. 아이폰에 있는 사진은 그대로입니다.", "It stays in Recently Deleted for 30 days and is then removed from \(spot.place.name). Photos on this iPhone are not touched.")) }
         }
         .foregroundStyle(theme.strong)
         .padding(.horizontal, 14).padding(.vertical, 4)

@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import XCTest
 @testable import Core
 
@@ -12,6 +15,43 @@ final class ServerTests: XCTestCase {
             do { try await f(p) } catch { XCTFail("\(p.kind): \(error)"); throw error }
         }
         if ran == 0 { throw XCTSkip("서버가 없음") }
+    }
+
+    /// PC 가 꺼지거나 자리가 바뀌었을 때: 오래 헤매지 않고 알아차리고, 새 자리를 찾아낸다.
+    func testPCGone() async throws {
+        actor Dead: Wire { // 아무 대답이 없는 PC. 살아 있는 자리만 대답한다
+            var alive: String?, id = "", asked = 0
+            func live(_ a: String?, _ i: String) { alive = a; id = i }
+            func send(_ r: URLRequest, body: Data?) async throws -> (Data, HTTPURLResponse) {
+                asked += 1
+                if let alive, r.url?.host == alive { return (Data(id.utf8), HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!) }
+                try await Task.sleep(nanoseconds: UInt64(r.timeoutInterval * 1e9))
+                throw URLError(.timedOut)
+            }
+            func save(_ r: URLRequest, to file: URL, moved: (@Sendable (Int64) -> Void)?) async throws -> HTTPURLResponse { throw URLError(.timedOut) }
+            func load(_ r: URLRequest, from file: URL, moved: (@Sendable (Int64) -> Void)?) async throws -> (Data, HTTPURLResponse) { throw URLError(.timedOut) }
+        }
+        actor Count { var n = 0; func up() { n += 1 } }
+        let w = Dead(), c = Count(), link = "movebox://pair?d=" + Data(#"{"v":1,"t":"pc","a":["192.168.0.9:28460"],"f":"m","i":"abc","k":"K","n":"PC","s":"S"}"#.utf8).base64url
+        let p = try XCTUnwrap(Place.read(link: link))
+        await w.live("192.168.0.9", p.id)
+        let r = Route(p, wire: w, neighbors: { port in await c.up(); return (1...254).map { "192.168.0.\($0):\(port)" } })
+        let first = try await r.base(); XCTAssertEqual(first.host, "192.168.0.9")
+        await w.live(nil, "")
+        var began = Date()
+        let still = await r.still(); XCTAssertFalse(still); XCTAssertLessThan(Date().timeIntervalSince(began), 5)
+        began = Date()
+        do { _ = try await r.base(); XCTFail() } catch { XCTAssertEqual(error as? Trouble, .away) }
+        XCTAssertLessThan(Date().timeIntervalSince(began), 12)
+        began = Date()
+        do { _ = try await r.base(); XCTFail() } catch { XCTAssertEqual(error as? Trouble, .away) }
+        XCTAssertLessThan(Date().timeIntervalSince(began), 5) // 이웃을 또 훑지 않는다
+        let n = await c.n; XCTAssertEqual(n, 1)
+        // 공유기가 PC 의 번호를 바꿨다
+        let q = Route(p, wire: w, neighbors: { port in (1...254).map { "192.168.0.\($0):\(port)" } })
+        await w.live("192.168.0.77", p.id)
+        let now = try await q.base(); XCTAssertEqual(now.host, "192.168.0.77")
+        let at = await q.place.at; XCTAssertEqual(at.first, "192.168.0.77:28460")
     }
 
     func testFiles() async throws {

@@ -107,12 +107,22 @@ struct FolderView: View {
                 Button(t("바꾸기", "Rename")) { if let f = naming { rename(f) } }
                 Button(t("취소", "Cancel"), role: .cancel) {}
             }
-            .confirmationDialog(question, isPresented: on($asking), titleVisibility: .visible) {
-                Button(t("지우기", "Delete"), role: .destructive) { let list = asking; asking = []; trash(list) }
-            } message: { Text(t("30일 동안 휴지통에 있습니다. 설정에서 되살릴 수 있습니다.", "Stays in the trash for 30 days. You can recover it in Settings.")) }
     }
 
-    private var question: String { asking.count == 1 ? t("'\(asking[0].name)'을(를) 지울까요?", "Delete “\(asking[0].name)”?") : t("\(asking.count)개를 지울까요?", "Delete \(asking.count) items?") }
+    /// 지우겠느냐고 묻는 창. 지우려는 줄이나 누른 단추에서 뜬다.
+    private struct Doubt: ViewModifier {
+        @Binding var asking: [Item]
+        var here: Bool
+        var go: ([Item]) -> Void
+        func body(content: Content) -> some View {
+            let list = asking
+            let title = list.count == 1 ? t("'\(list[0].name)'을(를) 지울까요?", "Delete “\(list[0].name)”?") : t("\(list.count)개를 지울까요?", "Delete \(list.count) items?")
+            content.confirmationDialog(title, isPresented: Binding(get: { here }, set: { if !$0 { asking = [] } }), titleVisibility: .visible) {
+                Button(t("지우기", "Delete"), role: .destructive) { go(list) }
+            } message: { Text(t("30일 동안 휴지통에 있습니다. 설정에서 되살릴 수 있습니다.", "Stays in the trash for 30 days. You can recover it in Settings.")) }
+        }
+    }
+
     private func on(_ list: Binding<[Item]>) -> Binding<Bool> { Binding(get: { !list.wrappedValue.isEmpty }, set: { if !$0 { list.wrappedValue = [] } }) }
 
     @ToolbarContentBuilder private var bar: some ToolbarContent {
@@ -137,7 +147,7 @@ struct FolderView: View {
                 Spacer()
                 Text(list.isEmpty ? t("고르세요", "Select items") : t("\(list.count)개", "\(list.count) items")).font(.subheadline).foregroundStyle(theme.ink)
                 Spacer()
-                Button { asking = list } label: { Image(systemName: "trash") }.disabled(list.isEmpty).accessibilityLabel(t("지우기", "Delete"))
+                Button { asking = list } label: { Image(systemName: "trash") }.disabled(list.isEmpty).accessibilityLabel(t("지우기", "Delete")).modifier(Doubt(asking: $asking, here: !asking.isEmpty, go: trash))
             }
         }
     }
@@ -163,7 +173,8 @@ struct FolderView: View {
                     Button { moving = [f] } label: { Label(t("옮기기", "Move"), systemImage: "folder") }
                     Button(role: .destructive) { asking = [f] } label: { Label(t("지우기", "Delete"), systemImage: "trash") }
                 }
-                .swipeActions { Button(role: .destructive) { asking = [f] } label: { Label(t("지우기", "Delete"), systemImage: "trash") } }
+                .swipeActions { Button { asking = [f] } label: { Label(t("지우기", "Delete"), systemImage: "trash") }.tint(.red) } // 아직 지우지 않았는데 줄이 먼저 사라지지 않게 한다
+                .modifier(Doubt(asking: $asking, here: asking.first?.key == f.key, go: trash))
         }
     }
 
@@ -385,9 +396,15 @@ struct FileTrashView: View {
         .overlay { if list == nil { ProgressView() } else if list!.isEmpty { Text(t("비어 있습니다", "Empty")).foregroundStyle(theme.dim) } }
         .disabled(busy)
         .navigationTitle(t("지운 파일", "Deleted files")).navigationBarTitleDisplayMode(.inline)
-        .toolbar { if list?.isEmpty == false { ToolbarItem(placement: .topBarTrailing) { Button(t("비우기", "Empty")) { asking = true }.foregroundStyle(theme.bad) } } }
-        .confirmationDialog(t("지운 파일을 모두 아주 지울까요?", "Delete everything here for good?"), isPresented: $asking, titleVisibility: .visible) { Button(t("아주 지우기", "Delete"), role: .destructive) { run { try await spot.store.drop(Names.trash) } } } message: { Text(t("되돌릴 수 없습니다.", "This can’t be undone.")) }
+        .toolbar { if list?.isEmpty == false { ToolbarItem(placement: .topBarTrailing) { empty } } }
         .task { await load() }
+    }
+
+    private var empty: some View {
+        Button(t("비우기", "Empty")) { asking = true }.tint(theme.bad)
+            .confirmationDialog(t("지운 파일을 모두 아주 지울까요?", "Delete everything here for good?"), isPresented: $asking, titleVisibility: .visible) {
+                Button(t("아주 지우기", "Delete"), role: .destructive) { run { try await spot.store.drop(Names.trash) } }
+            } message: { Text(t("되돌릴 수 없습니다.", "This can’t be undone.")) }
     }
 
     private func load() async { do { list = try await Bin.list(spot.store) } catch { list = []; m.say(error, spot) } }

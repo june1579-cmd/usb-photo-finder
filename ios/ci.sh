@@ -52,7 +52,7 @@ test) # tools 폴더에 cloudserver, versitygw, media 가 있어야 한다
     kill $PC 2>/dev/null || true; sleep 1; rm -rf "$W/pc/아이폰 사진" "$W/pc/무브박스/.movebox" "$W/pc/무브박스/연락처와 캘린더"
     "$T/cloudserver" -dir $W/pc -link $W/link.txt >> "$OUT/logs/pc.log" 2>&1 & PC=$!
     sleep 2; export TEST_RUNNER_MB_LINK="$(cat $W/link.txt)"
-    ( while kill -0 $PC 2>/dev/null; do if [ -f "$W/stop" ]; then rm -f "$W/stop"; kill $PC; fi; sleep 1; done ) > /dev/null 2>&1 & # 시험이 끄라고 하면 끈다
+    ( while kill -0 $PC 2>/dev/null; do if [ -f "$W/stop" ]; then rm -f "$W/stop"; kill $PC; echo "시험이 PC 를 끔 $(date +%T)" >> "$OUT/logs/pc.log"; fi; sleep 1; done ) > /dev/null 2>&1 & # 시험이 끄라고 하면 끈다
   }
   run() { # 이름, 시험
     local name=$1; shift; echo "$name $(date +%T)"

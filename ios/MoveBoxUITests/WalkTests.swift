@@ -131,6 +131,14 @@ final class WalkTests: XCTestCase {
         app.staticTexts["계약서.txt"].press(forDuration: 1.2); sleep(1); snap("32-파일 메뉴"); press("이름 바꾸기"); write("바꾼 이름.txt", "바꾸기", clear: true)
         until(15, "이름 바꾸기") { app.staticTexts["바꾼 이름.txt"].exists }
         snap("33-파일 이름 바꿈")
+        // 링크, 지우기와 되살리기
+        app.staticTexts["해변 안내도.jpg"].press(forDuration: 1.2); press("링크 만들기"); sleep(1); press("링크 만들기")
+        wait(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'https://'")).firstMatch, 15, "link"); snap("34-링크"); app.buttons["닫기"].firstMatch.tap(); sleep(1)
+        app.staticTexts["해변 안내도.jpg"].press(forDuration: 1.2); press("지우기"); sleep(1); snap("35-지우기 묻기"); press("지우기")
+        until(15, "파일 지우기") { !app.staticTexts["해변 안내도.jpg"].exists }
+        tab("설정"); wait(app.buttons["지운 파일"], 10, "trashFiles"); app.buttons["지운 파일"].firstMatch.tap(); wait(app.buttons["되살리기"], 15, "recoverFile"); snap("36-지운 파일"); app.buttons["되살리기"].firstMatch.tap()
+        until(15, "파일 되살리기") { !app.buttons["되살리기"].exists }
+        tab("파일"); app.swipeDown(); wait(app.staticTexts["해변 안내도.jpg"], 30, "recovered")
         app.staticTexts["바꾼 이름.txt"].tap(); sleep(6); snap("31-파일 열기")
     }
 
@@ -154,6 +162,7 @@ final class WalkTests: XCTestCase {
             let p = app.secureTextFields["s3Secret"]; if !p.isHittable { app.swipeUp() }; p.tap(); p.typeText("TESTSECRET"); snap("51-S3 저장소")
             let go = app.buttons["s3Connect"].firstMatch; if !go.isHittable { app.swipeUp() }; go.tap()
             until(25, "S3 연결") { !app.buttons["s3Connect"].exists }
+            sleep(2); XCTAssertFalse(spring.staticTexts["암호를 저장하겠습니까?"].exists || app.staticTexts["암호를 저장하겠습니까?"].exists, "열쇠를 웹사이트 암호로 저장하겠느냐고 물음")
             tab("보관"); until(300, "두 곳에 보관") { app.staticTexts.matching(identifier: "keptCount").allElementsBoundByIndex.filter { $0.label == "모두 보관했습니다" }.count == 2 }
             snap("52-두 곳에 보관")
         }
