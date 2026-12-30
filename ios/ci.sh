@@ -23,8 +23,7 @@ ipa)
   /usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" -c "Print CFBundleShortVersionString" -c "Print CFBundleVersion" -c "Print MinimumOSVersion" -c "Print BGTaskSchedulerPermittedIdentifiers" "$APP/Info.plist"
   lipo -archs "$APP/MoveBox"; ls -lh "$OUT/MoveBox.ipa"; shasum -a 256 "$OUT/MoveBox.ipa"
   ;;
-app) # 가상 아이폰용 앱만 만들어 묶는다. 다른 iOS 가 있는 맥에 넘겨 GIVEN 으로 시험한다
-  build app -configuration Debug -sdk iphonesimulator -destination "generic/platform=iOS Simulator" build
+app) # build-tests 가 만든 가상 아이폰용 앱을 묶는다. 다른 iOS 가 있는 맥에 넘겨 GIVEN 으로 시험한다
   tar -cf "$OUT/app.tar" -C "$DD/Build/Products/Debug-iphonesimulator" MoveBox.app; ls -lh "$OUT/app.tar"
   ;;
 build-tests)
