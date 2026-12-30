@@ -240,7 +240,7 @@ struct ClearView: View {
             }
             Toggle(t("즐겨찾기는 남겨 두기", "Keep favorites on the iPhone"), isOn: $spare).tint(theme.main).foregroundStyle(theme.ink).padding(.vertical, 10)
         }
-        Text(t("지우기 전에 \(spots.map(\.place.name).joined(separator: ", "))의 파일을 한 장씩 다시 확인하고, 아이폰의 원본과 같은 것만 지웁니다. 지운 사진은 아이폰의 '최근 삭제된 항목'에 30일 동안 있으며, 그것까지 비워야 자리가 생깁니다.", "Before deleting, every file on \(spots.map(\.place.name).joined(separator: ", ")) is checked again and only photos that match the originals are removed. They stay in Recently Deleted on the iPhone for 30 days; empty it to get the space right away.")).font(.footnote).foregroundStyle(theme.dim)
+        Text(t("지우기 전에 \(spots.map(\.place.name).joined(separator: ", "))의 파일을 한 장씩 다시 확인하고, 아이폰의 원본과 같은 것만 지웁니다. 지운 사진은 아이폰의 '최근 삭제된 항목'에 30일 동안 있으며, 그것까지 비워야 자리가 생깁니다. iCloud 사진을 켜 두었다면 iCloud와 다른 기기에서도 함께 지워집니다.", "Before deleting, every file on \(spots.map(\.place.name).joined(separator: ", ")) is checked again and only photos that match the originals are removed. They stay in Recently Deleted on the iPhone for 30 days; empty it to get the space right away. If iCloud Photos is on, they are also removed from iCloud and your other devices.")).font(.footnote).foregroundStyle(theme.dim)
         Button(t("확인하고 지우기", "Check and delete")) { begin() }.buttonStyle(Main()).disabled(ready.isEmpty).accessibilityIdentifier("clearNow")
     }
 
@@ -318,7 +318,7 @@ struct PeopleView: View {
                     HStack {
                         Label(People.title(k), systemImage: k == .cards ? "person.crop.circle" : k == .events ? "calendar" : "checklist").foregroundStyle(theme.ink)
                         Spacer()
-                        if p.allowed[k] == true { Text(p.counts[k].map { t("\(Say.count($0))개", Say.count($0)) } ?? t("켜짐", "On")).foregroundStyle(theme.dim) } else { Button(t("허용하기", "Allow")) { Task { await p.ask(k); if p.allowed[k] == true { _ = await p.snapshot() } } }.buttonStyle(.borderless).foregroundStyle(theme.strong).accessibilityIdentifier("allow-\(k.rawValue)") }
+                        if p.allowed[k] == true { Text(p.counts[k].map { t("\(Say.count($0))개", Say.count($0)) } ?? t("켜짐", "On")).foregroundStyle(theme.dim) } else { Button(t("허용하기", "Allow")) { Task { await p.ask(k); if p.allowed[k] == true { _ = try? await p.snapshot() } } }.buttonStyle(.borderless).foregroundStyle(theme.strong).accessibilityIdentifier("allow-\(k.rawValue)") }
                     }
                 }
             } footer: { Text(t("달라진 것이 있으면 하루에 한 번 보관합니다. 연락처의 메모 칸은 Apple이 다른 앱에 내주지 않아 빠집니다.", "Kept once a day when something has changed. Apple does not give other apps the notes field of contacts, so it is left out.")) }
@@ -336,7 +336,7 @@ struct PeopleView: View {
         }
         .navigationTitle(t("연락처, 캘린더, 미리 알림", "Contacts and calendars")).navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { SpotPicker() } }
-        .task(id: m.viewing) { p.look(); await load(); if p.any { _ = await p.snapshot() } }
+        .task(id: m.viewing) { p.look(); await load(); if p.any { _ = try? await p.snapshot() } }
         .refreshable { await load() }
     }
 
@@ -404,7 +404,7 @@ struct DayView: View {
 
     private func load() async {
         do {
-            let s = try await m.people.open(spot, day), now = await m.people.snapshot(), p = m.people!
+            let s = try await m.people.open(spot, day), now = try await m.people.snapshot(), p = m.people!
             then = s
             func compare<T: Identifiable>(_ k: People.Kind, _ a: [T], _ b: [T], _ sum: @escaping (T) -> String) -> ([T], [T]) where T.ID == String { p.allowed[k] == true ? Snapshot.lost(a, b, sum) : ([], []) }
             lost = (compare(.cards, s.cards, now.cards, \.sum), compare(.events, s.events, now.events, \.sum), compare(.chores, s.chores, now.chores, \.sum))

@@ -52,10 +52,10 @@ final class People {
 
     // MARK: 지금 모습
 
-    func snapshot() async -> Snapshot {
+    func snapshot() async throws -> Snapshot {
         var s = Snapshot(device: device, at: Date().ms)
         let c = contacts, e = plans
-        if allowed[.cards] == true { s.cards = await Task.detached { Cards.read(c) }.value }
+        if allowed[.cards] == true { s.cards = try await Task.detached { try Cards.all(c) }.value } // 읽지 못한 것을 '하나도 없다'고 적지 않는다
         if allowed[.events] == true { s.events = await Task.detached { Plans.events(e) }.value }
         if allowed[.chores] == true { s.chores = await Plans.chores(e) }
         counts = [.cards: s.cards.count, .events: s.events.count, .chores: s.chores.count]
@@ -75,7 +75,7 @@ final class People {
         defer { working = false }
         let spots = model.spots.filter { $0.place.people && $0.works }
         guard !spots.isEmpty else { if force { throw Trouble.away }; return }
-        let s = await snapshot(), sum = s.sum, at = Date()
+        let s = try await snapshot(), sum = s.sum, at = Date()
         for spot in spots {
             let key = spot.id + "|people"
             if !force, model.book.note(key) == sum { continue }
@@ -120,11 +120,13 @@ final class People {
 enum Cards {
     private static let keys: [CNKeyDescriptor] = [CNContactVCardSerialization.descriptorForRequiredKeys(), CNContactFormatter.descriptorForRequiredKeys(for: .fullName), CNContactImageDataKey as CNKeyDescriptor, CNContactImageDataAvailableKey as CNKeyDescriptor]
 
-    static func read(_ store: CNContactStore) -> [Card] {
+    static func read(_ store: CNContactStore) -> [Card] { (try? all(store)) ?? [] }
+
+    static func all(_ store: CNContactStore) throws -> [Card] {
         var out: [Card] = []
         let r = CNContactFetchRequest(keysToFetch: keys)
         r.sortOrder = .userDefault
-        try? store.enumerateContacts(with: r) { c, _ in
+        try store.enumerateContacts(with: r) { c, _ in
             autoreleasepool { if let card = card(c) { out.append(card) } }
         }
         return out
