@@ -10,7 +10,9 @@ struct Clear: Sendable {
     /// 보관한 뒤로 고치지 않은 사진인지 먼저 본다. 파일은 아직 열지 않는다.
     static func candidates(_ assets: [Asset], _ book: Book, _ place: String) -> [Asset] {
         let kept = book.kept(place), alive = Set(book.shots(place).map(\.id))
-        return assets.filter { a in kept[a.id].map { $0.mod == a.mod && alive.contains($0.photo) } ?? false }
+        let ok = assets.filter { a in kept[a.id].map { $0.mod == a.mod && alive.contains($0.photo) } ?? false }
+        let have = Set(ok.map(\.id)), torn = Set(assets.filter { !have.contains($0.id) }.compactMap(\.burst))
+        return ok.filter { $0.burst.map { !torn.contains($0) } ?? true }
     }
 
     func check(_ assets: [Asset], step: (@Sendable (Int) -> Void)? = nil) async throws -> Result {
@@ -34,6 +36,10 @@ struct Clear: Sendable {
             done += some.count
             step?(done)
         }
+        let bad = Set(out.not), torn = Set(assets.filter { bad.contains($0.id) }.compactMap(\.burst)) // 연사는 한 장을 지우면 모두 지워진다
+        let held = Set(assets.filter { $0.burst.map(torn.contains) ?? false }.map(\.id))
+        out.not += out.safe.filter(held.contains)
+        out.safe.removeAll(where: held.contains)
         return out
     }
 

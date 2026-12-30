@@ -1,0 +1,8 @@
+"CFBundleDisplayName" = "MoveBox";
+"NSPhotoLibraryUsageDescription" = "Keeps your photos and videos in original quality on the PC or storage you choose, and deletes confirmed ones from the iPhone when you ask.";
+"NSPhotoLibraryAddUsageDescription" = "Puts kept photos back into Photos.";
+"NSCameraUsageDescription" = "Scans the QR code on your PC to connect.";
+"NSLocalNetworkUsageDescription" = "Connects to MoveBox on your PC over the same Wi-Fi.";
+"NSContactsUsageDescription" = "Keeps your contacts and brings back deleted ones.";
+"NSCalendarsFullAccessUsageDescription" = "Keeps your events and brings back deleted ones.";
+"NSRemindersFullAccessUsageDescription" = "Keeps your reminders and brings back deleted ones.";

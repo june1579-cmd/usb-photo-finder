@@ -284,6 +284,9 @@ func (a *App) cloudLook() {
 	}
 	if s != nil {
 		if keys := s.Keys(); keys != nil {
+			for i := range keys {
+				keys[i].Name = modelName(keys[i].Name) // 앱은 모델 번호를 보낸다
+			}
 			info.Phones = keys
 		}
 		info.Ready, info.Waiting = s.Counted()

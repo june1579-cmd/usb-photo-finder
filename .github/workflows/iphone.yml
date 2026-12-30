@@ -1,0 +1,30 @@
+# 아이폰 앱을 만들고 가상 아이폰에서 시험한다. 이 저장소 밖의 어떤 작업에도 영향을 주지 않는다.
+name: 아이폰 앱
+on:
+  push:
+    branches: [cloud]
+    paths: ["ios/**", ".github/workflows/iphone.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: iphone-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - name: 준비
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet xcodegen
+          (cd ios && xcodegen generate --quiet)
+          xcodebuild -version
+      - name: 만들기
+        run: bash ios/ci.sh build-tests
+      - name: 설치 파일
+        run: bash ios/ci.sh ipa
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: logs, path: ios/build/out/logs, retention-days: 5 }

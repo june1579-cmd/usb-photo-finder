@@ -20,6 +20,7 @@ struct Asset: Codable, Equatable, Sendable {
     var secs: Double
     var fav: Bool
     var name: String          // 아이폰 안의 파일 이름. IMG_0001.HEIC
+    var burst: String?        // 연사로 찍은 것이면 그 묶음
 }
 
 /// 사진을 이루는 파일 하나. 크기를 모르면 0.
