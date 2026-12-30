@@ -51,7 +51,7 @@ module.exports = async (p, t) => {
   check('QR 의 지문과 인증서가 같다', r.mark === qr.f, r.mark);
   check('답에 무슨 프로그램인지 적지 않는다', !r.headers.server, String(r.headers.server));
   const twice = [await ask(qr, near, 'POST', '/x/pair', { body: Buffer.from('{}') }), await ask(qr, near, 'GET', '/x/info')].map(x => x.status); check('연결을 마친 QR 은 다시 쓸 수 없다', twice.join() === '403,403', twice.join());
-  const kept = fs.readFileSync(path.join(process.env.LOCALAPPDATA, 'MoveBox', 'server', 'keys.json'), 'utf8'); check('쓴 QR 은 PC 에도 남지 않는다', !kept.includes(qr.k) && kept.includes(pair.k));
+  const ring = fs.readFileSync(path.join(process.env.LOCALAPPDATA, 'MoveBox', 'server', 'keys.json'), 'utf8'); check('쓴 QR 은 PC 에도 남지 않는다', !ring.includes(qr.k) && ring.includes(pair.k));
   const info = JSON.parse(r.body); check('드라이브의 자리를 알려 준다', info.total > 0 && info.free > 0, JSON.stringify(info));
   await until('연결한 아이폰이 보인다', async () => (await text('clPhones')).includes('iPhone 13 Pro'), 8000);
   check('찍은 뒤에는 QR 이 닫힌다', await p.isHidden('#clCode'));
