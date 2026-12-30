@@ -47,7 +47,8 @@ You can use both. In Settings you choose what each place keeps: photos, videos, 
 
 Every 7 days
 ------------
-An app installed with a free Apple account stops opening after 7 days. The date is at the bottom of Settings in the app.
+An app installed with a free Apple account stops opening after 7 days. The date is at the bottom of Settings in the app,
+and a reminder appears in Notification Center the day before.
 Repeat steps 2) and 4) of part 1. iloader remembers your login.
 Do not delete the app; install over it. Everything stays, even if the date has already passed.
 

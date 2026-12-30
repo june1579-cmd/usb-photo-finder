@@ -1,4 +1,5 @@
 import SwiftUI
+import UserNotifications
 
 struct SettingsView: View {
     @State private var adding = false
@@ -60,6 +61,20 @@ enum Signed {
         guard let k = s.range(of: "<key>ExpirationDate</key>"), let a = s.range(of: "<date>", range: k.upperBound..<s.endIndex), let b = s.range(of: "</date>", range: a.upperBound..<s.endIndex) else { return nil }
         return ISO8601DateFormatter().date(from: String(s[a.upperBound..<b.lowerBound]))
     }()
+
+    /// 기한 하루 전에 알려 준다. 알림 센터에만 조용히 놓는 알림이라 iOS 가 따로 묻지 않는다.
+    static func remind() async {
+        guard let until else { return }
+        let at = until.addingTimeInterval(-86400)
+        guard at > Date() else { return } // 하루도 남지 않았으면 보관 화면이 알려 준다
+        let c = UNUserNotificationCenter.current()
+        guard (try? await c.requestAuthorization(options: [.alert, .sound, .provisional])) == true else { return }
+        let n = UNMutableNotificationContent()
+        n.title = t("앱을 다시 설치할 때가 되었습니다", "Time to install the app again")
+        n.body = t("\(Say.moment(until))부터는 열리지 않습니다. PC에서 지우지 말고 그 위에 다시 설치하면 7일이 새로 시작됩니다.", "It stops opening on \(Say.moment(until)). Install over it from your PC, without deleting, to start a new 7 days.")
+        c.removeAllPendingNotificationRequests()
+        try? await c.add(UNNotificationRequest(identifier: "until", content: n, trigger: UNCalendarNotificationTrigger(dateMatching: Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: at), repeats: false)))
+    }
 }
 
 struct PlaceView: View {

@@ -363,7 +363,7 @@ final class Model {
         carrier.sleep(false)
         budget.set(400 << 20)
         if rest != .invalid { UIApplication.shared.endBackgroundTask(rest); rest = .invalid }
-        Task { await refresh(); await people.daily() }
+        Task { await refresh(); await people.daily(); await Signed.remind() }
         ticking?.cancel()
         ticking = Task { // 끊겼던 곳이 돌아왔는지 가끔 본다
             while !Task.isCancelled {

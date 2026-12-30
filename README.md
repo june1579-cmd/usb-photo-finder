@@ -67,7 +67,7 @@ cd ios/Core && swift test                      # MB_LINK, MB_PLAIN, MB_S3 를 �
 cd ios && xcodegen generate && ./ci.sh ipa     # 맥에서 설치 파일 만들기(서명 없음)
 ```
 
-`cloud` 갈래에 올리면 GitHub Actions(`.github/workflows/iphone.yml`)가 맥 서버에서 앱을 만들고, 가상 아이폰에서 사람이 쓰는 순서대로 눌러 본 뒤,
+`ios` 를 고쳐 올리면 GitHub Actions(`.github/workflows/iphone.yml`)가 맥 서버에서 앱을 만들고, 가상 아이폰에서 사람이 쓰는 순서대로 눌러 본 뒤,
 보관된 파일이 넣은 사진과 바이트까지 같은지 견줍니다.
 
 ## 빌드와 시험
