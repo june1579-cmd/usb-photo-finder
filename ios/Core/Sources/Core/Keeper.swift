@@ -34,6 +34,7 @@ protocol Source: Sendable {
     func resources(_ a: Asset) async throws -> [Resource]
     func read(_ a: Asset, _ role: String, into take: @escaping @Sendable (Data) throws -> Void) async throws
     func tile(_ a: Asset) async -> Data
+    func zone(_ a: Asset) async -> Int // 찍은 곳의 시차(초). 이름을 지을 때만 묻는다
 }
 
 /// 파일 하나를 보낸 결과.
@@ -200,6 +201,7 @@ actor Keeper {
     private var skipped: Set<String> = []
     private var extra: [Op] = []                  // 사진 없이 표시만 바뀐 것
     private var flushing = false
+    private var turning = 0                       // 이름을 바꿔 다시 꾸리는 중인 것
     private var flushed = Date()
     private var member: [String: [String]] = [:]  // 사진 → 앨범
     private var waiters: [CheckedContinuation<Void, Never>] = []
@@ -264,7 +266,7 @@ actor Keeper {
         await withCheckedContinuation { waiters.append($0) }
     }
 
-    private var idle: Bool { !running || status.trouble != nil || (queue.isEmpty && packing.isEmpty && parcels.isEmpty && extra.isEmpty && !flushing) }
+    private var idle: Bool { !running || status.trouble != nil || (queue.isEmpty && packing.isEmpty && parcels.isEmpty && extra.isEmpty && !flushing && turning == 0) }
     private func wake() { if idle { let w = waiters; waiters = []; for c in w { c.resume() } } }
 
     private func halt(_ t: Trouble) {
@@ -333,7 +335,9 @@ actor Keeper {
     }
 
     /// 무엇을 보내야 하는지 정한다. 이미 다 있으면 nil.
-    private func plan(_ a: Asset, turn: Int = 1) async throws -> Parcel? {
+    private func plan(_ asset: Asset, turn: Int = 1) async throws -> Parcel? {
+        var a = asset
+        a.zone = await source.zone(a)
         let res = try await source.resources(a)
         guard let main = res.first(where: { $0.role == "photo" || $0.role == "video" }) ?? res.first else { throw CocoaError(.fileReadNoSuchFile) }
         var id = Names.shot(taken: a.taken, zone: a.zone, name: a.name, turn: turn), had: [FileNote] = []
@@ -569,6 +573,8 @@ actor Keeper {
     private func rename(_ asset: String, _ mark: String) async throws {
         guard let p = parcels[asset], p.mark == mark else { return }
         guard p.turn < 50 else { return skip(p.asset) }
+        turning += 1
+        defer { turning -= 1 }
         let ours = p.loads.filter { $0.done && !$0.over }.map(\.key)
         scrap(p)
         if !ours.isEmpty { try await store.remove(ours) }

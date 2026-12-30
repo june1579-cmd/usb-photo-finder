@@ -27,6 +27,7 @@ enum Trouble: Error, Equatable, Sendable {
 protocol Wire: Sendable {
     func send(_ request: URLRequest, body: Data?) async throws -> (Data, HTTPURLResponse)
     func save(_ request: URLRequest, to file: URL, moved: (@Sendable (Int64) -> Void)?) async throws -> HTTPURLResponse
+    func load(_ request: URLRequest, from file: URL, moved: (@Sendable (Int64) -> Void)?) async throws -> (Data, HTTPURLResponse)
 }
 
 /// 파일이나 폴더 하나.
@@ -353,6 +354,49 @@ final class Store: @unchecked Sendable {
         var h = ["Content-Type": type]
         if fresh { h["If-None-Match"] = "*" }
         try await call("PUT", path: path(key), headers: h, body: data)
+    }
+
+    /// 파일 하나를 올린다. 크면 나누어 올리고, 끊긴 조각만 다시 보낸다. 파일 보관함에서 쓴다.
+    func send(_ file: URL, to key: String, piece: Int64 = 64 << 20, moved: (@Sendable (Int64) -> Void)? = nil) async throws {
+        let size = Int64((try file.resourceValues(forKeys: [.fileSizeKey])).fileSize ?? 0)
+        let time = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+        var h = ["Content-Type": Names.type(key)]
+        if isPC, let time { h["X-Movebox-Time"] = String(time.ms) }
+        func put(_ f: URL, _ query: [String: String], _ headers: [String: String], _ base: Int64) async throws -> String {
+            var turn = 0
+            while true {
+                turn += 1
+                do {
+                    var r = try await link("PUT", key, query: query, headers: headers, expires: 86400)
+                    r.timeoutInterval = 120
+                    let (d, res) = try await reach { try await self.wire.load(r, from: f) { moved?(base + $0) } }
+                    if skewed(d, res), turn < 3 { continue }
+                    guard (200..<300).contains(res.statusCode) else { throw Store.trouble(res.statusCode, d, pc: isPC) }
+                    return res.value(forHTTPHeaderField: "ETag") ?? "-"
+                } catch let t as Trouble where t.again && t != .unplugged && turn < 4 { try await Task.sleep(nanoseconds: 1_000_000_000 * UInt64(turn)) }
+            }
+        }
+        if size <= piece { _ = try await put(file, [:], h, 0); return }
+        if isPC { h["X-Movebox-Piece"] = String(piece) }
+        let id = try await begin(key, headers: h), from = try FileHandle(forReadingFrom: file)
+        defer { try? from.close() }
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent(Names.random(8))
+        defer { try? FileManager.default.removeItem(at: temp) }
+        do {
+            var tags: [String] = [], at: Int64 = 0
+            while at < size {
+                try Task.checkCancellation()
+                guard FileManager.default.createFile(atPath: temp.path, contents: nil) else { throw CocoaError(.fileWriteUnknown) }
+                let out = try FileHandle(forWritingTo: temp)
+                var n: Int64 = 0
+                while n < piece, let d = try from.read(upToCount: Int(min(piece - n, 4 << 20))), !d.isEmpty { try out.write(contentsOf: d); n += Int64(d.count) }
+                try out.close()
+                if n == 0 { break }
+                tags.append(try await put(temp, ["partNumber": String(tags.count + 1), "uploadId": id], [:], at))
+                at += n
+            }
+            try await finish(key, id, tags: tags)
+        } catch { await abandon(key, id); throw error }
     }
 
     func remove(_ keys: [String]) async throws {

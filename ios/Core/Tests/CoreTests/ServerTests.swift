@@ -40,6 +40,16 @@ final class ServerTests: XCTestCase {
         }
     }
 
+    func testBigFile() async throws {
+        try await both { p in
+            let s = Store(p, wire: PlainWire(), device: "d", model: "m"), d = FakeSource.noise((5 << 20) * 2 + 99, 5), f = FileManager.default.temporaryDirectory.appendingPathComponent(Names.random(4))
+            try d.write(to: f)
+            try await s.send(f, to: "files/큰 파일.bin", piece: 5 << 20)
+            let back = try await s.read("files/큰 파일.bin"); XCTAssertEqual(back, d)
+            try await s.remove(["files/큰 파일.bin"])
+        }
+    }
+
     func testMany() async throws {
         try await both { p in
             let s = Store(p, wire: PlainWire(), device: "d", model: "m"), dir = "files/많이 \(Names.random(3))/"

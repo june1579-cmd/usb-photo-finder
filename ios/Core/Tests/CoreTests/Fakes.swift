@@ -27,6 +27,11 @@ final class PlainWire: Wire, @unchecked Sendable {
         moved?(Int64(d.count))
         return h
     }
+    func load(_ request: URLRequest, from file: URL, moved: (@Sendable (Int64) -> Void)?) async throws -> (Data, HTTPURLResponse) {
+        try await withCheckedThrowingContinuation { c in
+            session.uploadTask(with: request, fromFile: file) { d, h, e in if let e { c.resume(throwing: e) } else { c.resume(returning: (d ?? Data(), h as! HTTPURLResponse)) } }.resume()
+        }
+    }
 }
 
 final class PlainCarrier: Carrier, @unchecked Sendable {
@@ -75,6 +80,7 @@ final class FakeSource: Source, @unchecked Sendable {
         }
     }
     func tile(_ a: Asset) async -> Data { Data("tile:\(a.id)".utf8) }
+    func zone(_ a: Asset) async -> Int { a.zone }
 
     static func noise(_ n: Int, _ seed: UInt64) -> Data {
         var x = seed &* 0x9E3779B97F4A7C15 | 1
