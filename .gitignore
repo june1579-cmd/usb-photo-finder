@@ -11,3 +11,7 @@
 node_modules/
 settings.json
 movebox_log.txt
+ios/Core/.build/
+ios/Core/Package.resolved
+ios/build/
+ios/*.xcodeproj/
