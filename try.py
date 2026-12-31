@@ -43,26 +43,33 @@ def way(paths, init="sta", hold=0.0, pump=False, absolute=False):
         ole.CoUninitialize()
     return hex(r & 0xFFFFFFFF), round(took, 2), hex(r0 & 0xFFFFFFFF)
 
-ways = {
-    "지금 방식(STA, 바로 끝냄)": dict(),
-    "STA 뒤에 3초 기다림": dict(hold=3),
-    "STA 와 메시지 돌리기 3초": dict(hold=3, pump=True),
-    "MTA": dict(init="mta"),
-    "MTA 3초": dict(init="mta", hold=3),
-}
-for k, (name, opt) in enumerate(ways.items()):
-    for pick in (1, 3):
-        d, fs = folder(f"{k}{pick}")
+def folder_n(n, count):
+    d = rf"C:\시험 {n}\사진 모음"
+    os.makedirs(d, exist_ok=True)
+    fs = []
+    for i in range(count):
+        p = os.path.join(d, f"IMG_{i:05d}.jpg")
+        open(p, "wb").write(b"x" * 100)
+        fs.append(p)
+    return d, fs
+
+def look(d):
+    r = subprocess.run(["powershell", "-NoProfile", "-Command", "[Console]::OutputEncoding=[Text.Encoding]::UTF8; (New-Object -ComObject Shell.Application).Windows() | % { \"$($_.Document.Folder.Self.Path)|$($_.Document.SelectedItems().Count)\" }"], capture_output=True, encoding="utf-8", errors="replace")
+    return [x.split("|")[1] for x in r.stdout.strip().splitlines() if x.split("|")[0] == d]
+
+k = 0
+for gaps in ((0.0,), (0.3,), (0.7,), (1.2,), (0.4, 0.8), (0.4, 0.8, 1.2)):
+    for total, pick in ((6, 1), (6, 3), (3000, 2500)):
+        k += 1
+        d, fs = folder_n(f"b{k}", total)
         out = []
-        th = threading.Thread(target=lambda: out.append(way(fs[1:1 + pick], **opt)))
-        th.start(); th.join()
-        got = []
-        for wait in (1, 2, 4):
-            time.sleep(wait)
-            got.append([x.split(" | ")[2] if x.count(" | ") >= 2 else x for x in seen()[0] if d in x])
-        print(name, pick, out, got, flush=True)
-print(seen())
-# 같은 폴더가 이미 열려 있을 때
-d, fs = folder("01")
-print("이미 열린 폴더", way(fs[4:6]), end=" "); time.sleep(3); print([x for x in seen()[0] if d in x])
-subprocess.run(f'explorer.exe /select,"{fs[5]}"'); time.sleep(3); print("explorer /select", [x for x in seen()[0] if d in x])
+        def go():
+            out.append(way(fs[1:1 + pick]))
+            for g in gaps:
+                time.sleep(g)
+                out.append(way(fs[1:1 + pick]))
+        t = time.time()
+        th = threading.Thread(target=go); th.start(); th.join()
+        used = round(time.time() - t, 2)
+        time.sleep(1.5)
+        print("사이", gaps, "파일", total, "고름", pick, "걸린", used, [o[1] for o in out], "창마다 골라진 수", look(d), flush=True)
