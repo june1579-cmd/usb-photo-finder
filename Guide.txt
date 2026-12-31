@@ -43,6 +43,8 @@ Moving
    A connected hard drive or USB stick is chosen for you. "Choose a folder" lets you use any folder.
 3. Everything not moved yet is already selected. Click "Move to drive D:".
 
+   The newest come first. Use the "Newest first" box to see the oldest, largest or smallest first, or by name.
+
    To move only some of it, choose first.
    - Period: drag across the bars, or click This month, Last 3 months and so on.
    - Type: Photos or Videos.
@@ -58,6 +60,8 @@ Moving
    A photo edited on an iPhone is saved as the original plus an "_edited" copy.
 
 If the cable comes out, plug it in again and MoveBox continues.
+You can also stop halfway and carry on another way. Start on the PC and finish with the iPhone app, or the other way round:
+what is already there is skipped, only the rest is brought over, and nothing is stored twice.
 The drive remembers what has been moved, so next time only new photos are offered.
 
 
@@ -76,6 +80,32 @@ Click "Delete from iPhone" (or Galaxy) after moving, or open Moved and choose wh
 Try it with two or three photos first.
 
 
+Seeing every file on the drive
+------------------------------
+Click "All files" at the top to see every file on the chosen drive:
+what you moved from phones as well as everything that was there before.
+- Kinds: photos, videos, documents, music and other, each with its number.
+- Where: only what was moved from phones, or only everything else.
+- Sort by date, name, size or kind. Click the word next to it to reverse the order.
+- "By folder" lets you go into folders. You can also search by name.
+- Click to select, double-click to open. A file that could be a program is not opened; its folder is shown instead.
+Nothing on the drive is deleted or changed on this screen.
+On the Windows drive only your Pictures folder is shown. Hidden files and full iPhone backups are left out.
+
+
+Sending from the PC to the iPhone
+---------------------------------
+The iPhone app has to be connected first. (See "iPhone app" below.)
+1. In "All files", select what to send and click "Send to iPhone".
+   For something elsewhere on the PC, use "Choose from this PC".
+2. Open MoveBox on the iPhone and it is received right away. Keep the app open until it is finished.
+- Photos and videos go into the Photos app, at the date they were taken, so scroll up for old ones.
+- Formats Photos does not accept, and all other files, go to the Files app > On My iPhone > MoveBox.
+- The originals on the drive stay. This adds a copy; it does not move them.
+- Photos sent from the PC are already on the PC, so the app does not keep them again.
+  If you later delete the original on the PC, the photo is only on the iPhone.
+
+
 iPhone app (use your drive like iCloud)
 ---------------------------------------
 Click "iPhone app" at the top, then "Turn on". The MoveBox app on your iPhone can now use the drive you chose.
@@ -86,12 +116,27 @@ Click "iPhone app" at the top, then "Turn on". The MoveBox app on your iPhone ca
 2. Scan the QR code with My PC in the iPhone app. One iPhone can use a code once, within 10 minutes.
 3. On the iPhone, allow the local network, and choose Allow Full Access for photos.
 
+[Which way it goes]
+- Cable: with the iPhone plugged into this PC and the app open, the cable is used. This is the fastest. The Keep tab says "Cable".
+  The slower of the cable and the drive sets the speed. If you close the app or the screen turns off, it continues over Wi-Fi.
+- Same Wi-Fi: connects by itself when both are on the same router, and continues whenever iOS allows it after you close the app.
+- Elsewhere: with "Use away from home" on, it also works on other Wi-Fi networks.
+- Cellular data: not used. Photos, contacts and calendars wait for Wi-Fi or a cable.
+  To use it, turn on "Use cellular data" in the app's settings. "Keep everything now" asks whether to use it just this once.
+  Things you tap yourself, such as opening a photo or adding a file, also work over cellular.
+While the PC is moving photos over the cable, the app waits and then keeps only what is left.
+
 [What the app does]
 - Photos and videos: keeps originals automatically and shows them by date and album.
+  Spread two fingers for larger pictures and pinch for smaller ones, from one to ten in a row.
+  The three dots at the top right choose the kind (photos, videos, Live Photos, favorites) and the order.
   They go into the same "iPhone Photos" folder, with the same names, as when you use the cable,
   so nothing is stored twice, and photos moved by cable appear in the app as well.
 - Free up space: reads each file back from the drive and deletes only photos that match the originals.
-- Files: this is the "MoveBox \ Files" folder. What you put in on the PC shows up on the iPhone, and the other way round.
+- Files > Drive: every file on this drive, by kind, in any order, or folder by folder.
+  Photos and videos open right away; documents and music are downloaded first. Use Select to save several to the iPhone.
+  The app cannot delete or change the other files on the drive.
+- Files > My files: this is the "MoveBox \ Files" folder. What you put in on the PC shows up on the iPhone, and the other way round.
   You can also make a link for someone else.
 - Contacts, calendars and reminders: kept daily. Bring back what was deleted or changed.
 - Full iPhone backup: keeps everything, including settings and app data. It starts once you enter the passcode on the iPhone.
@@ -125,6 +170,9 @@ Troubleshooting
   If it says to plug the cable in again, do that and delete once more. Delete the rest in the Photos app on the iPhone.
 - The app says the code was already used or has expired: click "Add an iPhone" for a new one. Each code works only once.
   If the PC says the app is an older version, install MoveBox.ipa again as described in "iPhone app setup.txt", then scan.
+- The cable is in but the app says "Same Wi-Fi": check that Apple Devices is open on the PC, unlock the iPhone
+  and keep MoveBox open. It changes to "Cable" within a few seconds.
+- Something sent from the PC does not appear: keep MoveBox open on the iPhone. On cellular only, it waits for Wi-Fi.
 - The iPhone app cannot find the PC: check that both are on the same router and that iPhone app is turned on.
   If the page shows Allow, click it to open the firewall. On the iPhone, check Settings > Apps > MoveBox > Local Network.
   Guest Wi-Fi often keeps devices from reaching each other.

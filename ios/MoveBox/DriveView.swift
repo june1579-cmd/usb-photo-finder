@@ -249,11 +249,11 @@ struct DriveView: View {
 
     private func open(_ f: DriveFile, _ i: Int) {
         if f.shows { viewing = At(index: i) } else if f.k == "etc" { asked = f } else { // 문서와 음악은 받아서 바로 연다
-            run { look = try await Fetch.named(spot, [f]) { n in say(t("받는 중", "Downloading"), n, f.n) }.first }
+            run { look = try await Fetch.named(spot, [f]) { n in Task { @MainActor in say(t("받는 중", "Downloading"), n, f.n) } }.first }
         }
     }
 
-    private func say(_ what: String, _ n: Int64, _ all: Int64) { Task { @MainActor in if doing != nil { doing = what + " \(Int(min(100, n * 100 / max(1, all))))%" } } }
+    private func say(_ what: String, _ n: Int64, _ all: Int64) { if doing != nil { doing = what + " \(Int(min(100, n * 100 / max(1, all))))%" } }
 
     private func run(_ f: @escaping () async throws -> Void) {
         guard work == nil else { return }
@@ -263,12 +263,12 @@ struct DriveView: View {
 
     private func send(_ list: [DriveFile]) {
         let all = list.reduce(0) { $0 + $1.n }
-        run { share = Sharing(items: try await Fetch.named(spot, list) { n in say(t("받는 중", "Downloading"), n, all) }); choosing = false }
+        run { share = Sharing(items: try await Fetch.named(spot, list) { n in Task { @MainActor in say(t("받는 중", "Downloading"), n, all) } }); choosing = false }
     }
 
     private func save(_ list: [DriveFile]) {
         let all = list.reduce(0) { $0 + $1.n }
-        run { let r = try await Fetch.save(spot, list) { n in say(t("아이폰에 넣는 중", "Saving"), n, all) }; choosing = false; m.say(t("아이폰에 저장했습니다", "Saved to this iPhone"), r) }
+        run { let r = try await Fetch.save(spot, list) { n in Task { @MainActor in say(t("아이폰에 넣는 중", "Saving"), n, all) } }; choosing = false; m.say(t("아이폰에 저장했습니다", "Saved to this iPhone"), r) }
     }
 }
 
@@ -390,7 +390,7 @@ final class DriveController: UICollectionViewController {
     private var turn = -1
     private var per = 0
     private let bubble = UILabel()           // 넘기는 동안 어디쯤인지 알려 준다
-    private var hush: DispatchWorkItem?
+    private var hush: Task<Void, Never>?
 
     init() { super.init(collectionViewLayout: flow) }
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
@@ -521,9 +521,10 @@ final class DriveController: UICollectionViewController {
         bubble.frame = CGRect(x: ((view.bounds.width - s.width - 24) / 2).rounded(), y: view.safeAreaInsets.top + 10, width: s.width + 24, height: 32)
         if bubble.alpha == 0 { UIView.animate(withDuration: 0.15) { self.bubble.alpha = 1 } }
         hush?.cancel()
-        let h = DispatchWorkItem { [weak self] in UIView.animate(withDuration: 0.25) { self?.bubble.alpha = 0 } }
-        hush = h
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9, execute: h)
+        hush = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(900))
+            if !Task.isCancelled { UIView.animate(withDuration: 0.25) { self?.bubble.alpha = 0 } }
+        }
     }
 }
 

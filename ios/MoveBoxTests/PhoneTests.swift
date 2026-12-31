@@ -171,7 +171,7 @@ final class PhoneTests: XCTestCase {
         let a = try await Put.photo([try piece("여름 바다.JPG")]).first; XCTAssertEqual(a?.creationDate?.ms, 1_563_085_810_000) // 2019-07-14 15:30:10 +09:00
         let b = try await Put.photo([try piece("안내 그림.png")]).first; XCTAssertEqual(b?.creationDate?.ms, 1_700_000_000_000)
         let c = try await Put.photo([try piece("강습 영상.mp4", video: true)]).first; XCTAssertEqual(c?.mediaType, .video); XCTAssertEqual(c?.creationDate?.ms, 1_722_560_400_000) // 2024-08-02 01:00 UTC
-        let d = try await Put.photo([try piece("20250503_101500_IMG_9001.JPG")]).first; XCTAssertEqual(d.map { PHAssetResource.assetResources(for: $0).first?.originalFilename }, "IMG_9001.JPG")
+        let d = try await Put.photo([try piece("20250503_101500_IMG_9001.JPG")]).first; XCTAssertEqual(d.flatMap { PHAssetResource.assetResources(for: $0).first?.originalFilename }, "IMG_9001.JPG")
         do { _ = try await Put.photo([try piece("옛 영상.avi", video: true)]); XCTFail("사진 앱이 받을 수 없는 것") } catch {}
         // 짝이 맞는 것은 라이브 포토로, 짝이 아닌 것은 따로
         let live = try await LiveMaker.make(in: FileManager.default.temporaryDirectory, name: "IMG_3100", when: Date(timeIntervalSince1970: 1_798_200_000))

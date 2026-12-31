@@ -59,10 +59,10 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with: { name: "logs-${{ matrix.os }}", path: "ios/build/out/logs\nios/build/out/shots", retention-days: 5 }
-  next: # 새 iOS(27)의 가상 아이폰에서 같은 시험을 한다. 화면 시험은 위의 build 가 만든 앱으로 한다(내 아이폰에 들어가는 것과 같은 Xcode)
+  next: # 새 iOS(27)의 가상 아이폰에서 같은 시험을 한다. 여기서 만든 앱으로 먼저 하고, 위의 build 가 만든 앱(내 아이폰에 들어가는 것과 같은 Xcode)이 오면 그것으로 한 번 더 한다
     needs: tools
     runs-on: xcode-27
-    timeout-minutes: 90
+    timeout-minutes: 120
     permissions: { contents: read, actions: read }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -72,18 +72,19 @@ jobs:
         run: |
           command -v xcodegen > /dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet xcodegen
           (cd ios && xcodegen generate --quiet)
-          sw_vers; xcodebuild -version; xcrun simctl list runtimes | grep iOS
+          sw_vers; ls -d /Applications/Xcode*; xcodebuild -version; xcrun simctl list runtimes | grep iOS
       - name: 만들기
         run: bash ios/ci.sh build-tests
-      - name: 앱 받기
-        env: { GH_TOKEN: "${{ github.token }}" }
-        run: for i in $(seq 1 60); do gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n app -D given 2>/dev/null && break; sleep 30; done; ls -lh given/app.tar
       - name: 가상 아이폰에서 시험
-        env: { GIVEN: "${{ github.workspace }}/given/app.tar" }
         run: bash ios/ci.sh test
+      - name: 내보낼 앱과 같은 Xcode 로 만든 앱으로 화면 시험
+        env: { GH_TOKEN: "${{ github.token }}", GIVEN: "${{ github.workspace }}/given/app.tar" }
+        run: |
+          for i in $(seq 1 20); do gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n app -D given 2>/dev/null && break; sleep 30; done
+          if [ -f "$GIVEN" ]; then mv ios/build/out/shots ios/build/out/shots-own; bash ios/ci.sh test; else echo "::warning::Xcode 26 으로 만든 앱이 오지 않아 이 시험은 하지 못함"; fi
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with: { name: logs-next, path: "ios/build/out/logs\nios/build/out/shots", retention-days: 5 }
+        with: { name: logs-next, path: "ios/build/out/logs\nios/build/out/shots\nios/build/out/shots-own", retention-days: 5 }
   release: # 시험을 모두 지난 것만, movebox 갈래에서만 올린다
     needs: [build, next]
     if: github.ref == 'refs/heads/movebox'

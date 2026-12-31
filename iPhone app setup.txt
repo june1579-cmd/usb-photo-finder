@@ -40,6 +40,7 @@ You need
 2) In the app, choose My PC and scan the QR code. Allow the local network, and choose Allow Full Access for photos.
    If you scan with the Camera app instead, MoveBox first asks "Connect to this PC?".
    Tap Cancel if you see that question without having just scanned your own PC. It could be a link to someone else's PC.
+   The iPhone has to be on the same router as the PC, or plugged into it with the cable.
 
 [Hugging Face]
 1) Choose Hugging Face in the app and enter your bucket as account/bucket.
@@ -69,8 +70,10 @@ Troubleshooting
 - "Failed to enable Wi-Fi debugging ... MissingValue" when you pick the iPhone: this appears when the iPhone has no passcode.
   Turn one on in Settings > Face ID & Passcode, plug the cable in again, choose Refresh Devices and pick the iPhone again.
   If a passcode is already on, restart the iPhone, unlock it once and try again.
+- The error window links to GitHub: do not follow comments there that tell you to paste something into PowerShell or a command window.
+  Malware is being spread that way, posing as help. Installing MoveBox needs no such command.
 - "Untrusted Developer": do step 1) of part 2.
 - The app cannot find the PC: both have to be on the same router. Guest Wi-Fi often keeps devices apart.
   Check Settings > Apps > MoveBox > Local Network on the iPhone.
-- It is slow when the screen is off: iOS gives apps in the background only short turns. For the first time, leave the app open while charging.
+- It is slow when the screen is off: iOS gives apps in the background only short turns. For the first time, plug the iPhone into the PC and leave the app open.
   After that only new photos are sent, which is quick.

@@ -452,7 +452,7 @@ final class Model {
             if x.moving != s.held { s.held = x.moving; if !x.moving { await s.refresh(); await scan() } } else if slowly, s.status.trouble != nil || x.away { await mend(s) }
             if x.indexed != s.counted, !(s.status.running && s.status.left > 0) { s.counted = x.indexed; await s.reread() }
             if x.inbox > 0 { inbox.open(s) } else { inbox.none(s) }
-        } catch Trouble.missing { s.old = true } catch { await s.refresh(); await scan() }
+        } catch Trouble.missing { s.old = true } catch { if !Task.isCancelled { await s.refresh(); await scan() } }
     }
 
     private func mend(_ s: Spot) async {
