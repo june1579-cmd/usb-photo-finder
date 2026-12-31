@@ -1,0 +1,358 @@
+"""화면을 실제로 눌러 가며 처음부터 끝까지 해 본다.
+
+  리눅스: python e2e.py <시험 드라이브 폴더> <그림 넣을 폴더>            서버를 직접 켜고 크롬으로 연다
+  윈도우: python e2e.py --exe SortBox.exe D: E: <그림 넣을 폴더>        SortBox.exe 창에 붙는다
+
+가장 중요한 약속은 '어떤 일을 시켜도 파일이 사라지지 않는다'라서, 일을 하나 마칠 때마다 모든 파일의 내용을 다시 세어 본다.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from collections import Counter
+
+from playwright.sync_api import sync_playwright
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+WIN = "--exe" in sys.argv
+args = [a for a in sys.argv[1:] if a != "--exe"]
+if WIN:
+    EXE, D, E, OUT = os.path.abspath(args[0]), args[1] + "\\", args[2] + "\\", args[3]
+else:
+    LIB, OUT = args[0], args[1]
+    D, E = os.path.join(LIB, "D"), os.path.join(LIB, "E")
+os.makedirs(OUT, exist_ok=True)
+fails: list[str] = []
+BIG = 50 << 20
+
+
+def content(root: str) -> Counter:
+    """폴더 안 모든 파일의 내용. 큰 파일은 앞뒤만 본다."""
+    c: Counter = Counter()
+    for d, _, fs in os.walk(root):
+        if "$RECYCLE" in d or "System Volume" in d:
+            continue
+        for n in fs:
+            p = os.path.join(d, n)
+            size = os.path.getsize(p)
+            h = hashlib.sha256()
+            with open(p, "rb") as f:
+                h.update(f.read(BIG))
+                if size > BIG:
+                    f.seek(-(1 << 20), 2)
+                    h.update(f.read())
+            c[(size, h.hexdigest())] += 1
+    return c
+
+
+def names(root: str) -> set[str]:
+    return {os.path.relpath(os.path.join(d, n), root).replace("\\", "/") for d, _, fs in os.walk(root) if "$RECYCLE" not in d and "System Volume" not in d for n in fs}
+
+
+def ok(what: str, good, extra=""):
+    print(("  맞음  " if good else "  틀림  ") + what + (f"  [{extra}]" if extra != "" else ""), flush=True)
+    if not good:
+        fails.append(f"{what} {extra}")
+
+
+class Screen:
+    def __init__(self, page):
+        self.g, self.err, self.no = page, [], 0
+        page.on("pageerror", lambda e: self.err.append(str(e)))
+        page.on("response", lambda r: self.err.append(f"{r.status} {r.url}") if r.status >= 400 and "/t/" not in r.url else None)
+
+    def shot(self, name: str):
+        self.no += 1
+        self.g.screenshot(path=os.path.join(OUT, f"{self.no:02d}_{name}.png"))
+
+    def js(self, s: str, *a):
+        return self.g.evaluate(s, *a)
+
+    def wait(self, ms=300):
+        self.g.wait_for_timeout(ms)
+
+    def go(self, to: str, ms=700):
+        self.js("h => go(h)", to)
+        self.wait(ms)
+
+    def tap(self, sel: str, ms=350):
+        self.g.click(sel, timeout=8000)
+        self.wait(ms)
+
+    def until(self, js: str, sec=120):
+        t = time.time()
+        while time.time() - t < sec:
+            if self.js(js):
+                return True
+            self.wait(150)
+        return False
+
+    def job(self, sec=300) -> str:
+        """하던 일이 끝날 때까지 기다렸다가 결과 글을 돌려준다"""
+        self.until("!document.querySelector('#job').hidden && !!document.querySelector('[data-do=jobEnd]')", sec)
+        t = self.g.inner_text("#job")
+        return re.sub(r"\s+", " ", t)
+
+    def rest(self):
+        """분석이 다 끝나고 화면에도 반영될 때까지"""
+        self.until("App.s.look.total && App.s.look.done >= App.s.look.total && !App.s.scan.phase", 400)
+        self.wait(2500)
+
+    def tabs(self) -> list[str]:
+        return [x.strip() for x in self.g.locator("#tabs strong").all_inner_texts()]
+
+
+def run(s: Screen):
+    g = s.g
+    all0 = content(D) + content(E)
+    d0, e0 = names(D), names(E)
+
+    print("처음 열었을 때")
+    s.until("document.body.dataset.view === 'setup' && !!document.querySelector('[name=p]')")
+    s.shot("처음")
+    ok("외장하드 두 개가 보인다", g.locator(".pickers label", has_text="외장하드").count() >= 2, g.locator(".pickers label").count())
+    letter = args[1] if WIN else "D:"
+    g.locator(".pickers label", has_text=letter).first.locator("input").check()
+    s.tap("[data-do=begin]", 600)
+    s.shot("훑는중")
+    s.rest()
+    s.shot("분류")
+    t = s.tabs()
+    ok("52개를 찾았다", t[0] == "52", t)
+    ok("제자리 밖 18개", t[1] == "18", t)
+    ok("지울 후보 18개", t[3] == "18", t)
+
+    print("분류")
+    g.click(".faces .name.link")
+    s.wait()
+    g.fill("[name=name]", "아일린")
+    g.keyboard.press("Enter")
+    s.wait(900)
+    ok("이름이 붙었다", g.inner_text(".faces .name") == "아일린")
+    s.tap(".faces .pic", 700)
+    ok("그 사람 사진 4장", s.js("Views.list.d.n") == 4, s.js("Views.list.d.n"))
+    s.go("list/find:" + "%ED%99%94%EB%A9%B4")
+    n = s.js("Views.list.d.n")
+    ok("'화면' 으로 찾으면 캡처가 나온다", n >= 4, n)
+    s.go("list/all")
+    s.shot("시간순")
+    first = s.js("Views.list.d.ids[1]")
+    g.hover(".cell >> nth=1")
+    g.click(".cell >> nth=1 >> .dot")
+    g.click(".cell >> nth=4", modifiers=["Shift"])
+    s.wait()
+    ok("Shift 로 네 장을 골랐다", s.js("Views.list.grid.on.size") == 4)
+    s.shot("고름")
+    s.tap("[data-do=markPick]", 600)
+    ok("표시한 것이 늘었다", s.js("App.s.marks.n") == 7, s.js("App.s.marks.n"))
+    g.keyboard.press("Control+a")
+    s.wait()
+    g.click("[data-do=pickMore]")
+    g.click("#menu button >> nth=0")
+    s.wait(700)
+    ok("모두 풀면 0개", s.js("App.s.marks.n") == 0, s.js("App.s.marks.n"))
+    s.tap(".cell >> nth=0", 900)
+    s.shot("크게")
+    g.keyboard.press("ArrowRight")
+    s.wait(500)
+    ok("오른쪽 글쇠로 다음 사진", s.js("Viewer.x.id") == first)
+    i = s.js("Viewer.d.d.findIndex(x => x > 0)")
+    s.js("i => { Viewer.i = i; return Viewer.draw() }", i)
+    s.wait(1500)
+    ok("영상이 재생된다", s.js("(() => { const v = document.querySelector('#view video'); return !!v && v.readyState >= 2 && v.duration > 1 })()"))
+    s.shot("영상")
+    g.keyboard.press("Escape")
+    s.wait()
+
+    print("정렬")
+    s.go("sort")
+    s.shot("정렬")
+    s.go("sort/doubt")
+    s.shot("날짜확인")
+    ok("날짜 모르는 파일 3개", g.locator("[data-do=accept]").count() == 3)
+    g.locator("tr", has_text="DSC_0419").locator("[data-do=accept]").click()
+    s.wait(900)
+    ok("하나를 정하면 2개 남는다", g.locator("[data-do=accept]").count() == 2)
+    s.go("sort")
+    s.tap("[data-do=sortRun]")
+    s.shot("정렬확인")
+    s.tap("dialog button.main:visible")
+    r = s.job()
+    s.shot("정렬끝")
+    ok("14개를 옮겼다", "14개를 옮겼습니다" in r, r)
+    ok("파일이 하나도 사라지지 않았다", content(D) + content(E) == all0)
+    d1 = names(D)
+    ok("날짜 폴더에 들어갔다", {"사진 정리/2025-10/IMG_1188.HEIC", "사진 정리/2025-10/IMG_1188.MOV", "사진 정리/2025-10/IMG_1188.AAE", "사진 정리/2021-05/DSC_0419.JPG", "사진 정리/2019-08/00012.MTS"} <= d1, sorted(d1 - d0)[:4])
+    ok("이름 지은 폴더는 그대로", "제주 여행/IMG_0777.JPG" in d1)
+    s.tap("[data-do=jobEnd]", 1200)
+    s.tap("[data-do=undo]")
+    s.tap("dialog button.main:visible")
+    r = s.job()
+    ok("14개를 되돌렸다", "14개를 원래 자리로" in r, r)
+    s.tap("[data-do=jobEnd]", 1200)
+    ok("모든 이름이 처음과 같다", names(D) == d0, sorted(names(D) ^ d0)[:4])
+    ok("파일이 하나도 사라지지 않았다", content(D) + content(E) == all0)
+
+    print("보관")
+    s.go("keep")
+    s.tap("#tools [data-do=backup]")
+    s.shot("백업고르기")
+    s.tap("dialog button.main:visible")
+    r = s.job()
+    ok("백업에 없는 21개를 찾았다", "21개" in r, r)
+    s.tap("[data-do=jobEnd]", 1200)
+    s.shot("보관")
+    s.tap("[data-do=keepRun]", 400)
+    s.shot("복사중")
+    r = s.job(600)
+    ok("21개를 복사하고 대조했다", "21개를 복사" in r, r)
+    s.shot("복사끝")
+    s.tap("[data-do=jobEnd]", 1500)
+    ok("이제 빠진 것이 없다", s.tabs()[2] == "0", s.tabs())
+    now = content(D) + content(E)
+    ok("원본은 그대로, 백업만 늘었다", names(D) == d0 and not all0 - now and e0 <= names(E), len(names(E) - e0))
+    e1 = content(E)
+    left = [k[0] for k in content(D) if k not in e1]
+    ok("사진과 영상은 모두 백업에 있다(사진이 아닌 메모만 남음)", left == [16], left)
+    all0 = now
+    e0 = names(E)
+
+    print("제거")
+    s.go("cut/exact")
+    s.rest()
+    s.go("cut/exact")
+    s.shot("똑같은파일")
+    dele = g.locator(".group").first.locator(".card.del .shot")
+    ok("모두 풀었던 표시는 풀린 채로", dele.count() == 0, dele.count())
+    s.tap("[data-do=cutMore]")
+    s.tap("#menu button >> nth=0", 900)
+    ok("똑같은 파일 3개 표시", s.js("App.s.marks.n") == 3, s.js("App.s.marks.n"))
+    g.locator(".group").first.locator(".card.keep .shot").click()
+    s.wait(600)
+    ok("남길 것을 누르면 서로 바뀐다", s.js("App.s.marks.n") == 3 and g.locator(".group").first.locator(".card.keep").count() == 1, s.js("App.s.marks.n"))
+    g.locator(".group").first.locator(".card.keep .shot").click()
+    s.wait(600)
+    for k in ("near", "burst", "dark", "big", "old"):
+        s.go("cut/" + k)
+        s.shot("제거_" + k)
+    s.go("review/near")
+    s.wait(700)
+    s.shot("한장씩")
+    g.keyboard.press("ArrowLeft")
+    s.wait(500)
+    g.keyboard.press("ArrowRight")
+    s.wait(500)
+    g.keyboard.press("ArrowUp")
+    s.wait(500)
+    s.shot("한장씩_바꿈")
+    g.keyboard.press("ArrowUp")
+    s.wait(500)
+    g.keyboard.press("ArrowLeft")
+    s.wait(600)
+    s.shot("한장씩_끝")
+    g.keyboard.press("Escape")
+    s.wait(700)
+    ok("한 장씩 고르기로 두 개 더", s.js("App.s.marks.n") == 5, s.js("App.s.marks.n"))
+    s.go("cut/big")
+    g.locator("[data-do=mark]").first.click()
+    s.wait(500)
+    ok("큰 영상도 표시된다", s.js("App.s.marks.n") == 6)
+    s.tap("[data-do=folders]", 700)
+    s.shot("폴더목록")
+    ok("지울 것이 든 폴더 목록", g.locator("dialog tbody tr").count() >= 3, g.locator("dialog tbody tr").count())
+    s.tap("dialog button[value=gather]", 300)
+    r = s.job()
+    s.shot("모음")
+    ok("6개를 한 폴더로 모았다", "6개를 모았습니다" in r, r)
+    ok("모으기만 하고 지우지 않았다", content(D) + content(E) == all0)
+    box = "지울 것 모음 (소트박스)"
+    ok("모은 폴더에 들어 있다", sum(1 for x in names(D) if x.startswith(box + "/")) >= 6, sorted(x for x in names(D) if x.startswith(box))[:3])
+    s.tap("[data-do=jobEnd]", 1500)
+    s.go("cut/exact")
+    s.tap("[data-do=undo][data-kind=gather]")
+    s.tap("dialog button.main:visible")
+    r = s.job()
+    ok("모으기를 되돌렸다", "6개를 원래" in r, r)
+    s.tap("[data-do=jobEnd]", 1500)
+    ok("이름과 내용이 모두 처음과 같다", names(D) == d0 and names(E) == e0 and content(D) + content(E) == all0, sorted(names(D) ^ d0)[:3])
+
+    print("사진 한 장으로 찾기")
+    s.go("all")
+    s.tap("[data-do=photo]")
+    g.set_input_files("#file", os.path.join(HERE, "pics", "food1.jpg"))
+    s.wait(600)
+    s.until("Views.search.s && !Views.search.s.run", 60)
+    s.wait(400)
+    n = s.js("Views.search.s.same.length")
+    ok("음식 사진과 그 사본을 찾았다", n >= 2, n)
+    s.shot("찾기")
+
+    print("설정")
+    s.tap("[data-do=settings]", 500)
+    s.shot("설정")
+    s.tap("[data-theme-pick=night]")
+    ok("색상이 바뀐다", s.js("document.documentElement.dataset.theme") == "night")
+    s.tap("[data-theme-pick=sea]")
+    g.keyboard.press("Escape")
+    s.wait()
+    ok("화면 오류 없음", not s.err, s.err[:4])
+
+
+def main() -> int:
+    with sync_playwright() as p:
+        if WIN:
+            shutil.rmtree(os.path.join(os.environ["LOCALAPPDATA"], "SortBox"), ignore_errors=True)
+            env = {**os.environ, "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": "--remote-debugging-port=9334"}
+            t = time.time()
+            proc = subprocess.Popen([EXE], env=env)
+            b = None
+            while time.time() - t < 300:
+                try:
+                    b = p.chromium.connect_over_cdp("http://127.0.0.1:9334")
+                    page = next((x for c in b.contexts for x in c.pages if "/?k=" in x.url or "127.0.0.1" in x.url), None)
+                    if page:
+                        break
+                    b.close()
+                except Exception:
+                    pass
+                time.sleep(1)
+            else:
+                print("창이 열리지 않았습니다")
+                return 1
+            print(f"창이 열리기까지 {time.time() - t:.1f}초")
+        else:
+            data = os.path.join(OUT, "data")
+            shutil.rmtree(data, ignore_errors=True)
+            drives = [{"letter": "C:", "root": LIB + "/C", "system": True}, {"letter": "D:", "root": D, "external": True}, {"letter": "E:", "root": E, "external": True}]
+            env = {**os.environ, "SORTBOX_DATA": data, "SORTBOX_DRIVES": json.dumps(drives), "SORTBOX_DESKTOP": OUT}
+            proc = subprocess.Popen([sys.executable, os.path.join(HERE, "..", "app", "run.py")], env=env, stdout=subprocess.PIPE, text=True)
+            url = proc.stdout.readline().strip()
+            b = p.chromium.launch(executable_path=os.environ.get("CHROME", "/usr/bin/google-chrome"), args=["--no-sandbox"])
+            page = b.new_page(viewport={"width": 1280, "height": 800})
+        s = Screen(page)
+        if not WIN:
+            page.goto(url)
+        try:
+            run(s)
+        except Exception as e:
+            s.shot("멈춘곳")
+            fails.append(f"중간에 멈춤: {e}")
+            print("  틀림  중간에 멈춤:", str(e)[:600])
+        finally:
+            if not WIN:
+                b.close()
+                proc.terminate()
+    print(f"\n틀린 것 {len(fails)}개" if fails else "\n모두 맞음")
+    for f in fails:
+        print(" -", f)
+    return 1 if fails else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

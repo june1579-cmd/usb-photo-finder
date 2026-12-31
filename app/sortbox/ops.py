@@ -162,8 +162,8 @@ class Ops:
             return "똑같은 파일이 이미 있음"
         db = self.db
         with db.lock:
-            ids = [db.c.execute("INSERT INTO moves (batch, vol, src, dst, size) VALUES (?,?,?,?,?)", (batch, vid, rel, f"{goal}/{n}", size)).lastrowid
-                   for (_, rel, size), n in zip(parts, names)]
+            ids = [db.c.execute("INSERT INTO moves (batch, vol, src, dst, size, main) VALUES (?,?,?,?,?,?)", (batch, vid, rel, f"{goal}/{n}", size, int(k == 0))).lastrowid
+                   for k, ((_, rel, size), n) in enumerate(zip(parts, names))]
             db.c.commit()
         went = []
         try:
@@ -211,7 +211,7 @@ class Ops:
         room = next((x.free for x in v if x.id == vid), 0)
         if job.all_bytes > room - (200 << 20):
             raise Stop(f"정리할 곳에 자리가 모자랍니다. {size_text(job.all_bytes)}가 필요한데 {size_text(room)} 남아 있습니다")
-        batch = self._batch("sort", f"{job.total:,}개를 {vols.show(vid, base)}(으)로")
+        batch = self._batch("sort", f"{job.total:,}개 → {vols.show(vid, base)}")
         made: list[str] = []
         moved = copied = 0
         for f, goal in items:
@@ -248,21 +248,21 @@ class Ops:
         self.db.run("UPDATE batches SET csv=?, title=title WHERE id=?", ("\n".join([path, *made]), batch))
 
     def last_batch(self, kind: str) -> dict | None:
-        r = self.db.one("SELECT b.id, b.title, b.at, COUNT(m.id) FROM batches b JOIN moves m ON m.batch=b.id AND m.state=1 WHERE b.kind=? AND b.undone=0 GROUP BY b.id ORDER BY b.id DESC", (kind,))
+        r = self.db.one("SELECT b.id, b.title, b.at, SUM(m.main) FROM batches b JOIN moves m ON m.batch=b.id AND m.state=1 WHERE b.kind=? AND b.undone=0 GROUP BY b.id ORDER BY b.id DESC", (kind,))
         return {"id": r[0], "title": r[1], "at": r[2], "n": r[3]} if r else None
 
     def undo_run(self, job: Job, batch: int):
         """옮긴 것을 원래 자리로. 원래 자리에 다른 파일이 생겼으면 그대로 둔다."""
         db = self.db
-        rows = db.q("SELECT id, vol, src, dst, size FROM moves WHERE batch=? AND state=1 ORDER BY id DESC", (batch,))
-        job.total = len(rows)
+        rows = db.q("SELECT id, vol, src, dst, main FROM moves WHERE batch=? AND state=1 ORDER BY id DESC", (batch,))
+        job.total = sum(r[4] for r in rows)
         kind = (db.one("SELECT kind FROM batches WHERE id=?", (batch,)) or [""])[0]
         made: list[str] = []
         back = 0
-        for i, vid, src, dst, size in rows:
+        for i, vid, src, dst, one in rows:
             if job.stop:
                 break
-            job.done += 1
+            job.done += one
             a, b = vols.full(vid, src), vols.full(vid, dst)
             if not a:
                 raise Stop("드라이브가 연결되어 있지 않습니다")
@@ -279,7 +279,7 @@ class Ops:
             except OSError as e:
                 job.skip(name, reason(e))
                 continue
-            back += 1
+            back += one
             db.run("UPDATE moves SET state=2 WHERE id=?", (i,))
             r = db.one("SELECT id FROM files WHERE vol=? AND rel=?", (vid, src if kind == "gather" else dst))
             if r and kind == "gather":
@@ -428,6 +428,24 @@ class Ops:
             job.done += 1
         self.brain.now("keep")
         job.result = {"copied": n, "left": len(self.brain.missing)}
+
+    def copyout_run(self, job: Job, fs: list[F], vid: str, goal: str):
+        job.total, job.all_bytes = len(fs), sum(f.bytes for f in fs)
+        v = next((x for x in vols.volumes(True) if x.id == vid), None)
+        if not v or job.all_bytes > v.free - (100 << 20):
+            raise Stop("고른 드라이브에 자리가 모자랍니다" if v else "드라이브가 연결되어 있지 않습니다")
+        n = 0
+        for f in fs:
+            if job.stop:
+                break
+            job.now = f.name
+            why = self._copy(job, f, vid, goal, [])
+            if why:
+                job.skip(vols.show(f.vol, f.rel), why)
+            n += not why
+            job.done += 1
+        job.result = {"copied": n, "path": vols.show(vid, goal), "vol": vid, "rel": goal}
+        self.engine.want("scan")
 
     # ------------------------------------------------------------ 제거: 모으기와 탐색기
     def marked(self) -> tuple[list[F], list[F]]:

@@ -84,8 +84,8 @@ class Drive:
                 c.metadata.update({"com.apple.quicktime.make": "Apple", "com.apple.quicktime.model": "iPhone 15 Pro",
                                    "com.apple.quicktime.creationdate": when.strftime("%Y-%m-%dT%H:%M:%S+0900")})
             c.metadata["creation_time"] = (when.astimezone().astimezone(tz=__import__("datetime").timezone.utc)).strftime("%Y-%m-%dT%H:%M:%S.000000Z")
-            s = c.add_stream("mpeg4", rate=fps)
-            s.width, s.height, s.pix_fmt = *size, "yuv420p"
+            s = c.add_stream("libx264", rate=fps, options={"preset": "ultrafast"})
+            s.width, s.height = size
             n = max(1, int(seconds * fps))
             for i in range(n):
                 im = pic(names[min(len(names) - 1, i * len(names) // n)], 700).resize(size)

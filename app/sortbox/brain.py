@@ -361,12 +361,15 @@ class Brain:
         for f in self.files:
             if root and f.root != root:
                 continue
-            k = self.sort_of(f) if by == "kind" else str(ymd(f.taken).year) + "년" if by == "year" else vols.show(f.vol, "/".join(f.dir.split("/")[:2]))
+            k = self.use_of(f, by)
             x = g.setdefault(k, [0, 0, 0])
             x[0] += 1
             x[1] += f.bytes
             x[2] += f.k
         return sorted(({"name": k, "n": v[0], "size": v[1], "video": v[2] * 2 > v[0]} for k, v in g.items()), key=lambda d: -d["size"])
+
+    def use_of(self, f, by: str) -> str:
+        return self.sort_of(f) if by == "kind" else str(ymd(f.taken).year) + "년" if by == "year" else vols.show(f.vol, "/".join(f.dir.split("/")[:2]))
 
     @staticmethod
     def sort_of(f) -> str:
@@ -441,13 +444,13 @@ class Brain:
         if kind == "old":
             edge = time.time() - self.db.get("old_years", 1) * 365.25 * 86400
             return [f for f in pool if not f.k and f.taken < edge and (f.src == "shot" or f.id in doc)]
-        out = [f for f in pool if f.done and not f.k and f.src != "shot" and f.id not in doc and (f.focus < BLUR or f.light < DARK or f.flat) and (f.w or 999) * (f.h or 999) > 160000]
-        return sorted(out, key=lambda f: 0 if f.flat else min(f.focus, f.light))
+        out = [f for f in pool if f.done and not f.k and f.src != "shot" and f.id not in doc and (f.focus < BLUR or f.light < DARK or f.flat & 1) and (f.w or 999) * (f.h or 999) > 160000]
+        return sorted(out, key=lambda f: 0 if f.flat & 1 else min(f.focus, f.light))
 
     # ------------------------------------------------------------ 제거: 비슷한 것
     def _near(self):
         E, row = self.emb()
-        pool = [f for f in self._pool() if f.done and not f.k and f.ph is not None and not f.flat and f.id in row and f.id not in self.dupe]
+        pool = [f for f in self._pool() if f.done and not f.k and f.ph is not None and not f.flat & 1 and f.id in row and f.id not in self.dupe]
         by = {f.id: f for f in pool}
         up = {f.id: f.id for f in pool}
 
@@ -673,6 +676,9 @@ class Brain:
             return t.get(arg, arg), "", [f for f in fs if f.src == arg]
         if what == "cam":
             return arg, "", [f for f in fs if camera(f) == arg]
+        if what == "use":
+            by, _, name = arg.partition(":")
+            return name, "", [f for f in fs if self.use_of(f, by) == name]
         if what == "err":
             return "읽지 못한 파일", "깨졌거나 알 수 없는 형식입니다", [f for f in fs if f.err]
         if what == "ids":
