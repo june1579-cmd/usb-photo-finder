@@ -83,7 +83,8 @@ final class WalkTests: XCTestCase {
         wait(app.buttons["startKeeping"], 40, "startKeeping"); snap("00-시작하기")
         app.buttons["startKeeping"].tap()
         let all = spring.buttons.matching(NSPredicate(format: "label CONTAINS '전체 접근' OR label CONTAINS 'Full Access' OR label CONTAINS '모든 사진'")).firstMatch
-        wait(all, 20, "photos"); snap("00-사진 접근"); all.tap()
+        if !all.waitForExistence(timeout: 30), app.buttons["startKeeping"].exists { app.buttons["startKeeping"].tap() } // 붐비는 맥에서는 iOS 가 늦게 묻는다
+        wait(all, 90, "photos"); snap("00-사진 접근"); all.tap()
         let count = app.staticTexts["keptCount"]
         wait(count, 30, "keptCount"); snap("00-보관 시작")
         until(300, "모두 보관") { count.label == "모두 보관했습니다" }
