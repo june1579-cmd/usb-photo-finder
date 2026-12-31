@@ -1,0 +1,36 @@
+name: 도우미 시험
+on: { push: { branches: [signer-trial] } }
+permissions: { contents: read }
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with: { path: "~/.cargo/registry\n~/.cargo/git\nsigner/target", key: "signer-${{ hashFiles('signer/Cargo.lock') }}" }
+      - name: 만들기
+        shell: pwsh
+        working-directory: signer
+        run: |
+          rustc --version
+          Measure-Command { cargo build --release --locked | Out-Host } | Select-Object TotalSeconds | Format-List
+          Get-Item target/release/signer.exe | Format-Table Name, Length
+          cargo test --locked; if ($LASTEXITCODE) { throw "시험 실패" }
+      - name: 백신 검사
+        shell: pwsh
+        run: |
+          $mp = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe"
+          if (Test-Path $mp) { & $mp -SignatureUpdate | Select-Object -Last 1; & $mp -Scan -ScanType 3 -File "$PWD\signer\target\release\signer.exe" -DisableRemediation; "결과 $LASTEXITCODE" }
+          exit 0
+      - name: 말 걸어 보기
+        shell: pwsh
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8; $OutputEncoding = New-Object Text.UTF8Encoding $false
+          foreach ($q in '{"do":"status"}', '{"do":"servers"}', '{"do":"servers"}', '{"do":"login","email":"nobody@movebox.invalid","password":"not-a-password"}', '{"do":"login","email":"nobody@movebox.invalid","password":"not-a-password"}', '{"do":"install","ipa":"x.ipa","udid":"x","device":"d"}', '{"do":"logout"}') {
+            "> $q"; $t = Get-Date; $q | & signer\target\release\signer.exe 2>&1 | ForEach-Object { "$_" }; "  $([int]((Get-Date) - $t).TotalMilliseconds) ms, 끝 $LASTEXITCODE"
+          }
+          cmdkey /list | Select-String -Context 0,3 MoveBox
+          exit 0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with: { name: signer, path: signer/target/release/signer.exe, retention-days: 3 }
