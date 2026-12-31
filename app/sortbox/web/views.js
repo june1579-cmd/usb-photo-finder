@@ -15,7 +15,7 @@ Views.setup = {
     const { places } = await get('places');
     const row = p => `<label><input type="checkbox" name="p" value="${esc(p.path)}"${p.on || p.external && !p.backup && !places.some(x => x.external && x !== p) ? ' checked' : ''}><span><b>${esc(p.title)}</b><small>${esc(p.note)}</small></span>${p.used !== undefined ? `<span class="gauge" aria-hidden="true"><i style="width:${p.used}%"></i></span>` : ''}</label>`;
     const d = places.filter(p => p.drive), f = places.filter(p => !p.drive);
-    el.innerHTML = `<div class="welcome"><div><h1>정리할 곳을 골라 주세요</h1><p class="dim">파일은 있는 자리에서 그대로 읽습니다. 가져오거나 복사하지 않고, 지우지도 않습니다.</p></div>
+    el.innerHTML = `<div class="welcome"><div class="hello"><img src="/web/icon.svg" alt="sort"><div><h1>정리할 곳을 골라 주세요</h1><p class="dim">파일은 있는 자리에서 그대로 읽습니다. 가져오거나 복사하지 않고, 지우지도 않습니다.</p></div></div>
       <div class="pickers">${d.length ? d.map(row).join('') : '<p class="warn">연결된 외장하드가 보이지 않습니다. 꽂으면 여기에 나타납니다.</p>'}${d.length > 1 ? '<p class="small dim">백업해 둔 외장하드는 빼 두셨다가, 보관에서 백업한 곳으로 골라 주세요.</p>' : ''}</div>
       ${f.length ? `<div><h2>PC 안 폴더</h2><div class="pickers" style="margin-top:10px">${f.map(row).join('')}</div></div>` : ''}
       <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="main" data-do="begin">시작하기</button><button class="quiet" data-do="addPick">다른 폴더 고르기</button></div></div>`;

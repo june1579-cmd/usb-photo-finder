@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -34,7 +35,7 @@ func prepare(home string, tell func(done, total int64)) error {
 		return err == nil && strings.TrimSpace(string(b)) == want
 	}
 	if have(run) {
-		_ = os.RemoveAll(filepath.Join(home, "parts")) // 다 푼 뒤에 남은 우리 조각
+		dropParts(home)
 		return nil
 	}
 	names, _ := filepath.Glob(filepath.Join(home, "parts", want+".*"))
@@ -127,8 +128,22 @@ func prepare(home string, tell func(done, total int64)) error {
 	}
 	r.Close()
 	_ = os.RemoveAll(old)
-	_ = os.RemoveAll(filepath.Join(home, "parts"))
+	dropParts(home)
 	return nil
+}
+
+var partName = regexp.MustCompile(`^rt-[0-9a-f]{10}\.\d{3}$`)
+
+// dropParts 는 다 풀고 남은 조각만 지운다. 그 폴더에 다른 파일이 있으면 그 파일과 폴더는 남는다.
+func dropParts(home string) {
+	dir := filepath.Join(home, "parts")
+	names, _ := os.ReadDir(dir)
+	for _, n := range names {
+		if partName.MatchString(n.Name()) {
+			_ = os.Remove(filepath.Join(dir, n.Name()))
+		}
+	}
+	_ = os.Remove(dir) // 비어 있을 때만 지워진다
 }
 
 func why(err error) error {

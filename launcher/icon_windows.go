@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -36,12 +37,23 @@ var (
 
 type unknown struct{ table *[21]uintptr }
 
+// call 은 이 물건의 n 번째 함수를 부른다. 넘긴 주소는 부르는 동안 옮겨지거나 치워지지 않는다.
+//
+//go:uintptrescapes
 func (u *unknown) call(n int, args ...uintptr) error {
 	r, _, _ := syscall.SyscallN(u.table[n], append([]uintptr{uintptr(unsafe.Pointer(u))}, args...)...)
 	if int32(r) < 0 {
 		return fmt.Errorf("바로 가기 %d: 0x%08x", n, uint32(r))
 	}
 	return nil
+}
+
+func (u *unknown) text(n int, s string, more uintptr) error {
+	p, err := windows.UTF16PtrFromString(s)
+	if err != nil {
+		return err
+	}
+	return u.call(n, uintptr(unsafe.Pointer(p)), more)
 }
 
 func shortcut(lnk, target, about string) error {
@@ -58,18 +70,12 @@ func shortcut(lnk, target, about string) error {
 		return fmt.Errorf("바로 가기를 만들지 못함: 0x%08x", uint32(r))
 	}
 	defer l.call(2)
-	text := func(s string) uintptr { p, _ := windows.UTF16PtrFromString(s); return uintptr(unsafe.Pointer(p)) }
-	for _, step := range []struct {
-		n    int
-		args []uintptr
-	}{{20, []uintptr{text(target)}}, {9, []uintptr{text(filepath.Dir(target))}}, {7, []uintptr{text(about)}}, {17, []uintptr{text(target), 0}}} {
-		if err := l.call(step.n, step.args...); err != nil {
-			return err
-		}
+	if err := errors.Join(l.text(20, target, 0), l.text(9, filepath.Dir(target), 0), l.text(7, about, 0), l.text(17, target, 0)); err != nil {
+		return err
 	}
 	if err := l.call(0, uintptr(unsafe.Pointer(&saver)), uintptr(unsafe.Pointer(&f))); err != nil {
 		return err
 	}
 	defer f.call(2)
-	return f.call(6, text(lnk), 1)
+	return f.text(6, lnk, 1)
 }

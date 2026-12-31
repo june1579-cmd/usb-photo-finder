@@ -46,11 +46,12 @@ func TestAdoptAndTidy(t *testing.T) {
 	home, old := filepath.Join(base, "sort"), oldProgram(t, base)
 	put(t, filepath.Join(home, "sort.exe"), "MZ")
 	pack(t, home, strings.TrimSpace(runtimeID), 9_000)
+	put(t, filepath.Join(home, "parts", "사진.jpg"), "사용자가 넣어 둔 것")
 	adopt(home, 0)
 	if err := prepare(home, func(int64, int64) {}); err != nil {
 		t.Fatal(err)
 	}
-	if got := tree(home); got != "runtime/id.txt runtime/pythonw.exe sort.exe" { // 이어받았으므로 조각은 풀지 않고 치운다
+	if got := tree(home); got != "parts/사진.jpg runtime/id.txt runtime/pythonw.exe sort.exe" { // 이어받았으므로 조각은 풀지 않고 치운다
 		t.Fatal(got)
 	}
 	tidy(home)

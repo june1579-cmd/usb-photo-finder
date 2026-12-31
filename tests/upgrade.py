@@ -63,8 +63,10 @@ def engines():
     return [x for x in ps("(Get-CimInstance Win32_Process -Filter \"Name='pythonw.exe'\").CommandLine").splitlines() if "run.py" in x]
 
 
-def close(cls, proc):
+def close(cls, proc=None):
     u.PostMessageW(u.FindWindowW(cls, None), 0x0010, 0, 0)
+    if proc is None:                                          # 아이콘으로 열면 프로그램을 우리가 띄운 것이 아니다
+        return 0 if until(lambda: not ps("(Get-Process sort -ErrorAction SilentlyContinue).Id"), 30) else "닫히지 않음"
     try:
         return proc.wait(30)
     except subprocess.TimeoutExpired:
@@ -96,8 +98,8 @@ shot("새 PC 1")
 ok("열린다", until(lambda: starts("sort") == 1, 240), f"{time.time() - t:.0f}초")
 ok("창 이름이 sort", bool(u.FindWindowW("sortWindow", "sort")))
 ok("바탕 화면에 아이콘이 생긴다", until(lambda: os.path.exists(LNK), 15), LNK)
-info = ps(f"$l=(New-Object -ComObject WScript.Shell).CreateShortcut('{LNK}'); $l.TargetPath; $l.WorkingDirectory; $l.IconLocation; $l.Description").splitlines()
-ok("아이콘이 sort.exe 를 연다", info[:2] == [exe, home], info)
+info = ps(f"$l=(New-Object -ComObject Shell.Application).NameSpace('{DESK}').ParseName('sort.lnk').GetLink; $l.Path; $l.WorkingDirectory; $l.Description").splitlines()
+ok("아이콘이 sort.exe 를 가리킨다", info == [exe, home, "사진과 동영상 정리"], info)
 ok("다 푼 조각은 치운다", not os.path.exists(os.path.join(home, "parts")))
 time.sleep(4)
 shot("새 PC 2")
@@ -108,10 +110,17 @@ doors = ps("$i=(Get-Process pythonw).Id; Get-NetTCPConnection -State Listen | ? 
 ok("밖으로 열린 창구가 없다", doors and set(doors) == {"127.0.0.1"}, doors)
 p.kill()
 ok("갑자기 꺼져도 엔진이 남지 않는다", until(lambda: not engines(), 8), engines())
-os.remove(LNK)
 t = time.time()
+os.startfile(LNK)
+ok("아이콘을 두 번 누르면 바로 열린다", until(lambda: starts("sort") == 2, 60), f"{time.time() - t:.1f}초")
+time.sleep(2)
+os.startfile(LNK)
+time.sleep(3)
+ok("또 눌러도 하나만 열려 있다", len(ps("(Get-Process sort).Id").split()) == 1 and len(engines()) == 1 and starts("sort") == 2)
+ok("닫힌다", close("sortWindow") == 0)
+os.remove(LNK)
 p = subprocess.Popen([exe])
-ok("두 번째는 바로 열린다", until(lambda: starts("sort") == 2, 60), f"{time.time() - t:.1f}초")
+ok("아이콘을 지우고도 열린다", until(lambda: starts("sort") == 3, 60))
 time.sleep(4)
 ok("지운 아이콘은 다시 만들지 않는다", not os.path.exists(LNK))
 ok("닫힌다", close("sortWindow", p) == 0)
@@ -137,7 +146,10 @@ db.close()
 with open(os.path.join(DATA, "SortBox", "theme.txt"), "w") as f:
     f.write("plum")
 os.makedirs(home)
-exe = shutil.copy(NEW, home)                                 # 조각 없이 실행 파일만. 예전 폴더에서 이어받아야 열린다
+exe = shutil.copy(NEW, home)
+shutil.copytree(PARTS, os.path.join(home, "parts"))          # 조각도 함께 준다. 이어받으면 풀지 않고 치운다
+with open(os.path.join(old, "runtime", "예전 것.txt"), "w") as f:
+    f.write("이어받았는지 보려고")
 p = subprocess.Popen([exe])
 box = []
 ok("예전 창을 닫아도 되는지 묻는다", until(lambda: box.append(u.FindWindowW("#32770", "sort")) or box[-1], 20))
@@ -155,7 +167,8 @@ db = sqlite3.connect(os.path.join(DATA, "sort", "sortbox.sqlite"), timeout=20)
 ok("기록이 그대로 있다", db.execute("SELECT value FROM settings WHERE key='시험'").fetchall() == [('"보존"',)])
 db.close()
 ok("예전 폴더는 치웠다", until(lambda: not os.path.exists(old), 20), os.listdir(base))
-ok("실행 파일도 이어받았다", os.path.exists(os.path.join(home, "runtime", "pythonw.exe")))
+ok("실행 파일도 이어받았다", os.path.exists(os.path.join(home, "runtime", "예전 것.txt")))
+ok("조각은 치웠다", not os.path.exists(os.path.join(home, "parts")), os.listdir(home))
 ok("바탕 화면에 아이콘이 생긴다", os.path.exists(LNK))
 ok("닫힌다", close("sortWindow", p) == 0)
 with open(os.path.join(DATA, "sort", "log.txt"), encoding="utf-8") as f:

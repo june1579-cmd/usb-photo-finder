@@ -124,7 +124,7 @@ Object.assign(Do, {
       title: '설정', ok: '', cancel: '닫기', body: `<div class="set"><b>색상</b><div class="swatches">${THEMES.map(([k, n]) => `<button type="button" data-theme-pick="${k}" aria-pressed="${s.theme === k}"><i data-swatch="${k}"></i>${n}</button>`).join('')}</div></div>
         <div class="set"><b>얼굴·장면 분석</b><div style="display:flex;flex-wrap:wrap;gap:4px 18px"><label class="tick"><input type="checkbox" id="pause"${s.look.paused ? ' checked' : ''}>잠시 멈춰 두기</label><label class="tick"><input type="checkbox" id="faces"${f.faces ? ' checked' : ''}>얼굴 찾기</label></div></div>
         <div class="set"><b>컷박스</b><span class="dim">${s.cutbox ? '연결되어 있습니다' : '찾지 못했습니다. 바탕 화면의 program 폴더에 있어야 합니다'}</span></div>
-        <div class="set"><b>버전</b><span class="dim">${s.version}</span></div><p class="dim small">알아낸 날짜, 얼굴, 장면은 이 PC에만 저장합니다. 사진 파일에는 아무것도 적지 않고, 인터넷으로 보내지 않습니다.</p>`,
+        <div class="set"><b>프로그램</b><span class="dim" style="display:flex;align-items:center;gap:10px"><img src="/web/icon.svg" alt="" width="30" height="30">sort ${s.version}</span></div><p class="dim small">알아낸 날짜, 얼굴, 장면은 이 PC에만 저장합니다. 사진 파일에는 아무것도 적지 않고, 인터넷으로 보내지 않습니다.</p>`,
       on: box => { $$('[data-theme-pick]', box).forEach(b => b.onclick = () => { const k = b.dataset.themePick; document.documentElement.dataset.theme = s.theme = k; $$('[data-theme-pick]', box).forEach(x => x.setAttribute('aria-pressed', x === b)); post('set', { theme: k }); }); $('#pause', box).onchange = e => post('set', { pause: e.target.checked }).then(() => App.poll()); $('#faces', box).onchange = e => post('set', { faces: e.target.checked }); },
     });
   },

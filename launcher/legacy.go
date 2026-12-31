@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 )
@@ -14,8 +13,6 @@ import (
 
 // oldMark 는 예전 SortBox.exe 안에 들어 있는 글. 이름만 같은 다른 파일을 건드리지 않으려고 내용으로 확인한다.
 const oldMark = "sortbox-7c0d52ae"
-
-var partName = regexp.MustCompile(`^rt-[0-9a-f]{10}\.\d{3}$`)
 
 func holds(path, text string) bool {
 	b, err := os.ReadFile(path)
@@ -86,13 +83,7 @@ func tidy(home string) {
 		if run := filepath.Join(old, "runtime"); ourRuntime(run) != "" && os.RemoveAll(run) != nil {
 			return // 아직 쓰는 중이다. 다음에 열 때 다시 한다
 		}
-		names, _ := os.ReadDir(filepath.Join(old, "parts"))
-		for _, n := range names {
-			if partName.MatchString(n.Name()) {
-				_ = os.Remove(filepath.Join(old, "parts", n.Name()))
-			}
-		}
-		_ = os.Remove(filepath.Join(old, "parts"))
+		dropParts(old)
 		for name, first := range map[string]string{"사용법.txt": "소트박스 사용법", "라이선스.txt": "소트박스에 함께 쓴"} {
 			if p := filepath.Join(old, name); holds(p, first) {
 				_ = os.Remove(p)
