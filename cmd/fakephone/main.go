@@ -23,7 +23,14 @@ func main() {
 	files := flag.Int("backup", 0, "전체 백업에 담을 파일 수")
 	version := flag.String("app", "", "들어 있는 무브박스 앱의 판(2026.12.31.27)")
 	left := flag.Duration("left", 7*24*time.Hour, "그 앱이 열리는 기한까지 남은 시간")
+	ipa := flag.String("ipa", "", "이 자리에 -app 판의 시험용 앱 파일을 만들고 끝낸다")
 	flag.Parse()
+	if *ipa != "" {
+		if err := fakephone.MakeIPA(*ipa, *version); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if _, err := os.Stat(*media); err != nil && *album > 0 {
 		if err = fakephone.Build(*media, fakephone.Album(*album, 9), true); err != nil {
 			log.Fatal(err)

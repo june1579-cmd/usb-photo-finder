@@ -1,7 +1,6 @@
 package app
 
 import (
-	"archive/zip"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -10,8 +9,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"howett.net/plist"
 
 	"movebox/internal/apple"
 	"movebox/internal/cloud"
@@ -62,7 +59,11 @@ func newSignRig(t *testing.T) *signRig {
 		t.Fatal(err)
 	}
 	t.Cleanup(r.p.Close)
-	cache := t.TempDir()
+	cache, err := os.MkdirTemp("", "movebox-cache") // 프로그램이 멈출 때 쓸 파일을 끝까지 열어 두므로, Windows 에서는 시험이 끝나기 전에 지울 수 없다
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(cache) })
 	for _, k := range []string{"XDG_CACHE_HOME", "LocalAppData", "HOME"} {
 		t.Setenv(k, cache)
 	}
@@ -99,18 +100,7 @@ func (r *signRig) calls() string {
 // ipa 는 무브박스 옆에 앱 파일을 둔다.
 func (r *signRig) ipa(version, build string) {
 	r.Helper()
-	f, err := os.Create(filepath.Join(r.a.dir, appFile))
-	if err != nil {
-		r.Fatal(err)
-	}
-	defer f.Close()
-	z := zip.NewWriter(f)
-	b, _ := plist.Marshal(map[string]any{"CFBundleIdentifier": appHead, "CFBundleShortVersionString": version, "CFBundleVersion": build, "CFBundleName": "MoveBox"}, plist.BinaryFormat)
-	w, _ := z.Create("Payload/MoveBox.app/Info.plist")
-	_, _ = w.Write(b)
-	w, _ = z.Create("Payload/MoveBox.app/MoveBox")
-	_, _ = w.Write(make([]byte, 200_000))
-	if err = z.Close(); err != nil {
+	if err := fakephone.MakeIPA(filepath.Join(r.a.dir, appFile), version+"."+build); err != nil {
 		r.Fatal(err)
 	}
 }

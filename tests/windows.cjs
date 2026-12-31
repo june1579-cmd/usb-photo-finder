@@ -1,10 +1,10 @@
 // 진짜 Windows 에서 진짜 프로그램(MoveBox-test.exe)을 열고, 가짜 아이폰을 붙여 드라이브·언어·색상 고르기, 옮기기, 지우기까지 해 본다.
-//   node tests/windows.cjs <MoveBox-test.exe> <fakephone.exe> <fake_wpd.dll> <넣을 드라이브, 예: D:\> <결과 폴더>
+//   node tests/windows.cjs <MoveBox-test.exe> <fakephone.exe> <fake_wpd.dll> <넣을 드라이브, 예: D:\> <결과 폴더> <fakesigner.exe> <signer.exe>
 const { spawn, execFileSync } = require('child_process');
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
 const { chromium } = require('playwright-core');
 
-const [exe, phoneExe, dll, drive, out] = process.argv.slice(2).map((p, i) => i === 3 ? p : path.resolve(p));
+const [exe, phoneExe, dll, drive, out, fakeSigner, signer] = process.argv.slice(2).map((p, i) => i === 3 ? p : path.resolve(p));
 const work = path.join(out, 'work'), media = path.join(work, 'media'), home = path.dirname(exe);
 const folder = 'movebox-test\\아이폰 사진', disk = path.join(drive, folder);
 fs.mkdirSync(work, { recursive: true });
@@ -17,12 +17,13 @@ fs.writeFileSync(path.join(home, 'settings.json'), JSON.stringify({ serial, fold
 
 const screen = n => { try { execFileSync('powershell', ['-NoProfile', '-Command', `Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $s=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object System.Drawing.Bitmap $s.Width,$s.Height; [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size); $i.Save('${path.join(out, n + '.png')}')`]); } catch (e) { console.log('화면을 찍지 못함', String(e).slice(0, 200)); } };
 const log = path.join(home, 'movebox_log.txt');
-const server = require('./server.cjs');
+const server = require('./server.cjs'), extend = require('./extend.cjs'), store = path.join(work, 'signer');
+fs.mkdirSync(store, { recursive: true });
 
 (async () => {
-  const phone = spawn(phoneExe, ['-media', media, '-album', '260', '-rate', '90', '-control', '127.0.0.1:27999', '-backup', '60'], { stdio: 'inherit' });
+  const phone = spawn(phoneExe, ['-media', media, '-album', '260', '-rate', '90', '-control', '127.0.0.1:27999', '-backup', '60', '-app', '2026.12.31.27', '-left', '40h'], { stdio: 'inherit' });
   await sleep(6000);
-  const app = spawn(exe, [], { env: { ...process.env, MOVEBOX_TEST_WPD: dll, FAKE_PHONE: path.join(media, 'DCIM') }, stdio: 'ignore' });
+  const app = spawn(exe, [], { env: { ...process.env, MOVEBOX_TEST_WPD: dll, FAKE_PHONE: path.join(media, 'DCIM'), MOVEBOX_TEST_SIGNER: fakeSigner, MOVEBOX_FAKE_SIGNER: store, MOVEBOX_REAL_SIGNER: signer }, stdio: 'ignore' });
   let gone = null;
   app.on('exit', c => { gone = c; });
   const opened = Date.now();
@@ -92,6 +93,7 @@ const server = require('./server.cjs');
   check('드라이브의 복사본은 그대로다', walk(disk).filter(f => !f.includes('.movebox')).length === copies.length);
 
   await server(p, { check, sleep, shot, screen, text, waitText, drive, disk, home, exe, app, copies: copies.length, left: () => gone });
+  await extend(p, { check, sleep, shot, screen, text, home, exe, app, store, phoneExe, door: 'http://127.0.0.1:27999', left: () => gone });
 
   execFileSync('taskkill', ['/PID', String(app.pid)]); // 창 닫기 단추와 같은 신호
   for (let i = 0; i < 40 && gone === null; i++) await sleep(250);

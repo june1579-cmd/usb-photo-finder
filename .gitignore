@@ -16,3 +16,4 @@ ios/Core/Package.resolved
 ios/build/
 ios/*.xcodeproj/
 /signer/target/
+/internal/signer/signer.exe

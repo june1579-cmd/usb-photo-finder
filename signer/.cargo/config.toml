@@ -1,0 +1,3 @@
+# Windows 에 Visual C++ 부품이 없어도 열리게 안에 넣는다
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

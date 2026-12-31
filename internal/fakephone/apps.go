@@ -86,11 +86,11 @@ func (p *Phone) Door(w http.ResponseWriter, r *http.Request) {
 	if q.Has("version") {
 		left, _ := time.ParseDuration(q.Get("left"))
 		p.Install(q.Get("version"), left, cmp.Or(q.Get("cert"), "cert-1"))
+		p.Set(func(p *Phone) {
+			p.RefusePermit, _ = strconv.ParseInt(q.Get("permit"), 0, 64)
+			p.RefuseInstall = q.Get("install")
+		})
 	}
-	p.Set(func(p *Phone) {
-		p.RefusePermit, _ = strconv.ParseInt(q.Get("permit"), 0, 64)
-		p.RefuseInstall = q.Get("install")
-	})
 	_ = json.NewEncoder(w).Encode(map[string]any{"version": p.Has(), "until": p.Opens(AppID).Unix()})
 }
 

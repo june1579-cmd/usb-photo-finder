@@ -3,6 +3,7 @@ package fakephone
 import (
 	"archive/zip"
 	"bufio"
+	"bytes"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -148,6 +149,36 @@ func Signer(dir string, in io.Reader, out io.Writer) int {
 	}
 	say(map[string]any{"error": f})
 	return 1
+}
+
+// MakeIPA 는 시험용 앱 파일을 만든다. version 은 2026.12.31.28 처럼 적는다.
+func MakeIPA(name, version string) error {
+	i := strings.LastIndex(version, ".")
+	if i < 0 {
+		return errors.New("판이 이상함 " + version)
+	}
+	info, err := plist.Marshal(map[string]any{"CFBundleIdentifier": "app.movebox.personal", "CFBundleShortVersionString": version[:i], "CFBundleVersion": version[i+1:], "CFBundleName": "MoveBox", "CFBundleExecutable": "MoveBox"}, plist.BinaryFormat)
+	if err != nil {
+		return err
+	}
+	var b bytes.Buffer
+	z := zip.NewWriter(&b)
+	for _, f := range []struct {
+		name string
+		body []byte
+	}{{"Payload/MoveBox.app/Info.plist", info}, {"Payload/MoveBox.app/MoveBox", bytes.Repeat([]byte("MoveBox "), 400_000)}, {"Payload/MoveBox.app/ko.lproj/InfoPlist.strings", []byte("CFBundleDisplayName = \"무브박스\";")}} {
+		w, err := z.Create(f.name)
+		if err != nil {
+			return err
+		}
+		if _, err = w.Write(f.body); err != nil {
+			return err
+		}
+	}
+	if err = z.Close(); err != nil {
+		return err
+	}
+	return os.WriteFile(name, b.Bytes(), 0o644)
 }
 
 // unpack 은 앱 파일을 풀어 번호를 바꾸고 허가를 넣는다.

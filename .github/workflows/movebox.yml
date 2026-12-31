@@ -35,9 +35,32 @@ jobs:
           cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && cl /nologo /LD /O2 /EHsc /std:c++17 /utf-8 tests\fake_wpd\fake_wpd.cpp /Fe:fake_wpd.dll ole32.lib oleaut32.lib uuid.lib"
           if (!(Test-Path fake_wpd.dll)) { throw "fake_wpd.dll 이 없음" }
 
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            signer/target
+          key: signer-${{ hashFiles('signer/Cargo.*', 'signer/.cargo/**', 'signer/src/**') }}
+          restore-keys: signer-
+
+      - name: 도우미 만들기 (Apple 에서 아이폰 앱의 사용 허가를 받아 온다)
+        shell: pwsh
+        working-directory: signer
+        run: |
+          cargo build --release --locked; if ($LASTEXITCODE) { throw "도우미 빌드 실패" }
+          cargo test --locked; if ($LASTEXITCODE) { throw "도우미 시험 실패" }
+          Copy-Item target/release/signer.exe ../internal/signer/signer.exe
+          go install github.com/tc-hib/go-winres@v0.3.3
+          go-winres patch --no-backup --in ../winres/signer.json ../internal/signer/signer.exe; if ($LASTEXITCODE) { throw "이름표를 붙이지 못함" }
+          $e = Get-Item ../internal/signer/signer.exe; $e.VersionInfo | Format-List FileDescription, CompanyName; "$([int]($e.Length / 1KB)) KB"
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+          $uses = cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && dumpbin /nologo /dependents $($e.FullName)" | Select-String '\.dll'
+          $uses; if ($uses -match 'vcruntime|msvcp') { throw "Visual C++ 부품이 없는 PC 에서는 열리지 않음" }
+
       - name: 하나씩 시험 (NTFS)
         shell: pwsh
         run: |
+          $env:MOVEBOX_REAL_SIGNER = "$PWD\internal\signer\signer.exe"
           $env:FAKE_WPD_DLL = "$PWD\fake_wpd.dll"; $env:MOVEBOX_REAL_WPD = "1"
           go test -count=1 -v ./internal/wpd; if ($LASTEXITCODE) { throw "wpd" }
           go test -tags noasm -count=1 ./internal/...; if ($LASTEXITCODE) { throw "시험 실패" }
@@ -59,11 +82,10 @@ jobs:
         run: |
           $ver = (git log -1 --format=%cd --date=format:%Y.%m.%d) + ".${{ github.run_number }}"
           "ver=$ver" >> $env:GITHUB_OUTPUT
-          go install github.com/tc-hib/go-winres@v0.3.3
           go-winres make --in winres/winres.json --arch amd64 --file-version $ver --product-version $ver
           $ld = "-s -w -H windowsgui -X movebox/internal/app.Version=$ver"
           $less = (Get-Content winres/tags.txt -Raw).Trim() # Tailscale 에서 쓰지 않는 부분을 뺀다(cmd/featuretags 로 만든 목록)
-          go build -tags "desktop,production,noasm,$less" -trimpath -ldflags $ld -o out/MoveBox.exe .; if ($LASTEXITCODE) { throw "빌드 실패" }
+          go build -tags "desktop,production,signer,noasm,$less" -trimpath -ldflags $ld -o out/MoveBox.exe .; if ($LASTEXITCODE) { throw "빌드 실패" }
           # 시험용은 같은 코드에 두 가지만 더한다: 가짜 장치(testhook), 화면을 눌러 볼 수 있는 창구(9333)
           Copy-Item (go list -m -f '{{.Dir}}' github.com/wailsapp/go-webview2) "$env:RUNNER_TEMP/webview2" -Recurse
           $file = "$env:RUNNER_TEMP/webview2/pkg/edge/create_env_go.go"; Set-ItemProperty $file IsReadOnly $false
@@ -73,8 +95,9 @@ jobs:
           Set-Content $file $new -NoNewline
           Copy-Item go.mod "$env:RUNNER_TEMP/test.mod"; Copy-Item go.sum "$env:RUNNER_TEMP/test.sum"
           go mod edit "-replace=github.com/wailsapp/go-webview2=$env:RUNNER_TEMP/webview2" "$env:RUNNER_TEMP/test.mod"
-          go build "-modfile=$env:RUNNER_TEMP/test.mod" -tags "desktop,production,testhook,noasm,$less" -trimpath -ldflags $ld -o out/test/MoveBox-test.exe .; if ($LASTEXITCODE) { throw "빌드 실패" }
+          go build "-modfile=$env:RUNNER_TEMP/test.mod" -tags "desktop,production,signer,testhook,noasm,$less" -trimpath -ldflags $ld -o out/test/MoveBox-test.exe .; if ($LASTEXITCODE) { throw "빌드 실패" }
           go build -tags noasm -o out/test/fakephone.exe ./cmd/fakephone
+          go build -tags noasm -o out/test/fakesigner.exe ./cmd/fakesigner
           Get-ChildItem out -Recurse -File | Format-Table Name, Length
 
       - name: 진짜 프로그램으로 처음부터 끝까지 (가짜 아이폰, exFAT 드라이브)
@@ -83,7 +106,7 @@ jobs:
           npm install --no-save --silent --ignore-scripts playwright-core@1.66.1
           Remove-Item "$env:RUNNER_TEMP\exfat.vhdx" -ErrorAction SilentlyContinue
           ./tests/disk.ps1 exfat
-          node tests/windows.cjs out/test/MoveBox-test.exe out/test/fakephone.exe fake_wpd.dll 'X:\' result
+          node tests/windows.cjs out/test/MoveBox-test.exe out/test/fakephone.exe fake_wpd.dll 'X:\' result out/test/fakesigner.exe internal/signer/signer.exe
           $code = $LASTEXITCODE
           ./tests/disk.ps1 exfat -Off
           if ($code) { throw "실행 시험 실패" }
@@ -91,6 +114,7 @@ jobs:
       - name: 내보낼 실행 파일을 그대로 열어 보기
         shell: pwsh
         run: |
+          '{"sign":{"on":true}}' | Set-Content out/settings.json -Encoding utf8NoBOM # 안에 든 도우미가 풀려 나와 대답하는지도 본다
           $p = Start-Process out/MoveBox.exe -PassThru
           Start-Sleep 9
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -102,7 +126,13 @@ jobs:
           $doors = @(Get-NetTCPConnection -State Listen -OwningProcess $p.Id -ErrorAction SilentlyContinue)
           if ($doors.Count) { throw "켜지 않았는데 창구가 열려 있음: $($doors.LocalPort)" }
           "켜기 전에 열린 창구: 0"
-          taskkill /PID $p.Id | Out-Host
+          $helper = @(Get-ChildItem "$env:LOCALAPPDATA\MoveBox\signer\signer-*.exe"); $helper | Format-Table Name, Length
+          $said = Get-Content out/movebox_log.txt -Encoding utf8 -Raw
+          if ($helper.Count -ne 1 -or (Get-FileHash $helper[0]).Hash -ne (Get-FileHash internal/signer/signer.exe).Hash -or $said -notmatch '해 둔 로그인이 없음: <nil>') { $said; throw "도우미가 대답하지 않음" }
+          taskkill /PID $p.Id | Out-Host; Start-Sleep 2
+          if ($p.HasExited) { throw "알아서 연장하기로 했는데 창을 닫자 끝남" }
+          Stop-Process $p; '{}' | Set-Content out/settings.json
+          $p = Start-Process out/MoveBox.exe -PassThru; Start-Sleep 6; taskkill /PID $p.Id | Out-Host
           if (!$p.WaitForExit(15000)) { throw "닫히지 않음" }
           Get-Content out/movebox_log.txt -Encoding utf8
           (Get-Item out/MoveBox.exe).VersionInfo | Format-List FileVersion, ProductName, CompanyName, FileDescription
@@ -112,7 +142,10 @@ jobs:
         shell: pwsh
         run: |
           $mp = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe"
-          if (Test-Path $mp) { & $mp -SignatureUpdate | Select-Object -Last 1; & $mp -Scan -ScanType 3 -File "$PWD\out\MoveBox.exe" -DisableRemediation; if ($LASTEXITCODE -eq 2) { throw "백신이 막음" } }
+          if (Test-Path $mp) {
+            & $mp -SignatureUpdate | Select-Object -Last 1
+            foreach ($f in 'out\MoveBox.exe', 'internal\signer\signer.exe') { & $mp -Scan -ScanType 3 -File "$PWD\$f" -DisableRemediation; if ($LASTEXITCODE -eq 2) { throw "백신이 막음 $f" } }
+          }
 
       - name: 내보낼 파일
         shell: pwsh
