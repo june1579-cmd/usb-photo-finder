@@ -403,6 +403,87 @@ func TestNewVersion(t *testing.T) {
 	}
 }
 
+// 새 판을 넣지 못하면 쉬었다가 다시 넣어 본다. 세 번 안 되면 사용자가 누를 때까지 그만둔다.
+func TestNewVersionAgain(t *testing.T) {
+	r := newSignRig(t)
+	r.p.Install("2026.12.31.27", 150*hours, "cert-1")
+	r.ipa("2026.12.31", "28")
+	r.signed()
+	r.p.Set(func(p *fakephone.Phone) { p.RefuseInstall = "ApplicationVerificationFailed" })
+	for i, want := range []string{"install", "install", "install", "", ""} {
+		r.a.signTick()
+		r.a.signTick()
+		if got := r.calls(); got != want {
+			t.Errorf("%d번째: 시킨 일 %q, %q 이어야 함", i+1, got, want)
+		}
+		r.a.sign.set(func(j *signJob) { j.try(udid).rest = time.Time{} })
+	}
+	if x := r.a.signShown(); x.Problem != "phone" || r.p.Has() != "2026.12.31.27" {
+		t.Errorf("%s %+v", r.p.Has(), x)
+	}
+	r.p.Set(func(p *fakephone.Phone) { p.RefuseInstall = "" })
+	r.a.signNow(false)
+	r.wait("누르면 다시 넣는다", func(x signInfo) bool { return idle(x) && x.Fresh == "" && x.Problem == "" })
+}
+
+// 앱을 무엇으로 서명했는지 확실하지 않으면, 케이블로 꽂혀 있을 때는 앱을 다시 넣는다. 기한이 지난 허가는 치운다.
+func TestCertificates(t *testing.T) {
+	r := newSignRig(t)
+	expired := fakephone.MakePermit(fakephone.AppID, fakephone.SignerTeam, udid, time.Now().Add(-50*hours), "cert-1")
+	other := fakephone.MakePermit("com.example.other", fakephone.SignerTeam, udid, time.Now().Add(-50*hours), "cert-1")
+	r.p.Install("2026.12.31.27", 60*hours, "cert-1 cert-2")
+	r.p.Set(func(p *fakephone.Phone) { p.Permits = append(p.Permits, expired, other) })
+	r.signed()
+	r.put("cert", "cert-1 cert-2 cert-3")
+	r.a.signTick()
+	r.days(7, "인증서가 모두 들어 있을 때")
+	if n := len(r.p.Permits); r.calls() != "renew" || n != 3 { // 앞의 것, 새것, 다른 앱의 것
+		t.Error("허가의 수", n)
+	}
+	// 하나만 겹친다. 앱 파일이 없으면 허가만, 있으면 앱을 다시 넣는다
+	again := func(certs string) {
+		r.p.Install("2026.12.31.27", 60*hours, "cert-1 cert-2")
+		r.fresh()
+		r.put("cert", certs)
+	}
+	again("cert-2 cert-3")
+	r.a.signTick()
+	if got := r.calls(); got != "renew" {
+		t.Error("앱 파일이 없을 때:", got)
+	}
+	if x := r.a.st.Settings.Sign.Phones[udid]; len(strings.Fields(x.Cert)) != 1 {
+		t.Error("겹치는 것만 남기지 않음", x.Cert)
+	}
+	r.ipa("2026.12.31", "27")
+	again("cert-2 cert-3")
+	r.a.signTick()
+	r.days(7, "하나만 겹칠 때")
+	if got := r.calls(); got != "renew install" {
+		t.Error("앱 파일이 있을 때:", got)
+	}
+	// 처음 보는 앱인데 허가가 이미 없어졌다
+	again("cert-1")
+	r.p.Set(func(p *fakephone.Phone) { p.Permits = nil })
+	r.a.signTick()
+	if got := r.calls(); got != "renew install" || r.left() < 160*hours {
+		t.Error("허가가 없는 앱:", got, r.left())
+	}
+	// Apple 이 전과 같은 기한을 주면 되었다고 하지 않고, 나중에 새로 받아 본다
+	r.put("days", "2")
+	again("cert-1 cert-2")
+	r.a.signTick()
+	if x := r.a.signShown(); x.Problem != "same" || r.calls() != "renew" || r.left() > 61*hours {
+		t.Errorf("%+v", x)
+	}
+	r.put("days", "7")
+	r.a.sign.set(func(j *signJob) { j.try(udid).next = time.Time{} })
+	r.a.signTick()
+	r.days(7, "나중에 다시 받은 뒤")
+	if got := r.calls(); got != "renew" {
+		t.Error("시킨 일:", got)
+	}
+}
+
 func TestSignTrouble(t *testing.T) {
 	r := newSignRig(t)
 	r.signed()

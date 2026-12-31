@@ -26,7 +26,7 @@ import (
 //
 //	account  로그인해 둔 계정. 로그인하면 생긴다
 //	fail     한 줄에 '일 갈래'(renew net). 그 일을 이 갈래로 실패한다
-//	cert     서명에 쓰는 인증서의 이름. 없으면 cert-1
+//	cert     새 허가에 넣을 인증서의 이름들. 없으면 cert-1
 //	days     새 허가의 날수. 없으면 7
 //	calls    지금까지 시킨 일들
 //
@@ -80,7 +80,7 @@ func Signer(dir string, in io.Reader, out io.Writer) int {
 		}
 		days, _ := strconv.Atoi(read("days", "7"))
 		permit := func(app string) []byte {
-			return MakePermit(app, SignerTeam, ask.UDID, time.Now().AddDate(0, 0, days), read("cert", "cert-1"))
+			return MakePermit(app, SignerTeam, ask.UDID, time.Now().AddDate(0, 0, days), strings.Fields(read("cert", "cert-1"))...)
 		}
 		me := map[string]any{"email": "m***e@movebox.invalid", "team": SignerTeam, "until": time.Now().AddDate(1, 0, 0).UnixMilli()}
 		switch ask.Do {

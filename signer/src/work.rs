@@ -19,7 +19,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::RwLock;
 
-use crate::{Talk, fail::{Done, Fail, Mark}, servers::{FAMILIES, Family, Servers, family}, vault::{Session, keys}};
+use crate::{Talk, fail::{Done, Fail, Mark, phone}, servers::{FAMILIES, Family, Servers, family}, vault::{Session, keys}};
 
 pub fn status() -> Done<Value> {
     Ok(match Session::open() {
@@ -185,7 +185,7 @@ async fn send(usb: &UsbmuxdProvider, app: &Path, talk: Arc<Talk>, from: f64) -> 
 
 /// 케이블로 꽂힌 그 아이폰
 async fn cable(udid: &str) -> Done<UsbmuxdProvider> {
-    let no = |e: idevice::IdeviceError| Fail::new("phone", format!("{e} {e:?}"));
+    let no = |e: idevice::IdeviceError| Fail::new(phone(&format!("{e:?}")), format!("{e} {e:?}"));
     let addr = UsbmuxdAddr::from_env_var().map_err(|e| Fail::new("phone", e.to_string()))?;
     let mut mux: UsbmuxdConnection = addr.connect(1).await.map_err(no)?;
     let all = mux.get_devices().await.map_err(no)?;

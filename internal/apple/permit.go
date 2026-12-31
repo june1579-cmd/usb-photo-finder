@@ -52,18 +52,6 @@ func ParsePermit(raw []byte) (Permit, error) {
 	return p, nil
 }
 
-// Shares 는 두 허가에 같은 인증서가 있는지 본다. 없으면 이미 넣은 앱을 새 허가로 열 수 없다.
-func (p Permit) Shares(q Permit) bool {
-	for _, a := range p.Certs {
-		for _, b := range q.Certs {
-			if bytes.Equal(a, b) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 // Covers 는 이 기기가 허가에 들어 있는지 본다.
 func (p Permit) Covers(udid string) bool {
 	flat := func(s string) string { return strings.ToLower(strings.ReplaceAll(s, "-", "")) }
@@ -104,6 +92,18 @@ func (p *Phone) PutPermit(raw []byte) error {
 	}
 	if r.Status != 0 {
 		return fail(Refused, nil, "아이폰이 사용 허가를 받지 않음 0x%08x", uint32(r.Status))
+	}
+	return nil
+}
+
+// DropPermit 은 허가 하나를 치운다.
+func (p *Phone) DropPermit(id string) error {
+	var r struct{ Status int64 }
+	if err := p.askPermits(map[string]any{"MessageType": "Remove", "ProfileID": id}, &r); err != nil {
+		return err
+	}
+	if r.Status != 0 {
+		return fail(Refused, nil, "사용 허가를 치우지 못함 0x%08x", uint32(r.Status))
 	}
 	return nil
 }

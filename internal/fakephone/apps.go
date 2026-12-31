@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"howett.net/plist"
@@ -21,6 +22,8 @@ import (
 // Program 은 가짜 아이폰에 설치된 앱 하나다.
 type Program struct{ Version, Build string }
 
+var serial atomic.Int64
+
 // MakePermit 은 시험용 사용 허가를 만든다. 진짜처럼 봉투 안에 plist 가 들어 있다.
 func MakePermit(app, team, udid string, until time.Time, certs ...string) []byte {
 	list := [][]byte{}
@@ -28,7 +31,7 @@ func MakePermit(app, team, udid string, until time.Time, certs ...string) []byte
 		list = append(list, []byte(c))
 	}
 	body, err := plist.MarshalIndent(map[string]any{
-		"AppIDName": "MoveBox", "Name": "iOS Team Provisioning Profile: " + app, "UUID": fmt.Sprintf("%08X-0000-4000-8000-%012X", until.Unix()&0xFFFFFFFF, len(app)), "TeamIdentifier": []string{team}, "TeamName": "시험",
+		"AppIDName": "MoveBox", "Name": "iOS Team Provisioning Profile: " + app, "UUID": fmt.Sprintf("%08X-0000-4000-8000-%012X", until.Unix()&0xFFFFFFFF, serial.Add(1)), "TeamIdentifier": []string{team}, "TeamName": "시험",
 		"ApplicationIdentifierPrefix": []string{team}, "CreationDate": until.AddDate(0, 0, -7).UTC().Truncate(time.Second), "ExpirationDate": until.UTC().Truncate(time.Second), "TimeToLive": 7, "Version": 1,
 		"LocalProvision": true, "ProvisionedDevices": []string{udid}, "DeveloperCertificates": list,
 		"Entitlements": map[string]any{"application-identifier": team + "." + app, "com.apple.developer.team-identifier": team, "get-task-allow": true, "keychain-access-groups": []string{team + ".*"}, "com.apple.security.application-groups": []string{"group." + app}},
@@ -67,7 +70,7 @@ func (p *Phone) Install(version string, left time.Duration, cert string) {
 	p.Set(func(p *Phone) {
 		if p.Programs, p.Permits = map[string]Program{}, nil; i > 0 {
 			p.Programs[AppID] = Program{version[:i], version[i+1:]}
-			p.Permits = [][]byte{MakePermit(AppID, SignerTeam, UDID, time.Now().Add(left), cert)}
+			p.Permits = [][]byte{MakePermit(AppID, SignerTeam, UDID, time.Now().Add(left), strings.Fields(cert)...)}
 		}
 	})
 }
@@ -130,6 +133,13 @@ func (p *Phone) agent(c net.Conn) error {
 				break
 			}
 			p.Set(func(p *Phone) { p.Permits = append(p.Permits, m.Profile) })
+		case m.MessageType == "Remove":
+			p.Set(func(p *Phone) {
+				n := len(p.Permits)
+				if p.Permits = slices.DeleteFunc(p.Permits, func(raw []byte) bool { id, _, _, _ := permitted(raw); return id == m.ProfileID }); len(p.Permits) == n {
+					r["Status"] = int64(-402653180)
+				}
+			})
 		default:
 			r["Status"] = int64(-402653180)
 		}

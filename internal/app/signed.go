@@ -55,7 +55,7 @@ type signedApp struct {
 	Until   int64  `json:"until"`   // 열리는 기한(초)
 	Name    string `json:"name"`    // 아이폰의 이름
 	Version string `json:"version"` // 앱의 판
-	Cert    string `json:"cert"`    // 앱을 서명한 인증서들의 표
+	Cert    string `json:"cert"`    // 앱을 서명했을 수 있는 인증서들의 표
 	Warned  int64  `json:"warned"`
 }
 
@@ -102,7 +102,9 @@ type signTry struct {
 	gap    time.Duration // 그 사이. 거듭 실패하면 길어진다
 	looked time.Time     // 케이블로 꽂힌 것을 마지막으로 살펴본 때
 	called time.Time     // 앱이 다녀간 지 오래된 자리로 마지막으로 불러 본 때
-	skip   string        // 이 판은 넣지 못했다. 스스로 다시 넣지 않는다
+	bad    string        // 이 판을 넣지 못했다
+	fails  int           // 그 판을 넣지 못한 횟수
+	rest   time.Time     // 그 판을 스스로 다시 넣어 볼 때
 	wire   bool          // 허가만으로는 되지 않아 케이블로 앱을 다시 넣어야 한다
 	permit []byte        // 받아 놓고 아직 아이폰에 넣지 못한 허가
 	got    time.Time
@@ -140,6 +142,21 @@ func (j *signJob) try(id string) *signTry {
 		j.tries[id] = t
 	}
 	return t
+}
+
+// may 는 이 판을 스스로 넣어 봐도 되는지 본다. 세 번 넣지 못하면 사용자가 누를 때까지 하지 않는다.
+func (t signTry) may(version string) bool {
+	return t.bad != version || t.fails < 3 && time.Now().After(t.rest)
+}
+
+func (t *signTry) failed(version, kind string) {
+	if t.bad != version {
+		t.bad, t.fails = version, 0
+	}
+	if t.fails++; signStuck[kind] {
+		t.fails = 3
+	}
+	t.rest = time.Now().Add(time.Duration(t.fails) * 30 * time.Minute)
 }
 
 // ---------------------------------------------------------------- 앱 파일
@@ -236,6 +253,12 @@ func certsOf(p apple.Permit) string {
 	return strings.Join(all, " ")
 }
 
+// common 은 두 표에 함께 있는 인증서들이다. 앱이 그대로인 동안 앱을 연 허가마다 그 앱의 인증서가 들어 있었으므로, 겹치는 것만 남기면 무엇으로 서명했는지 좁혀진다.
+func common(x, y string) string {
+	all := strings.Fields(y)
+	return strings.Join(slices.DeleteFunc(strings.Fields(x), func(c string) bool { return !slices.Contains(all, c) }), " ")
+}
+
 // signLook 은 아이폰에 든 앱과 그 기한을 살펴 적어 둔다.
 func (a *App) signLook(p *apple.Phone) (x signedApp, err error) {
 	apps, err := p.AppsLike(appHead)
@@ -271,6 +294,9 @@ func (a *App) signLook(p *apple.Phone) (x signedApp, err error) {
 	old, known := s.Phones[id]
 	if x.Warned = old.Warned; !best.Until.IsZero() {
 		x.Until, x.Cert = best.Until.Unix(), certsOf(best)
+		if both := common(old.Cert, x.Cert); both != "" && x.App == old.App && x.Version == old.Version {
+			x.Cert = both
+		}
 	} else if x.App != "" && x.App == old.App { // 기한이 지난 허가를 아이폰이 치웠다
 		x.Until, x.Cert = min(old.Until, time.Now().Unix()), old.Cert
 	}
@@ -441,7 +467,7 @@ func (a *App) signTick() {
 			return
 		}
 		cabled := slices.ContainsFunc(wired, func(d apple.Device) bool { return d.UDID == id })
-		fresh := cabled && file.newer(x.Version) && try.skip != file.Version && !a.appInUse(id) && !a.backingUp()
+		fresh := cabled && file.newer(x.Version) && try.may(file.Version) && !a.appInUse(id) && !a.backingUp()
 		if x.left() > renewEarly && !fresh {
 			continue
 		}
@@ -591,7 +617,7 @@ func (a *App) signRun(p *apple.Phone, force, replace bool) {
 		j.busy, j.step, j.done, j.problem, j.code = false, "", 0, kind, code
 		switch {
 		case kind == "":
-			*t = signTry{looked: t.looked, called: t.called, skip: t.skip}
+			*t = signTry{looked: t.looked, called: t.called, bad: t.bad, fails: t.fails, rest: t.rest}
 			if late != nil { // 연장은 했지만 새 판을 넣지 못했다
 				j.problem = signKind(late)
 			}
@@ -640,9 +666,9 @@ func (a *App) signPut(ctx context.Context, p *apple.Phone, force, replace bool) 
 		}
 		return "앱을 넣음", nil, a.signInstall(ctx, p, x, file, replace)
 	}
-	skipped := false
-	a.sign.set(func(j *signJob) { skipped = j.try(id).skip == file.Version })
-	if replace || wired && file.newer(x.Version) && (force || !skipped) {
+	may := force
+	a.sign.set(func(j *signJob) { may = may || j.try(id).may(file.Version) })
+	if replace || wired && file.newer(x.Version) && may {
 		if err = a.signInstall(ctx, p, x, file, replace); err == nil {
 			return "앱을 다시 넣음(" + file.Version + ")", nil, nil
 		}
@@ -651,7 +677,7 @@ func (a *App) signPut(ctx context.Context, p *apple.Phone, force, replace bool) 
 			return "", nil, err // 허가를 받는 것도 마찬가지다
 		}
 		a.log.Printf("아이폰 앱: 새 판을 넣지 못함. 허가만 연장해 봄: %v", err)
-		a.sign.set(func(j *signJob) { j.try(id).skip, j.step, j.done = file.Version, "asking", 0 })
+		a.sign.set(func(j *signJob) { j.try(id).failed(file.Version, signKind(err)); j.step, j.done = "asking", 0 })
 		a.cloudLook()
 		late = err
 	}
@@ -666,16 +692,20 @@ func (a *App) signPut(ctx context.Context, p *apple.Phone, force, replace bool) 
 	if err != nil {
 		return "", late, err
 	}
-	why := ""
+	why, both := "", common(x.Cert, certsOf(fresh))
+	again := wired && late == nil && file.Version != "" && compare(file.Version, x.Version) >= 0 // 앱을 다시 넣을 수 있다
 	switch {
 	case fresh.App != x.App:
 		why = "다른 앱의 허가 " + fresh.App
 	case !fresh.Covers(id):
 		why = "이 아이폰이 들어 있지 않음"
-	case x.Cert != "" && !shares(x.Cert, certsOf(fresh)):
+	case x.Cert != "" && both == "":
 		why = "앱을 서명한 인증서가 새 허가에 없음"
-	case fresh.Until.Before(time.Now().Add(24 * time.Hour)):
-		why = "새 허가의 기한이 짧음 " + fresh.Until.Local().Format(time.DateTime)
+	case (x.Cert == "" || both != x.Cert) && again:
+		why = "앱을 서명한 인증서가 새 허가에 있는지 확실하지 않음"
+	case fresh.Until.Unix() < x.Until+600 && x.left() < renewEarly: // Apple 이 이따금 전과 같은 기한을 준다
+		a.sign.set(func(j *signJob) { j.try(id).permit = nil })
+		return "", late, failed("same", "새 허가의 기한이 늘지 않음 "+fresh.Until.Local().Format(time.DateTime))
 	}
 	if why == "" {
 		a.sign.set(func(j *signJob) { j.step = "putting" })
@@ -687,6 +717,7 @@ func (a *App) signPut(ctx context.Context, p *apple.Phone, force, replace bool) 
 				return "", late, err
 			}
 			if x.Until >= fresh.Until.Unix() {
+				a.signTidy(p, x.App)
 				return "사용 허가를 연장함", late, nil
 			}
 			why = "넣었는데 아이폰에 보이지 않음"
@@ -726,10 +757,20 @@ func (a *App) signFetch(ctx context.Context, app, id, name string) (raw []byte, 
 	return raw, err
 }
 
-// shares 는 두 표에 같은 인증서가 있는지 본다.
-func shares(x, y string) bool {
-	all := strings.Fields(y)
-	return slices.ContainsFunc(strings.Fields(x), func(c string) bool { return slices.Contains(all, c) })
+// signTidy 는 기한이 지난 이 앱의 허가들을 아이폰에서 치운다. 연장할 때마다 하나씩 쌓이기 때문이다. 아직 쓸 수 있는 것은 두어 건드리지 않는다.
+func (a *App) signTidy(p *apple.Phone, app string) {
+	all, err := p.Permits()
+	if err != nil {
+		return
+	}
+	for _, x := range all {
+		if x.App == app && time.Since(x.Until) > time.Hour {
+			if err = p.DropPermit(x.ID); err != nil {
+				a.log.Printf("아이폰 앱: 지난 허가를 치우지 못함: %v", err)
+				return
+			}
+		}
+	}
 }
 
 // signBlocked 는 애플이 이 계정의 앱을 막았다는 iOS 의 말인지 본다.

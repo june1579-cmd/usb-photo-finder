@@ -7,7 +7,7 @@ use serde::Serialize;
 #[derive(Serialize, Debug, Clone)]
 pub struct Fail {
     /// login 다시 로그인해야 함, password 계정이나 암호가 틀림, locked 계정이 잠김, computer 이 PC 를 받아 주지 않음, team 다른 계정으로 넣은 앱,
-    /// certs 서명 인증서 자리가 없음, apps 7일에 넣을 수 있는 앱 수를 넘음, banned 애플이 이 계정의 앱을 막음, phone 아이폰, net 인터넷, stop 그만둠, apple 그 밖에 애플이 거절함, other
+    /// certs 서명 인증서 자리가 없음, apps 7일에 넣을 수 있는 앱 수를 넘음, banned 애플이 이 계정의 앱을 막음, unlock 아이폰이 잠겨 있음, trust 아이폰이 이 PC 를 신뢰하지 않음, phone 아이폰, net 인터넷, stop 그만둠, apple 그 밖에 애플이 거절함, other
     pub kind: &'static str,
     /// Apple 이 준 번호
     pub code: i64,
@@ -29,6 +29,20 @@ fn banned(text: &str) -> bool {
     ["0xe8008024", "0xe8008018", "3892346916", "3892346904", "-402620380", "-402620392", "profile is banned", "identity used to sign the executable is no longer valid"].iter().any(|w| t.contains(w))
 }
 
+/// 아이폰이 한 말의 갈래
+pub fn phone(text: &str) -> &'static str {
+    let has = |w: &[&str]| w.iter().any(|w| text.contains(w));
+    if banned(text) {
+        "banned"
+    } else if has(&["DeviceLocked", "PasswordProtected", "EscrowLocked"]) {
+        "unlock"
+    } else if has(&["InvalidHostID", "InvalidPairRecord", "PairingDialogResponsePending", "UserDeniedPairing"]) {
+        "trust"
+    } else {
+        "phone"
+    }
+}
+
 impl From<Report> for Fail {
     fn from(r: Report) -> Self {
         let (mut kind, mut code, mut text) = ("other", 0, String::new());
@@ -47,7 +61,7 @@ impl From<Report> for Fail {
                 (kind, code) = match e {
                     SideloadError::AuthWithMessage(c, _) => (auth(*c), *c),
                     SideloadError::DeveloperError(c, m) => (developer(*c, m), *c),
-                    SideloadError::IdeviceError(e) => (if banned(&format!("{e} {e:?}")) { "banned" } else { "phone" }, 0),
+                    SideloadError::IdeviceError(e) => (phone(&format!("{e} {e:?}")), 0),
                     _ => ("other", 0),
                 };
                 if let SideloadError::IdeviceError(e) = e {
@@ -112,7 +126,9 @@ mod tests {
         assert_eq!(Fail::from(r).kind, "login");
         let e = idevice::IdeviceError::ApplicationVerificationFailed("Failed to verify code signature of /x : 0xe8008024 (The provisioning profile is banned.)".into());
         assert_eq!(Fail::from(report!(SideloadError::IdeviceError(e)).into_dynamic()).kind, "banned");
-        assert_eq!(Fail::from(report!(SideloadError::IdeviceError(idevice::IdeviceError::DeviceLocked)).into_dynamic()).kind, "phone");
+        assert_eq!(Fail::from(report!(SideloadError::IdeviceError(idevice::IdeviceError::DeviceLocked)).into_dynamic()).kind, "unlock");
+        assert_eq!(Fail::from(report!(SideloadError::IdeviceError(idevice::IdeviceError::DeviceNotFound)).into_dynamic()).kind, "phone");
+        assert_eq!(phone("UnknownErrorType(\"PasswordProtected\")"), "unlock");
         let r: Report = report!(Mark("login")).context("Failed to get anisette headers").into_dynamic();
         assert_eq!(Fail::from(r).kind, "login");
     }

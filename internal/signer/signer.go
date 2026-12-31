@@ -22,7 +22,7 @@ import (
 
 // Fail 은 도우미가 하지 못한 까닭이다.
 type Fail struct {
-	Kind string `json:"kind"` // login, password, locked, computer, team, certs, apps, banned, phone, cable, net, stop, code, apple, other. 뜻은 signer/src/fail.rs 에 있다
+	Kind string `json:"kind"` // login, password, locked, computer, team, certs, apps, banned, unlock, trust, phone, cable, net, stop, code, apple, other. 뜻은 signer/src/fail.rs 에 있다
 	Code int64  `json:"code"`
 	Text string `json:"text"`
 }
