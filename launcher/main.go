@@ -149,6 +149,10 @@ func (d *desk) heard(m map[string]any, say func(map[string]any)) {
 			d.flash()
 		}
 	}
+	if m["ask"] == "front" { // 앞에 있는 창만 줄 수 있는 허락이라 엔진 대신 여기서 준다
+		_, _, _ = allow.Call(0xFFFFFFFF)
+		say(map[string]any{"n": m["n"], "value": true})
+	}
 	if m["ask"] == "folder" {
 		title, _ := m["title"].(string)
 		go func() {
@@ -182,6 +186,7 @@ var (
 	find   = user32.NewProc("FindWindowW")
 	flash  = user32.NewProc("FlashWindowEx")
 	top    = user32.NewProc("GetForegroundWindow")
+	allow  = user32.NewProc("AllowSetForegroundWindow")
 	params = user32.NewProc("SystemParametersInfoW")
 	dpi    = user32.NewProc("GetDpiForSystem")
 )

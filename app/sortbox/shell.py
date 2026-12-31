@@ -23,6 +23,7 @@ def select(paths: list[str]) -> int:
     folder = os.path.dirname(paths[0])
     if not WIN:
         return len(paths)
+    host.front()
     sh, ole = ctypes.windll.shell32, ctypes.windll.ole32
     sh.ILCreateFromPathW.restype = sh.ILFindLastID.restype = ctypes.c_void_p
     sh.ILCreateFromPathW.argtypes, sh.ILFindLastID.argtypes, sh.ILFree.argtypes = [ctypes.c_wchar_p], [ctypes.c_void_p], [ctypes.c_void_p]
@@ -34,7 +35,6 @@ def select(paths: list[str]) -> int:
         if not home:
             return 0
         arr = (ctypes.c_void_p * len(ids))(*[sh.ILFindLastID(i) for i in ids])
-        ctypes.windll.user32.AllowSetForegroundWindow(-1)
         ok = sh.SHOpenFolderAndSelectItems(home, len(ids), arr, 0) == 0
         return len(ids) if ok else 0
     finally:
@@ -49,6 +49,7 @@ def open_with_default(path: str) -> bool:
     if not os.path.exists(lp(path)):
         return False
     if WIN:
+        host.front()
         os.startfile(path)  # noqa: S606
     return True
 
@@ -68,6 +69,7 @@ def send_to_cutbox(paths: list[str]) -> bool:
     log.append(("cutbox", paths))
     if not exe:
         return False
+    host.front()
     subprocess.Popen([exe, *paths], cwd=os.path.dirname(exe), close_fds=True)
     return True
 
@@ -118,8 +120,8 @@ class Host:
                 sys.stdout.write(json.dumps(m, ensure_ascii=False) + "\n")
                 sys.stdout.flush()
 
-    def ask(self, what: str, **more):
-        if os.environ.get("SORTBOX_PICK"):
+    def ask(self, what: str, wait: float = 600, **more):
+        if what == "folder" and os.environ.get("SORTBOX_PICK"):
             return os.environ["SORTBOX_PICK"]
         if not self.on:
             return None
@@ -128,10 +130,15 @@ class Host:
             n = self.n
         self.tell(ask=what, n=n, **more)
         with self.cv:
-            end = time.time() + 600
+            end = time.time() + wait
             while n not in self.answer and time.time() < end:
-                self.cv.wait(5)
+                self.cv.wait(min(5, wait))
             return self.answer.pop(n, None)
+
+    def front(self):
+        """다음에 여는 창(탐색기, 사진 보기)이 소트박스 뒤에 숨지 않게, 앞에 있는 SortBox.exe 가 자리를 내준다."""
+        if self.on:
+            self.ask("front", wait=1.0)
 
 
 host = Host()
