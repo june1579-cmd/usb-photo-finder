@@ -307,7 +307,7 @@ func (s *Server) place(temp, key string, at time.Time, fresh bool) (os.FileInfo,
 
 // open 은 파일을 읽으려고 연다.
 func (s *Server) open(key string) (*os.File, os.FileInfo, error) {
-	at, err := s.where().path(key)
+	at, err := s.locate(key)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -13,6 +13,7 @@ import (
 
 	"rsc.io/qr"
 
+	"movebox/internal/apple"
 	"movebox/internal/cloud"
 	"movebox/internal/drive"
 	"movebox/internal/outside"
@@ -61,6 +62,7 @@ type cloudInfo struct {
 	Problem string        `json:"problem"`
 	Pairing int           `json:"pairing"` // 새 아이폰이 연결될 때마다 늘어난다. 화면이 QR 을 닫는다
 	Behind  bool          `json:"behind"`  // 지금 떠 있는 QR 을 옛 판의 앱이 찍었다
+	Sending *cloud.Sent   `json:"sending"` // 아이폰으로 보내는 것. 없으면 nil
 	At      []string      `json:"at"`      // 같은 Wi-Fi 에서 여는 자리
 }
 
@@ -174,6 +176,7 @@ func (a *App) cloudOn() error {
 		return err
 	}
 	a.log.Printf("앱 서버를 엶: %d번 창구 · %s", port, strings.Join(cloud.Addresses(), ", "))
+	s.Cable(apple.NewCable(a.log.Printf)) // 케이블로 꽂힌 아이폰의 앱은 Wi-Fi 대신 케이블로 온다
 	gate := outside.New(filepath.Join(a.cloudHome(), "tailscale"), s.Serve, func(st outside.State) {
 		s.Outside(st.Address)
 		a.set(func(x *state) { x.Cloud.Outside = st })
@@ -242,6 +245,7 @@ func (a *App) cloudDrive() {
 		if before != nil && s != nil {
 			a.log.Printf("앱 서버의 드라이브가 빠짐: %s", before.Root)
 			s.Use(cloud.Places{})
+			s.Shelve(nil, nil)
 		}
 		a.cloudLook()
 		return
@@ -270,6 +274,8 @@ func (a *App) cloudDrive() {
 	}
 	a.mu.Unlock()
 	s.Use(places)
+	s.Shelve(a.shelfOf(d, set), a.pictures())
+	a.holdApp()
 	a.cloudLook()
 }
 
@@ -297,9 +303,17 @@ func (a *App) cloudLook() {
 		}
 		info.Ready, info.Waiting = s.Counted()
 		info.At = cloud.Addresses()
+		if info.Sending = s.Sending(); info.Sending != nil {
+			info.Sending.To = modelName(info.Sending.To)
+		}
 	}
 	info.Backup = a.backupNow()
 	a.mu.Lock()
+	if a.cloud != s { // 보는 사이에 켜거나 껐다. 옛 모습으로 덮으면 화면의 QR 이 닫힌다
+		a.mu.Unlock()
+		a.cloudLook()
+		return
+	}
 	info.Outside, info.Problem, info.Pairing, info.Behind = a.st.Cloud.Outside, a.st.Cloud.Problem, a.st.Cloud.Pairing, a.st.Cloud.Behind
 	a.st.Cloud = info
 	a.mu.Unlock()
@@ -316,6 +330,7 @@ func (a *App) watchCloud() {
 			stayed = time.Now()
 		}
 		if on || time.Since(open) < 5*time.Second {
+			a.holdApp()
 			a.cloudLook()
 		}
 	}
@@ -410,6 +425,10 @@ func (a *App) cloudDo(in cloudAsk) error {
 		}
 		a.mu.Unlock()
 		return openFolder(base)
+	case "unsend": // 아직 가지 않은 것을 보내지 않는다. 다 끝난 뒤에는 알림을 치운다
+		if s != nil {
+			s.Unsend()
+		}
 	case "backup":
 		if b := a.backupAsked(cloud.BackupAsk{Do: "start"}); b.State == "failed" {
 			a.cloudLook()

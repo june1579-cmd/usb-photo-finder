@@ -45,6 +45,7 @@ function cloud() {
   show($('clOpen'), !!c.drive && c.on);
 
   for (const id of ['clPhonesRow', 'clOutRow', 'clAutoRow', 'clAwakeRow']) show($(id), c.on);
+  show($('clSendRow'), c.on && c.phones.length > 0);
   phones(c.phones);
 
   const o = c.outside, step = !c.wantOut ? 'off' : o.step === 'off' ? 'starting' : o.step;
@@ -92,7 +93,7 @@ function phones(list) {
     if (!p) { li.textContent = L.clNone; return li; }
     const name = document.createElement('b'), when = document.createElement('small'), off = document.createElement('button');
     name.textContent = p.name || L.clNameless;
-    when.textContent = ago(p.seen) + (p.way === 'out' ? L.clAwayMark : '');
+    when.textContent = ago(p.seen) + ({ out: L.clAwayMark, cable: L.clCableMark }[p.way] || '');
     off.textContent = L.clForget;
     off.onclick = () => question(L.clForgetAsk[0](name.textContent), L.clForgetAsk[1], L.clForget, () => cloudDo('forget', { id: p.id }));
     li.append(name, when, off);
@@ -100,18 +101,22 @@ function phones(list) {
   }));
 }
 
-function question(title, text, yes, then) {
+// question 은 되묻는다. calm 이면 되돌릴 수 없는 일이 아니라서 붉게 칠하지 않는다.
+function question(title, text, yes, then, calm) {
   put($('askTitle'), title); put($('askText'), text); $('askText').className = ''; put($('askYes'), yes);
+  $('askYes').classList.toggle('stop', !calm);
   $('askYes').onclick = () => { $('ask').close(); act(then); };
   $('askNo').onclick = () => $('ask').close();
   $('ask').showModal();
 }
 
-$('cloudButton').onclick = () => { cloudOpen = !cloudOpen; code = null; if (cloudOpen) cloudDo('look').catch(() => {}); draw(); };
+$('cloudButton').onclick = () => { cloudOpen = !cloudOpen; filesOpen = false; code = null; if (cloudOpen) cloudDo('look').catch(() => {}); draw(); };
 $('clPower').onclick = () => act(async () => { const was = S.cloud.on; await cloudDo(was ? 'off' : 'on'); if (!was && !S.cloud.phones.length) await showCode(); });
 $('clAdd').onclick = () => act(showCode);
 $('clCodeClose').onclick = hideCode;
 $('clWarnDo').onclick = () => act(() => cloudDo('wall'));
+$('clSendDrive').onclick = () => openFiles(true);
+$('clSendPick').onclick = () => act(() => fileDo('pick'));
 $('clOpen').onclick = () => act(() => cloudDo('open'));
 $('clOutOn').onclick = () => act(() => cloudDo('outside', { on: !S.cloud.wantOut }));
 $('clOutDo').onclick = () => act(() => cloudDo('visit'));

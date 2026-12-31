@@ -135,6 +135,9 @@ function chosen() {
 // ---------------------------------------------------------------- 사진 줄 세우기. 보이는 줄만 그려 수만 장이어도 가볍다
 
 const GAP = 5, HEAD = 58;
+const names = new Intl.Collator('ko', { numeric: true });
+const FLAT = { big: (a, b) => I[b][3] - I[a][3] || b - a, small: (a, b) => I[a][3] - I[b][3] || b - a, name: (a, b) => names.compare(I[a][0], I[b][0]) || b - a };
+let order = 'new';
 let rows = [], cols = 1, tile = 120, live = new Map();
 
 function layout() {
@@ -150,10 +153,13 @@ function layout() {
   for (let i = I.length - 1; i >= 0; i--) {
     if (month[i] >= from && month[i] <= to && kindOk(i) && allowed(i) && moved(i) === (tab === 'done')) groups[month[i]].push(i);
   }
-  for (let g = groups.length - 1; g >= 0; g--) {
-    const ids = groups[g];
+  if (order === 'old') groups.reverse().forEach(ids => ids.reverse()); // 아래에서 거꾸로 돈다
+  const flat = FLAT[order]; // 날짜가 아닌 순서는 달로 나누지 않고 한 줄로 세운다
+  const heaps = flat ? [groups.flat().sort(flat)] : groups;
+  for (let g = heaps.length - 1; g >= 0; g--) {
+    const ids = heaps[g];
     if (!ids.length) continue;
-    rows.push({ y, h: HEAD, head: g, ids });
+    rows.push({ y, h: HEAD, head: flat ? -1 : month[ids[0]], ids });
     y += HEAD;
     for (let k = 0; k < ids.length; k += cols) { rows.push({ y, h: tile, ids: ids.slice(k, k + cols) }); y += tile + GAP; }
     for (const i of ids) seen.push(i);
@@ -181,11 +187,11 @@ function heading(row) {
   n.className = 'row month';
   n.style.cssText = `top:${row.y}px;height:${row.h}px`;
   const x = months[row.head], h = document.createElement('h2'), s = document.createElement('span'), b = document.createElement('button');
-  h.textContent = L.month(x.y, x.m);
+  h.textContent = row.head < 0 ? L.orders[order] : L.month(x.y, x.m);
   s.textContent = L.countSize(some(row.ids.length), size(row.ids.reduce((t, i) => t + I[i][3], 0)));
   const all = () => row.ids.every(i => fixed(i) || isOn(i));
   b.hidden = row.ids.every(fixed);
-  b.textContent = all() ? L.clearMonth : L.selectMonth;
+  b.textContent = row.head < 0 ? all() ? L.clearAll : L.selectAll : all() ? L.clearMonth : L.selectMonth;
   b.onclick = () => { const on = !all(); for (const i of row.ids) turnOn(i, on); repaint(); };
   n.append(h, s, b);
   return n;
@@ -235,7 +241,7 @@ function pics(row) {
       } else {
         turnOn(i, on);
         b.setAttribute('aria-checked', on);
-        const head = [...live].find(([r]) => rows[r].head === month[i]);
+        const head = [...live].find(([r]) => rows[r].head === (FLAT[order] ? -1 : month[i]));
         if (head) { const h = heading(rows[head[0]]); head[1].replaceWith(h); live.set(head[0], h); }
         foot();
       }
@@ -310,7 +316,7 @@ function period(a, b) {
 
 // ---------------------------------------------------------------- 그리기
 
-const views = ['guide', 'work', 'going', 'ending', 'cloud'];
+const views = ['guide', 'work', 'going', 'ending', 'cloud', 'files'];
 function view(name) { for (const v of views) show($(v), v === name); }
 
 function draw() {
@@ -319,9 +325,13 @@ function draw() {
   route();
   const busy = S.phase === 'moving' || S.phase === 'erasing';
   const apart = cloudOpen && !busy; // 아이폰 앱의 서버 화면
+  const drive = filesOpen && !busy; // 드라이브의 모든 파일
+  $('filesButton').setAttribute('aria-pressed', drive);
+  sending(); show($('also'), false); show($('fTo'), false);
   $('cloudButton').setAttribute('aria-pressed', apart);
   $('cloudButton').classList.toggle('on', S.cloud.on);
   if (apart) { view('cloud'); cloud(); show($('bar'), false); return; }
+  if (drive) { const was = $('files').hidden; view('files'); show($('bar'), true); files(); if (was) measure(); return; }
   if (busy) { view('going'); going(); }
   else if (S.result) { view('ending'); ending(); }
   else if (S.phase !== 'ready' || !S.drive || !S.counted || !S.library) { view('guide'); guide(); }
@@ -524,7 +534,7 @@ function askErase(picked) {
   const bytes = ids.reduce((t, i) => t + I[i][3], 0);
   $('askTitle').textContent = L.ask(phoneWord(), some(ids.length));
   $('askText').textContent = L.askText(size(bytes), place(), kindNow()) + (own ? '\n\n' + L.askOwn(some(own)) : '');
-  $('askYes').textContent = L.eraseYes;
+  $('askYes').textContent = L.eraseYes; $('askYes').classList.add('stop');
   $('askYes').onclick = () => { $('ask').close(); act(() => post('erase', { ids })); };
   $('askNo').onclick = () => $('ask').close();
   $('ask').showModal();
@@ -648,6 +658,7 @@ function speak() {
   document.title = L === KO ? '무브박스' : 'MoveBox';
   for (const e of document.querySelectorAll('[data-t]')) put(e, L[e.dataset.t]);
   for (const e of document.querySelectorAll('[data-a]')) e.setAttribute('aria-label', L[e.dataset.a]);
+  for (const e of document.querySelectorAll('[data-p]')) e.placeholder = L[e.dataset.p];
   $('themes').replaceChildren(...Object.keys(L.themes).map(name => {
     const b = document.createElement('button'), chip = document.createElement('i');
     chip.dataset.swatch = name;
@@ -687,6 +698,7 @@ function change(to) {
 
 $('kinds').onclick = e => { const k = e.target.dataset.kind; if (!k || k === kind) return; kind = k; $('grid').scrollTop = 0; tally(); layout(); draw(); };
 $('quick').onclick = e => { const n = e.target.dataset.span; if (n === undefined) return; period(+n ? Math.max(0, thisMonth() - n + 1) : 0, months.length - 1); draw(); };
+$('order').onchange = e => { order = e.target.value; $('grid').scrollTop = 0; layout(); draw(); };
 $('from').onchange = e => { const a = +e.target.value; period(a, Math.max(a, to)); };
 $('to').onchange = e => { const b = +e.target.value; period(Math.min(from, b), b); };
 $('grid').addEventListener('scroll', paint, { passive: true });
@@ -744,8 +756,10 @@ $('setDate').onchange = e => act(() => post('settings', { keepNames: !e.target.c
 $('setHidden').onchange = e => act(async () => { await post('settings', { hidden: e.target.checked }); tally(); layout(); draw(); });
 $('reread').onclick = () => { closeMenus(); act(() => post('refresh')); };
 
-speak();
 (async function loop() {
+  await 0; // cloud.js 와 files.js 가 마저 실린 뒤에 시작한다
+  while (document.readyState === 'loading') await new Promise(r => setTimeout(r, 5));
+  speak();
   for (;;) {
     try { await tick(); } catch { /* 창이 닫히는 중 */ }
     await new Promise(r => setTimeout(r, S && (S.phase === 'moving' || S.phase === 'erasing') ? 250 : 500));

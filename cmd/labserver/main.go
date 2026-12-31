@@ -39,11 +39,12 @@ func tick(file string) {
 
 type desk struct{}
 
-func (desk) PickFolder(string, string) string { return "" }
-func (desk) Title(string)                     {}
-func (desk) Attention()                       {}
-func (desk) Tray(bool)                        {}
-func (desk) Paint(uint8, uint8, uint8)        {}
+func (desk) PickFolder(string, string) string  { return "" }
+func (desk) PickFiles(string, string) []string { return nil }
+func (desk) Title(string)                      {}
+func (desk) Attention()                        {}
+func (desk) Tray(bool)                         {}
+func (desk) Paint(uint8, uint8, uint8)         {}
 
 func main() {
 	page := flag.String("page", "frontend", "")

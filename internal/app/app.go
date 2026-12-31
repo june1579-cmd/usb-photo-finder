@@ -19,6 +19,7 @@ import (
 	"movebox/internal/mover"
 	"movebox/internal/outside"
 	"movebox/internal/phone"
+	"movebox/internal/shelf"
 )
 
 // Version 은 빌드할 때 채운다.
@@ -147,6 +148,7 @@ type state struct {
 // Desk 는 Windows 창이 해 주는 일이다.
 type Desk interface {
 	PickFolder(title, start string) string
+	PickFiles(title, start string) []string
 	Title(text string)
 	Attention() // 끝났음을 알린다
 	Paint(r, g, b uint8)
@@ -184,6 +186,10 @@ type App struct {
 	serving   *drive.Drive // 서버로 쓰는 드라이브. 빠져 있으면 nil
 	cloudSeen time.Time    // 화면에서 서버 쪽을 마지막으로 본 때
 	saving    backupJob
+
+	shelving sync.Mutex
+	shelves  map[string]*shelf.Shelf // 드라이브마다 모든 파일의 목록
+	tiles    *shelf.Pictures
 }
 
 // New 는 프로그램을 준비한다. dir 은 프로그램 폴더다.
@@ -323,6 +329,8 @@ func (a *App) finish(r *resultInfo) {
 		a.st.Phase = PhasePhone
 	}
 	a.mu.Unlock()
+	a.holdApp()
+	a.touchShelves()
 	a.lookDrives() // 남은 공간과 옮긴 표시를 새로 한다
 	a.mu.Lock()
 	if a.cloud != nil {
@@ -387,6 +395,7 @@ func (a *App) keep(d drive.Drive) error {
 func (a *App) move(ctx context.Context, items []*library.Item, index map[*library.Item]int, d drive.Drive, folder string) {
 	awake := drive.KeepAwake()
 	defer awake()
+	a.holdApp() // 아이폰 앱이 같은 사진을 한꺼번에 보내지 않게 한다
 	began := time.Now()
 	r := &resultInfo{Kind: "move", ByPhone: true}
 	left := items

@@ -60,6 +60,23 @@ func openFolder(root string) error {
 	return exec.Command("explorer.exe", root).Start()
 }
 
+// openFile 은 파일을 Windows 가 정해 둔 프로그램으로 연다.
+func openFile(p string) error {
+	verb, _ := windows.UTF16PtrFromString("open")
+	name, err := windows.UTF16PtrFromString(p)
+	if err != nil {
+		return err
+	}
+	return windows.ShellExecute(0, verb, name, nil, nil, windows.SW_SHOWNORMAL)
+}
+
+// showFile 은 탐색기에서 그 파일을 골라 둔 채 폴더를 연다.
+func showFile(p string) error {
+	c := exec.Command("explorer.exe")
+	c.SysProcAttr = &syscall.SysProcAttr{CmdLine: `explorer.exe /select,"` + p + `"`} // 탐색기는 따옴표를 이 자리에서만 알아듣는다
+	return c.Start()
+}
+
 func exe() string {
 	p, err := os.Executable()
 	if err != nil {

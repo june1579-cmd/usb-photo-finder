@@ -217,6 +217,10 @@ func (s *Server) get(w http.ResponseWriter, r *http.Request, q url.Values, key s
 	}
 	h.Set("ETag", etag(st.Size(), st.ModTime()))
 	h.Set("X-Content-Type-Options", "nosniff")
+	if id, ok := strings.CutPrefix(key, Inbox); ok {
+		http.ServeContent(w, r, "", st.ModTime(), &counting{ReadSeeker: f, b: s.outbox, id: id})
+		return nil
+	}
 	http.ServeContent(w, r, "", st.ModTime(), f)
 	return nil
 }
@@ -251,6 +255,9 @@ func (s *Server) put(w http.ResponseWriter, r *http.Request, key string) error {
 	}
 	if strings.HasSuffix(key, "/") {
 		return errName
+	}
+	if err = s.busy(key); err != nil {
+		return err
 	}
 	to, err := s.where().path(key)
 	if err != nil {

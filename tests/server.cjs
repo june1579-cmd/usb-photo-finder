@@ -91,6 +91,34 @@ module.exports = async (p, t) => {
   r = await ask(pair, near, 'GET', '/movebox', { query: { 'list-type': '2', prefix: '.movebox/thumb/' } }); check('작은 사진 묶음이 있다', (r.body.toString().match(/<Contents>/g) || []).length > 2);
   const hidden = execFileSync('cmd', ['/c', 'attrib', path.join(drive, where.folder, '.movebox')]).toString(); check('기록 폴더는 숨어 있다', /H/.test(hidden.slice(0, 20)), hidden);
 
+  // 드라이브의 모든 파일: PC 화면과 아이폰 앱에서 보고, PC 에서 아이폰으로 보낸다
+  const trip = path.join(drive, '가족 여행'), walk = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]);
+  fs.mkdirSync(path.join(trip, '아주 깊은 곳'), { recursive: true });
+  const heic = walk(disk).find(f => /\.HEIC$/i.test(f) && !f.includes('7777')), moved = walk(disk).filter(f => !f.includes('.movebox')).length;
+  fs.copyFileSync(heic, path.join(trip, '바다.heic')); fs.writeFileSync(path.join(trip, '아주 깊은 곳', '일정표.txt'), '일정');
+  fs.writeFileSync(path.join(trip, '숨긴 것.txt'), 'x'); execFileSync('attrib', ['+h', '+s', path.join(trip, '숨긴 것.txt')]);
+  const files = q => p.evaluate(async q => (await fetch('/api/files?' + new URLSearchParams(q))).json(), q);
+  const whole = await until('드라이브의 모든 파일을 살핀다', async () => { const f = await files({ most: '2000' }); return !f.busy && f.items.some(x => x.p === '가족 여행/아주 깊은 곳/일정표.txt') && f; }, 90000);
+  check('휴대폰에서 옮긴 것과 그 밖의 파일을 나눈다', (await files({ where: 'moved', most: '1' })).total === moved && (await files({ where: 'rest', most: '1' })).total === whole.total - moved, `${moved} ${whole.total}`);
+  check('숨긴 파일과 Windows 의 폴더는 나오지 않는다', !whole.items.some(x => /숨긴 것|System Volume|RECYCLE|\.movebox/i.test(x.p)), whole.items.map(x => x.p).filter(x => /숨긴|System|RECYCLE|movebox\//i.test(x)).slice(0, 5).join());
+  const tile = await p.evaluate(async () => { const r = await fetch('/api/files/pic?p=' + encodeURIComponent('가족 여행/바다.heic')), b = new Uint8Array(await r.arrayBuffer()); return [r.status, b[0], b.length]; });
+  check('드라이브의 HEIC 도 작은 사진을 보여 준다', tile[0] === 200 && tile[1] === 0xFF && tile[2] > 800, tile.join());
+  await p.click('#filesButton'); await p.waitForSelector('#files:not([hidden]) .f-pic img', { timeout: 20000 }); await sleep(2500); await shot('8-모든 파일'); screen('화면-모든 파일');
+  await p.selectOption('#fSort', 'name'); await p.click('#fLook [data-look="list"]'); await sleep(1200); await shot('8-모든 파일 목록');
+  r = await ask(pair, near, 'GET', '/x/drive', { query: { kind: 'doc', find: '일정표' } });
+  const sheet = JSON.parse(r.body).items; check('앱에서도 드라이브의 모든 파일이 보인다', sheet.length === 1 && sheet[0].p === '가족 여행/아주 깊은 곳/일정표.txt', String(r.body).slice(0, 300));
+  check('앱에서 파일을 연다', (await ask(pair, near, 'GET', '/movebox/drive/' + sheet[0].p)).body.toString() === '일정');
+  check('앱에서 숨긴 파일은 열 수 없다', (await ask(pair, near, 'GET', '/movebox/drive/가족 여행/숨긴 것.txt')).status === 404);
+  check('앱에서는 드라이브의 파일을 바꾸거나 지울 수 없다', [(await ask(pair, near, 'PUT', '/movebox/drive/' + sheet[0].p, { body: Buffer.from('x') })).status, (await ask(pair, near, 'DELETE', '/movebox/drive/' + sheet[0].p)).status].every(c => c >= 400) && fs.readFileSync(path.join(trip, '아주 깊은 곳', '일정표.txt'), 'utf8') === '일정');
+  const sent = await p.evaluate(async () => (await fetch('/api/files', { method: 'POST', body: JSON.stringify({ do: 'send', paths: ['가족 여행/바다.heic', '가족 여행/아주 깊은 곳/일정표.txt'] }) })).status);
+  const gifts = JSON.parse((await ask(pair, near, 'GET', '/x/inbox')).body);
+  check('PC 에서 고른 것을 앱이 받는다', sent === 204 || sent === 200 ? gifts.length === 2 && hash((await ask(pair, near, 'GET', '/movebox/inbox/' + gifts.find(g => g.k === 'photo').i)).body) === hash(fs.readFileSync(heic)) : false, `${sent} ${JSON.stringify(gifts)}`);
+  await until('보내는 모습이 보인다', async () => !await p.isHidden('#sendBar'), 8000); await shot('8-보내기');
+  await ask(pair, near, 'POST', '/x/inbox', { body: Buffer.from(JSON.stringify({ done: gifts.map(g => g.i) })) });
+  await until('다 보내면 알린다', async () => (await text('sendText')).includes('보냈습니다'), 8000); await shot('8-보냄'); await p.click('#sendStop'); await sleep(500);
+  check('보낸 뒤에도 원본은 그대로 있다', fs.existsSync(path.join(trip, '바다.heic')));
+  await p.click('#cloudButton'); await sleep(700);
+
   // 아이폰 전체 백업
   await p.click('#clBackupDo'); await sleep(700); await shot('8-백업');
   const done = await until('전체 백업을 마친다', async () => { const b = (await state()).backup; return b.state === 'done' && b || b.state === 'failed' && b; }, 90000);
@@ -144,3 +172,5 @@ module.exports = async (p, t) => {
     return execFileSync('powershell', ['-NoProfile', '-Command', code]).toString().trim() === 'True';
   }
 };
+
+module.exports.ask = ask;

@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -53,6 +54,9 @@ func (u *upload) save() error {
 }
 
 func (s *Server) beginUpload(w http.ResponseWriter, r *http.Request, key string) error {
+	if err := s.busy(key); err != nil {
+		return err
+	}
 	if _, err := s.where().path(key); err != nil {
 		return err
 	}
@@ -120,6 +124,9 @@ func (s *Server) find(id, key string) (*upload, error) {
 }
 
 func (s *Server) putPart(w http.ResponseWriter, r *http.Request, q url.Values, key string) error {
+	if err := s.busy(key); err != nil {
+		return err
+	}
 	u, err := s.find(q.Get("uploadId"), key)
 	if err != nil {
 		return err
@@ -205,6 +212,9 @@ func (s *Server) partList(w http.ResponseWriter, id, key string) error {
 }
 
 func (s *Server) endUpload(w http.ResponseWriter, r *http.Request, id, key string) error {
+	if err := s.busy(key); err != nil {
+		return err
+	}
 	var in struct {
 		Part []struct {
 			PartNumber int
@@ -256,6 +266,10 @@ func (s *Server) endUpload(w http.ResponseWriter, r *http.Request, id, key strin
 	}
 	info, err := s.place(u.whole(), key, at, u.Fresh)
 	if err != nil {
+		if errors.Is(err, errPresent) { // 그사이 다른 길로 옮겨졌다. 받아 둔 것은 다시 쓸 일이 없다
+			u.placed = true
+			s.dropUpload(id)
+		}
 		return err
 	}
 	u.placed = true

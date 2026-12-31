@@ -6,8 +6,10 @@
 package main
 
 import (
+	"bytes"
 	"flag"
 	"fmt"
+	"image/jpeg"
 	"log"
 	"net/http"
 	"os"
@@ -22,13 +24,17 @@ import (
 	"movebox/internal/wpd"
 )
 
-type desk struct{ pick string }
+type desk struct {
+	pick  string
+	files []string
+}
 
-func (d desk) PickFolder(string, string) string { return d.pick }
-func (d desk) Title(string)                     {}
-func (d desk) Attention()                       {}
-func (d desk) Paint(r, g, b uint8)              {}
-func (d desk) Tray(bool)                        {}
+func (d desk) PickFolder(string, string) string  { return d.pick }
+func (d desk) PickFiles(string, string) []string { return d.files }
+func (d desk) Title(string)                      {}
+func (d desk) Attention()                        {}
+func (d desk) Paint(r, g, b uint8)               {}
+func (d desk) Tray(bool)                         {}
 
 func main() {
 	count := flag.Int("count", 700, "사진 수")
@@ -49,6 +55,7 @@ func main() {
 		log.Fatal(err)
 	}
 	*work, _ = os.Getwd()
+	os.Setenv("XDG_CACHE_HOME", filepath.Join(*work, "cache")) // 연결한 아이폰의 열쇠도 작업 폴더 안에 둔다
 	media := filepath.Join(*work, "media")
 	shots := fakephone.Album(*count, *months)
 	if *odd > 0 {
@@ -69,6 +76,7 @@ func main() {
 	for _, d := range drives {
 		os.MkdirAll(d.Root, 0o755)
 	}
+	fill("D:")
 	internal := []drive.Drive{drives[0], drives[1]}
 	drive.Fake = drives
 	phone, err := fakephone.Start(media, "127.0.0.1:0")
@@ -111,7 +119,7 @@ func main() {
 	wpd.Handsets = []wpd.Handset{galaxy}
 
 	a := app.New(*work)
-	a.Start(desk{pick: filepath.Join("D:", "가족", "휴대폰")})
+	a.Start(desk{pick: filepath.Join("D:", "가족", "휴대폰"), files: []string{filepath.Join("D:", "문서", "강습 계약서.pdf"), filepath.Join("D:", "여행", "제주 2025", "바다 03.jpg")}})
 	mux := http.NewServeMux()
 	mux.Handle("/api/", a.Handler())
 	mux.Handle("/thumb/", a.Handler())
@@ -154,4 +162,29 @@ type slowly struct{ *fakephone.Explorer }
 func (s slowly) Delete(ids []string) []error {
 	time.Sleep(4 * time.Millisecond)
 	return s.Explorer.Delete(ids)
+}
+
+// fill 은 외장하드에 전부터 있던 파일들을 만든다.
+func fill(root string) {
+	if _, err := os.Stat(filepath.Join(root, "문서")); err == nil {
+		return
+	}
+	at := time.Date(2025, 8, 3, 14, 20, 0, 0, time.Local)
+	put := func(name string, data []byte, days int) {
+		p := filepath.Join(root, filepath.FromSlash(name))
+		_ = os.MkdirAll(filepath.Dir(p), 0o755)
+		_ = os.WriteFile(p, data, 0o644)
+		when := at.AddDate(0, 0, days)
+		_ = os.Chtimes(p, when, when)
+	}
+	for i := range 46 {
+		var b bytes.Buffer
+		_ = jpeg.Encode(&b, fakephone.Scene(i*13+5, i%9 == 8), &jpeg.Options{Quality: 80})
+		put(fmt.Sprintf("여행/제주 2025/바다 %02d.jpg", i+1), b.Bytes(), i/6)
+	}
+	for i, n := range []string{"문서/강습 계약서.pdf", "문서/2025년 매출.xlsx", "문서/2024년 매출.xlsx", "문서/안내문 초안.hwp", "문서/사업 계획/발표 자료.pptx", "문서/사업 계획/회의 기록 1.txt", "문서/사업 계획/회의 기록 2.txt", "문서/사업 계획/회의 기록 10.txt",
+		"음악/파도 소리.mp3", "음악/연습/기타 녹음.m4a", "프로그램/설치 파일.exe", "프로그램/자료 모음.zip", "아주 긴 이름을 가진 파일이 있을 때 화면에서 어떻게 보이는지 확인하려고 만든 파일입니다 (최종) (진짜 최종).docx"} {
+		put(n, bytes.Repeat([]byte("x"), 1500*(i*i*37+3)), i*9)
+	}
+	put("영상/드론 촬영.mp4", bytes.Repeat([]byte("v"), 48<<20), 30)
 }

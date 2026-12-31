@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path"
@@ -94,6 +95,23 @@ func (a *App) Handler() http.Handler {
 		return openFolder(root)
 	})
 	post("settings", a.change)
+	mux.HandleFunc("GET /api/files", a.files)
+	mux.HandleFunc("GET /api/files/pic", a.filePicture)
+	mux.HandleFunc("POST /api/files", func(w http.ResponseWriter, r *http.Request) {
+		var in filesAsk
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<20)).Decode(&in); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if err := a.filesDo(in); err != nil {
+			if !errors.Is(err, errNoApp) {
+				a.log.Printf("파일 %s: %v", in.Do, err)
+			}
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		reply(w, []byte(`{"ok":true}`), nil)
+	})
 	mux.HandleFunc("GET /api/cloud/qr", a.qrCode)
 	mux.HandleFunc("POST /api/cloud", func(w http.ResponseWriter, r *http.Request) {
 		var in cloudAsk

@@ -35,7 +35,8 @@ type Key struct {
 	Device string `json:"device"` // 앱이 스스로 정한 번호
 	Made   int64  `json:"made"`
 	Seen   int64  `json:"seen"`
-	Way    string `json:"way"`             // 마지막으로 연결한 길: lan, out
+	Way    string `json:"way"`             // 마지막으로 연결한 길: cable, lan, out
+	Phone  string `json:"phone,omitempty"` // 케이블로 온 적이 있으면 그 아이폰의 번호
 	Offer  bool   `json:"offer,omitempty"` // QR 에 든 표. 제 열쇠를 받아 가는 데에만 쓴다
 	From   string `json:"from,omitempty"`  // 이 열쇠를 받아 갈 때 쓴 표. 이 열쇠로 처음 들어오면 표를 없애고 비운다
 }
@@ -171,6 +172,18 @@ func (k *keyring) list() []Key {
 	return out
 }
 
+// called 는 이 번호의 아이폰을 부르는 이름이다.
+func (k *keyring) called(device string) string {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	for _, x := range k.ring.Keys {
+		if x.Device == device && !x.Offer {
+			return x.Name
+		}
+	}
+	return ""
+}
+
 // seen 은 어느 아이폰이 언제 왔는지 적는다. 받아 간 열쇠로 처음 온 것이면 연결이 끝난 것이다. 그 QR 과, 이 아이폰이 전에 쓰던 열쇠를 버린다.
 func (k *keyring) seen(id string, r *http.Request, h Host) {
 	name, _ := url.QueryUnescape(r.Header.Get("X-Movebox-Name"))
@@ -193,7 +206,12 @@ func (k *keyring) seen(id string, r *http.Request, h Host) {
 		key.Name = name[:min(len(name), 200)]
 	}
 	key.Seen = now.Unix()
-	if key.Way = "lan"; r.TLS == nil || !nearby(r.RemoteAddr) {
+	switch phone, cable := strings.CutPrefix(r.RemoteAddr, "cable:"); { // internal/apple/cable.go 가 붙인 자리
+	case cable:
+		key.Way, key.Phone = "cable", phone
+	case r.TLS != nil && nearby(r.RemoteAddr):
+		key.Way = "lan"
+	default:
 		key.Way = "out"
 	}
 	shown := key.Name

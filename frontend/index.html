@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="themes.css">
 <link rel="stylesheet" href="app.css">
 <link rel="stylesheet" href="cloud.css">
+<link rel="stylesheet" href="files.css">
 <script src="text.js"></script>
 </head>
 <body>
@@ -25,6 +26,9 @@
     <p id="driveNote"></p>
     <div class="tank" id="driveTank" role="img"></div>
   </section>
+  <button class="toapp" id="filesButton" aria-pressed="false">
+    <svg viewBox="0 0 24 24"><path d="M3 6h6.5l2 2.5H21V19H3zM3 12h18"/></svg><span data-t="filesTab"></span>
+  </button>
   <button class="toapp" id="cloudButton" aria-pressed="false">
     <svg viewBox="0 0 24 24"><rect x="4" y="3" width="10" height="18" rx="2.5"/><path d="M8 18h2M17.5 8.5a5 5 0 0 1 0 7M20 6a8.5 8.5 0 0 1 0 12"/></svg><span data-t="cloudTab"></span>
   </button>
@@ -46,6 +50,10 @@
 </header>
 
 <main>
+  <div class="sendbar" id="sendBar" hidden>
+    <b id="sendText" aria-live="polite"></b><p id="sendNote"></p><button id="sendStop"></button>
+    <div class="track" id="sendTrack"><b></b></div>
+  </div>
   <section id="guide" class="guide" hidden>
     <svg id="guideArt" viewBox="0 0 520 190" aria-hidden="true">
       <g class="g-phone"><rect x="30" y="20" width="84" height="150" rx="16"/><path d="M60 32h24"/><g class="g-pics"><rect x="44" y="52" width="24" height="24"/><rect x="76" y="52" width="24" height="24"/><rect x="44" y="84" width="24" height="24"/><rect x="76" y="84" width="24" height="24"/><rect x="44" y="116" width="24" height="24"/><rect x="76" y="116" width="24" height="24"/></g></g>
@@ -74,9 +82,27 @@
       <div class="seg" id="kinds" role="group" data-a="kinds"><button data-kind="all" data-t="all"></button><button data-kind="photo" data-t="photos"></button><button data-kind="video" data-t="videos"></button></div>
       <div class="span"><select id="from" data-a="fromLabel"></select><span data-t="from"></span><select id="to" data-a="toLabel"></select><span data-t="to"></span></div>
       <div class="quick" id="quick" role="group" data-a="period"><button data-span="1" data-t="thisMonth"></button><button data-span="3" data-t="months3"></button><button data-span="12" data-t="year1"></button><button data-span="0" data-t="whole"></button></div>
+      <select id="order" data-a="fSortLabel"><option value="new" data-t="oNew"></option><option value="old" data-t="oOld"></option><option value="big" data-t="oBig"></option><option value="small" data-t="oSmall"></option><option value="name" data-t="oName"></option></select>
       <button class="plain" id="toggleAll"></button>
     </div>
     <div class="grid" id="grid" tabindex="0" data-a="grid"><div class="sheet" id="sheet"></div><div class="empty" id="empty" hidden></div></div>
+  </section>
+
+  <section id="files" class="files" hidden>
+    <div class="tools f-tools">
+      <div class="seg" id="fKinds" role="group" data-a="kinds"></div>
+      <select id="fWhere" data-a="fWhereLabel"><option value="" data-t="fWhereAll"></option><option value="moved" data-t="fWhereMoved"></option><option value="rest" data-t="fWhereRest"></option></select>
+      <input type="search" id="fFind" data-a="fFind" data-p="fFind" maxlength="80">
+      <span id="fSum"></span>
+      <span style="flex-basis:100%;height:0"></span>
+      <div class="span"><span data-t="fSortLabel"></span><select id="fSort" data-a="fSortLabel"><option value="date" data-t="fDate"></option><option value="name" data-t="fName"></option><option value="size" data-t="fSize"></option><option value="kind" data-t="fKind"></option></select></div>
+      <button class="plain" id="fUp"></button>
+      <div class="seg" id="fLook" role="group" data-a="fLookLabel"><button data-look="grid" data-t="fGridLook"></button><button data-look="list" data-t="fListLook"></button></div>
+      <label><input type="checkbox" id="fTree"><span data-t="fTree"></span></label>
+      <button class="plain" id="fAll" style="margin-left:auto"></button>
+    </div>
+    <nav class="crumbs" id="fPath" hidden></nav>
+    <div class="f-body"><div class="grid" id="fGrid" tabindex="0" data-a="fGridLabel"><div class="sheet" id="fSheet"></div><div class="empty" id="fEmpty" hidden></div></div><output class="f-when" id="fWhen" hidden></output></div>
   </section>
 
   <section id="cloud" class="cloud" hidden>
@@ -95,6 +121,11 @@
         <h3 data-t="clPhones"></h3>
         <ul id="clPhones"></ul>
         <div class="cl-acts"><button id="clAdd" data-t="clAdd"></button></div>
+      </div>
+      <div class="cl-row" id="clSendRow">
+        <h3 data-t="clSend"></h3>
+        <div><p data-t="clSendNote"></p></div>
+        <div class="cl-acts"><button id="clSendDrive" data-t="clSendDrive"></button><button id="clSendPick" data-t="clSendPick"></button></div>
       </div>
       <div class="cl-row" id="clOutRow">
         <h3 data-t="clOut"></h3>
@@ -149,6 +180,8 @@
 
 <footer id="bar" hidden>
   <p id="barText" aria-live="polite"></p>
+  <button class="main quiet" id="also" hidden></button>
+  <select id="fTo" data-a="fTo" hidden></select>
   <button class="main" id="go"></button>
 </footer>
 
@@ -180,5 +213,6 @@
 </dialog>
 <script src="app.js"></script>
 <script src="cloud.js"></script>
+<script src="files.js"></script>
 </body>
 </html>

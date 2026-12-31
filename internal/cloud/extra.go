@@ -55,12 +55,15 @@ func (s *Server) extras() *http.ServeMux {
 		}
 		ready, waiting := s.index.progress()
 		reply(w, map[string]any{"name": s.host.Name(), "version": s.host.Version(), "id": s.keys.server(), "total": total, "free": free, "outside": outside, "at": at,
-			"indexed": ready, "waiting": waiting, "backup": s.host.Backup(BackupAsk{})})
+			"indexed": ready, "waiting": waiting, "backup": s.host.Backup(BackupAsk{}), "moving": s.held.Load()})
 		return nil
 	})
 
 	handle("GET /x/thumb", func(w http.ResponseWriter, r *http.Request) error {
 		key := clean(r.URL.Query().Get("key"))
+		if strings.HasPrefix(key, Drive) {
+			return s.driveTile(w, key)
+		}
 		f, st, err := s.open(key)
 		if err != nil {
 			return err
@@ -144,6 +147,10 @@ func (s *Server) extras() *http.ServeMux {
 		reply(w, out)
 		return nil
 	})
+
+	handle("GET /x/drive", s.drivePage)
+	handle("GET /x/inbox", s.inboxList)
+	handle("POST /x/inbox", s.inboxTold)
 
 	handle("GET /x/share", func(w http.ResponseWriter, r *http.Request) error { reply(w, s.shares.list()); return nil })
 	handle("POST /x/share", func(w http.ResponseWriter, r *http.Request) error {

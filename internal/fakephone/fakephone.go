@@ -58,8 +58,9 @@ type Phone struct {
 	Sent      int64
 	MaxFlight int64 // 동시에 처리하던 요청의 최댓값
 
-	Wireless bool       // Wi-Fi 연결을 받는지
-	Backup   BackupPlan // 전체 백업을 어떻게 할지
+	Wireless bool           // Wi-Fi 연결을 받는지
+	Apps     map[int]string // 앱이 연 창구 → 이 PC 안의 자리. 케이블로 온 연결을 그리로 잇는다
+	Backup   BackupPlan     // 전체 백업을 어떻게 할지
 
 	flight   int64
 	heard    map[net.Conn]map[string]bool // 알림을 듣는 연결들
@@ -216,12 +217,26 @@ func (p *Phone) mux(c net.Conn) error {
 		case "Connect":
 			port := (m.PortNumber&0xFF)<<8 | m.PortNumber>>8&0xFF
 			service := get(p, func(p *Phone) string { return p.ports[port] })
+			app := get(p, func(p *Phone) string { return p.Apps[port] })
 			if port == 62078 {
 				service = "lockdown"
 			}
 			switch {
 			case !plugged || m.DeviceID != 7:
 				err = result(2)
+			case app != "":
+				far, e := net.DialTimeout("tcp", app, time.Second)
+				if e != nil {
+					err = result(3)
+					break
+				}
+				defer far.Close()
+				if err = result(0); err != nil {
+					return err
+				}
+				go func() { _, _ = io.Copy(far, c); far.Close() }()
+				_, err = io.Copy(c, far)
+				return err
 			case service == "":
 				err = result(3)
 			default:

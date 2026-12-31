@@ -19,6 +19,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"movebox/internal/shelf"
 )
 
 // Host 는 서버가 프로그램에 물어보는 것들이다.
@@ -72,9 +74,14 @@ type Server struct {
 	recent  map[string]time.Time
 	shares  *shares
 	index   *index
+	outbox  *outbox
 	quit    chan struct{}
 	once    sync.Once
 	stayed  atomic.Int64 // 마지막으로 절전을 미룬 때(초)
+	held    atomic.Bool  // PC 가 케이블로 옮기는 중이다. 앱은 사진을 올리지 않고 기다린다
+
+	shelf    *shelf.Shelf    // 드라이브 전체의 목록
+	pictures *shelf.Pictures // 그 작은 사진들
 }
 
 // New 는 서버를 준비한다. 아직 네트워크에 열지 않는다.
@@ -91,6 +98,7 @@ func New(home string, host Host) (*Server, error) {
 		return nil, err
 	}
 	s.shares = openShares(home)
+	s.outbox = openOutbox(home)
 	s.index = newIndex(s)
 	s.extra = s.extras()
 	return s, nil
@@ -141,6 +149,9 @@ func (s *Server) free() (int64, bool) {
 
 // touched 는 앱이 방금 바꾼 자리를 적어 둔다. 사진 색인이 앱의 기록보다 먼저 끼어들지 않게 한다.
 func (s *Server) touched(key string) {
+	if x, _ := s.shelved(); x != nil {
+		x.Touch()
+	}
 	if strings.HasPrefix(key, Photos) {
 		s.mu.Lock()
 		s.recent[stemOf(key)] = time.Now()
@@ -182,10 +193,18 @@ func (s *Server) Open(want int) (port int, err error) {
 	s.mu.Lock()
 	s.port = port
 	s.mu.Unlock()
-	s.Serve(tls.NewListener(indoors{l}, &tls.Config{Certificates: []tls.Certificate{s.cert}, NextProtos: []string{"h2", "http/1.1"}}))
+	s.Serve(s.sealed(indoors{l}))
 	s.once.Do(func() { go s.index.run() })
 	return port, nil
 }
+
+// sealed 는 이 PC 의 인증서로 암호화한 말만 받는다.
+func (s *Server) sealed(l net.Listener) net.Listener {
+	return tls.NewListener(l, &tls.Config{Certificates: []tls.Certificate{s.cert}, NextProtos: []string{"h2", "http/1.1"}})
+}
+
+// Cable 은 케이블로 온 연결도 받는다. 말하는 법과 열쇠는 같은 Wi-Fi 로 올 때와 똑같다.
+func (s *Server) Cable(l net.Listener) { s.Serve(s.sealed(l)) }
 
 // indoors 는 같은 공유기 안에서 온 연결만 받는다. 공유기 없이 인터넷에 바로 이어진 PC 도 있고 방화벽이 넓게 열려 있을 수도 있어서, 여기서 한 번 더 거른다.
 // 밖에서 쓰는 길(outside)은 이 창구로 오지 않는다.

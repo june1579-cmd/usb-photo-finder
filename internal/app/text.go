@@ -7,6 +7,7 @@ var said = map[string][2]string{ // 한국어, 영어
 	"title":    {"무브박스", "MoveBox"},
 	"moving":   {" 옮기는 중", " moved"},
 	"folder":   {"사진을 넣을 폴더", "Folder for your photos"},
+	"send":     {"아이폰으로 보낼 파일", "Files to send to your iPhone"},
 	"window":   {"창을 열지 못했습니다. Microsoft Edge WebView2 가 있는지 확인해 주세요.", "The window could not open. Please check that Microsoft Edge WebView2 is installed."},
 	"trayTip":  {"무브박스 - 아이폰 앱이 연결할 수 있습니다", "MoveBox - your iPhone app can connect"},
 	"trayOpen": {"무브박스 열기", "Open MoveBox"},

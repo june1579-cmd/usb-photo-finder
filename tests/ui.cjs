@@ -251,6 +251,7 @@ const check = (name, ok, more = '') => { console.log(`${ok ? '정상' : '문제'
   await b.close();
   dev.kill();
   fs.rmSync(work, { recursive: true, force: true });
+  failed += await require('./files.cjs')(server, shots);
   console.log(failed ? `문제 ${failed}개` : '모두 정상');
   process.exit(failed ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

@@ -22,6 +22,10 @@ func startApple(*Log) bool { return false }
 func openStore() error { return nil }
 
 func openFolder(string) error { return nil }
+func openFile(p string) error { opened = append(opened, "open "+p); return nil }
+func showFile(p string) error { opened = append(opened, "show "+p); return nil }
+
+var opened []string // 시험에서 무엇을 열었는지 본다
 
 func exe() string                    { return "movebox" }
 func openURL(string) error           { return nil }

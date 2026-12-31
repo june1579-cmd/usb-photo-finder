@@ -47,6 +47,7 @@ var (
 	errShort     = &s3Error{http.StatusBadRequest, "IncompleteBody", "끝까지 오지 않았습니다"}
 	errFull      = &s3Error{http.StatusInsufficientStorage, "QuotaExceeded", "드라이브에 자리가 없습니다"}
 	errAway      = &s3Error{http.StatusServiceUnavailable, "ServiceUnavailable", "저장할 드라이브가 연결되어 있지 않습니다"}
+	errBusy      = &s3Error{http.StatusServiceUnavailable, "SlowDown", "PC 가 케이블로 옮기는 중입니다"}
 	errUpload    = &s3Error{http.StatusNotFound, "NoSuchUpload", "그런 올리기가 없습니다"}
 	errPart      = &s3Error{http.StatusBadRequest, "InvalidPart", "빠진 조각이 있습니다"}
 	errNever     = &s3Error{http.StatusNotImplemented, "NotImplemented", "쓰지 않는 기능입니다"}

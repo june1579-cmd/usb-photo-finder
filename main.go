@@ -137,6 +137,15 @@ func (d *desk) PickFolder(head, start string) string {
 	return picked
 }
 
+func (d *desk) PickFiles(head, start string) []string {
+	<-d.ready
+	picked, err := runtime.OpenMultipleFilesDialog(d.ctx, runtime.OpenDialogOptions{Title: head, DefaultDirectory: start})
+	if err != nil {
+		return nil
+	}
+	return picked
+}
+
 func (d *desk) Title(text string) {
 	<-d.ready
 	if name := d.core.Say("title"); text == "" {
