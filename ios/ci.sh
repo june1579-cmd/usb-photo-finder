@@ -39,9 +39,10 @@ test) # tools 폴더에 cloudserver, versitygw, media, gifts 가 있어야 한�
   "$T/cloudserver" -dir $W/pc -link $W/link.txt -ctl $W/ctl > "$OUT/logs/pc.log" 2>&1 & PC=$!
   "$T/versitygw" --access TESTKEY --secret TESTSECRET --port 127.0.0.1:7070 posix $W/gw > "$OUT/logs/gw.log" 2>&1 & GW=$!
   sleep 3; cat "$OUT/logs/pc.log" | cut -c1-80
-  RUNTIME=$(xcrun simctl list runtimes -j | python3 -c "import json,sys; r=[x for x in json.load(sys.stdin)['runtimes'] if x['isAvailable'] and x['platform']=='iOS']; print(sorted(r,key=lambda x:[int(n) for n in x['version'].split('.')])[-1]['identifier'])")
+  TYPE=${DEVICE:-iPhone-13-Pro} # 이 기종이 쓸 수 있는 것 가운데 가장 새 iOS. 다른 기종에만 맞는 iOS 도 목록에 있다
+  RUNTIME=$(xcrun simctl list runtimes -j | python3 -c "import json,sys; r=[x for x in json.load(sys.stdin)['runtimes'] if x['isAvailable'] and x['platform']=='iOS' and any(d['identifier'].endswith('.'+sys.argv[1]) for d in x.get('supportedDeviceTypes',[]))]; print(sorted(r,key=lambda x:[int(n) for n in x['version'].split('.')])[-1]['identifier'])" "$TYPE")
   sudo systemsetup -settimezone Asia/Seoul > /dev/null 2>&1 || true
-  TYPE=${DEVICE:-iPhone-13-Pro}; ID=$(xcrun simctl create "movebox" "com.apple.CoreSimulator.SimDeviceType.$TYPE" "$RUNTIME")
+  ID=$(xcrun simctl create "movebox" "com.apple.CoreSimulator.SimDeviceType.$TYPE" "$RUNTIME")
   G="$HOME/Library/Developer/CoreSimulator/Devices/$ID/data/Library/Preferences"; mkdir -p "$G" # 켜기 전에 한국어로 정해 둔다
   python3 -c "import os,plistlib,sys; p=sys.argv[1]; d=plistlib.load(open(p,'rb')) if os.path.exists(p) else {}; d.update(AppleLanguages=['ko-KR','en-US'],AppleLocale='ko_KR'); plistlib.dump(d,open(p,'wb'))" "$G/.GlobalPreferences.plist"
   xcrun simctl bootstatus "$ID" -b > /dev/null; echo "$TYPE $RUNTIME 켜짐 $(date +%T)"
@@ -59,9 +60,20 @@ test) # tools 폴더에 cloudserver, versitygw, media, gifts 가 있어야 한�
     sleep 2; export TEST_RUNNER_MB_LINK="$(cat $W/link.txt)"
     ( while kill -0 $PC 2>/dev/null; do if [ -f "$W/stop" ]; then rm -f "$W/stop"; kill $PC; echo "시험이 PC 를 끔 $(date +%T)" >> "$OUT/logs/pc.log"; fi; sleep 1; done ) > /dev/null 2>&1 & # 시험이 끄라고 하면 끈다
   }
+  watch() { # 앱이 멈춰 서면 그때 무엇을 하고 있었는지 적어 둔다: CPU 를 30초 넘게 다 쓰거나, 시험이 80초 동안 한 걸음도 나아가지 않을 때
+    local hot=0 still=0 size=0 made=0 now pid
+    while sleep 10; do
+      pid=$(ps -Ao pid=,command= | awk '/MoveBox\.app\/MoveBox/ && !p {p=$1} END {print p}') || true; [ -n "$pid" ] || continue
+      if ps -o pcpu= -p "$pid" | awk '{exit !($1 > 85)}'; then hot=$((hot+1)); else hot=0; fi
+      now=$(stat -f %z "$OUT/logs/$1.log" 2>/dev/null || echo 0); if [ "$now" = "$size" ]; then still=$((still+1)); else still=0; size=$now; fi
+      if { [ $hot = 3 ] || [ $still = 8 ]; } && [ $made -lt 6 ]; then made=$((made+1)); sudo sample "$pid" 2 -file "$OUT/logs/hang-$1-$made.txt" > /dev/null 2>&1; echo "멈춘 듯함: $1 $(date +%T) CPU $hot 그대로 $still"; fi
+    done
+  }
   run() { # 이름, 시험
     local name=$1; shift; echo "$name $(date +%T)"
-    build "$name" -configuration Debug -destination "id=$ID" "$@" test-without-building || FAILED=1
+    watch "$name" & local W8=$!
+    build "$name" -configuration Debug -destination "id=$ID" -test-timeouts-enabled YES -default-test-execution-time-allowance 600 -maximum-test-execution-time-allowance 900 "$@" test-without-building || FAILED=1
+    kill $W8 2>/dev/null || true
     grep -hE "\[측정\]|Test Case .*(passed|failed|skipped)|Test skipped" "$OUT/logs/$name.log" | sed 's/^.*\(Test Case\|\[측정\)/\1/' | sort -u | head -60 || true
   }
   W1="-only-testing:MoveBoxUITests/WalkTests"

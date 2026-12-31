@@ -297,6 +297,7 @@ final class Model {
     func forget(_ s: Spot) async {
         await s.keeper.stop()
         spots.removeAll { $0.id == s.id }
+        inbox.none(s)
         if viewing == s.id { viewing = spots.first?.id }
         Vault.drop(s.id)
         try? book.forget(s.id)

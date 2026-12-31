@@ -426,7 +426,7 @@ final class DriveController: UICollectionViewController {
             flow.invalidateLayout()
             collectionView.reloadData()
             if fresh, old != nil { collectionView.setContentOffset(CGPoint(x: 0, y: -collectionView.adjustedContentInset.top), animated: false) }
-        } else if per != g.columns { per = g.columns; flow.columns = g.columns; flow.invalidateLayout(); sharpen() }
+        } else if per != g.columns { per = g.columns; flow.columns = g.columns; flow.invalidateLayout(); collectionView.layoutIfNeeded(); sharpen() }
         if g.choosing != collectionView.isEditing {
             collectionView.isEditing = g.choosing
             if !g.choosing { for i in collectionView.indexPathsForSelectedItems ?? [] { collectionView.deselectItem(at: i, animated: false) } }

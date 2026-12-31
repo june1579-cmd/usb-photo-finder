@@ -10,13 +10,13 @@ enum Put {
     /// '파일' 앱에서 보이는 폴더
     static var folder: URL { URL.documentsDirectory.appending(path: t("PC에서 받은 파일", "From my PC")) }
 
-    /// 사진 앱에 넣는다. 사진과 움직이는 부분이 짝이면 라이브 포토로, 짝이 아니면 따로 넣는다. 사진 앱이 받지 않으면 오류를 던진다.
-    static func photo(_ list: [Piece]) async throws -> [PHAsset] {
+    /// 사진 앱에 넣는다. 사진과 움직이는 부분이 짝이면 라이브 포토로, 짝이 아니면 따로 넣는다. 사진 앱이 받지 않으면 오류를 던진다. each 는 하나를 넣을 때마다 부른다.
+    @discardableResult static func photo(_ list: [Piece], each: @MainActor (PHAsset) -> Void = { _ in }) async throws -> [PHAsset] {
         if list.count == 2, let p = list.first(where: { !$0.video }), let v = list.first(where: \.video) {
-            if let a = try? await add(p, with: v) { return [a] }
+            if let a = try? await add(p, with: v) { await each(a); return [a] }
         }
         var out: [PHAsset] = []
-        for x in list { out.append(try await add(x)) }
+        for x in list { let a = try await add(x); await each(a); out.append(a) }
         return out
     }
 
@@ -153,7 +153,7 @@ final class Inbox {
         defer { for x in list { try? FileManager.default.removeItem(at: x.file) } }
         if photo {
             do {
-                for a in try await Put.photo(list) { model.gave(a, s) }
+                try await Put.photo(list) { model.gave($0, s) }
                 e.photos += 1
                 return nil
             } catch { e.odd += 1 } // 사진 앱이 받지 않는 형식이다

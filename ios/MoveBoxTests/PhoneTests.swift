@@ -109,8 +109,9 @@ final class PhoneTests: XCTestCase {
     func testCable() async throws {
         let p = try await place(), pins = Pins(); pins.set([p.mark])
         try ctl("plug", false)
+        await MainActor.run { Model.shared.cable.stop() } // 시험을 품은 앱도 같은 창구를 쓴다. 한 아이폰에 앱은 하나뿐이다
         let cable = Cable(); cable.start()
-        defer { cable.stop(); try? ctl("plug", false) }
+        defer { cable.stop(); try? ctl("plug", false); Task { @MainActor in Model.shared.cable.start() } }
         let s = Store(p, wire: PhoneWire(pins), device: "unittest", model: "iPhone14,2", cable: { cable.door })
         _ = try await s.info(); var way = await s.route.way; XCTAssertEqual(way, .near); XCTAssertNil(cable.door)
         try ctl("plug", true)

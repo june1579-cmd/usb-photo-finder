@@ -25,10 +25,11 @@ import UIKit
     /// 손가락 아래에 있거나 가장 가까운 칸
     static func path(_ v: UICollectionView, _ p: CGPoint) -> IndexPath? {
         if let i = v.indexPathForItem(at: p) { return i }
-        return v.indexPathsForVisibleItems.min { a, b in
-            func far(_ i: IndexPath) -> CGFloat { v.layoutAttributesForItem(at: i).map { hypot($0.center.x - p.x, $0.center.y - p.y) } ?? .infinity }
-            return far(a) < far(b)
+        let far: [(IndexPath, CGFloat)] = v.indexPathsForVisibleItems.map { i in
+            guard let c = v.layoutAttributesForItem(at: i)?.center else { return (i, .infinity) }
+            return (i, hypot(c.x - p.x, c.y - p.y))
         }
+        return far.min { $0.1 < $1.1 }?.0
     }
 
     @objc private func pinch(_ g: UIPinchGestureRecognizer) {
@@ -45,19 +46,84 @@ import UIKit
             if to != n {
                 g.scale = 1
                 tick.selectionChanged()
-                UIView.animate(withDuration: 0.28, delay: 0, options: [.curveEaseOut, .beginFromCurrentState, .allowUserInteraction]) { v.transform = .identity }
+                stretch(nil)
                 set(to, held.path, held.y)
-            } else { // 다음 걸음까지는 손가락을 조금 따라간다
-                let k = 1 + (min(1.3, max(0.77, g.scale)) - 1) * 0.35
-                v.transform = CGAffineTransform(translationX: spot.x * (1 - k), y: spot.y * (1 - k)).scaledBy(x: k, y: k)
-            }
+            } else { stretch(1 + (min(1.3, max(0.77, g.scale)) - 1) * 0.35) } // 다음 걸음까지는 손가락을 조금 따라간다
         default:
             v.isScrollEnabled = true
-            UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseOut, .beginFromCurrentState]) { v.transform = .identity }
+            stretch(nil)
         }
     }
 
+    /// 안의 그림만 늘였다 줄인다. nil 이면 부드럽게 제자리로. 틀을 늘이면 화면의 다른 것들이 틀의 크기를 다시 재면서 칸이 어긋난다.
+    private func stretch(_ k: CGFloat?) {
+        guard let l = view?.layer else { return }
+        let from = (l.presentation() ?? l).sublayerTransform
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        l.removeAnimation(forKey: "pinch")
+        l.sublayerTransform = k.map { CATransform3DMakeAffineTransform(CGAffineTransform(translationX: spot.x * (1 - $0), y: spot.y * (1 - $0)).scaledBy(x: $0, y: $0)) } ?? CATransform3DIdentity
+        CATransaction.commit()
+        guard k == nil, !CATransform3DIsIdentity(from) else { return }
+        let a = CABasicAnimation(keyPath: "sublayerTransform")
+        a.fromValue = NSValue(caTransform3D: from)
+        a.duration = 0.26
+        a.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        l.add(a, forKey: "pinch")
+    }
+
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { other === view?.panGestureRecognizer } // 넘기던 손에 한 손가락을 더해도 된다
+}
+
+/// 사진 목록의 칸을 놓는다. 셈은 Board 가 한다. 지금 보는 달의 이름은 맨 위에 머문다.
+final class Rows: UICollectionViewLayout {
+    static let head = UICollectionView.elementKindSectionHeader
+    var counts: [Int] = [], columns = 4, months = true
+    private(set) var board = Board()
+
+    override func prepare() {
+        super.prepare()
+        guard let v = collectionView else { return }
+        let w = v.bounds.width - v.adjustedContentInset.left - v.adjustedContentInset.right, n = w > 600 ? columns * 2 : columns, h: CGFloat = months ? 40 : 0 // 넓은 화면에서는 두 배로 넣는다
+        if board.width != w || board.per != n || board.head != h || board.counts != counts { board = Board(counts: counts, width: w, per: n, head: h) }
+    }
+
+    override var collectionViewContentSize: CGSize { CGSize(width: board.width, height: board.height) }
+    private var top: CGFloat { collectionView.map { $0.contentOffset.y + $0.adjustedContentInset.top } ?? 0 }
+
+    override func layoutAttributesForItem(at p: IndexPath) -> UICollectionViewLayoutAttributes? {
+        guard p.section < board.counts.count, p.item < board.counts[p.section] else { return nil }
+        let a = UICollectionViewLayoutAttributes(forCellWith: p)
+        a.frame = board.frame(p.section, p.item)
+        return a
+    }
+
+    override func layoutAttributesForSupplementaryView(ofKind k: String, at p: IndexPath) -> UICollectionViewLayoutAttributes? {
+        guard k == Rows.head, board.head > 0, p.section < board.counts.count else { return nil }
+        let a = UICollectionViewLayoutAttributes(forSupplementaryViewOfKind: k, with: p)
+        a.frame = board.title(p.section, top)
+        a.zIndex = 10
+        return a
+    }
+
+    override func layoutAttributesForElements(in r: CGRect) -> [UICollectionViewLayoutAttributes]? {
+        var out: [UICollectionViewLayoutAttributes] = []
+        for s in board.parts(r.minY, r.maxY) {
+            if let h = layoutAttributesForSupplementaryView(ofKind: Rows.head, at: IndexPath(item: 0, section: s)) { out.append(h) }
+            for i in board.items(s, r.minY, r.maxY) { if let a = layoutAttributesForItem(at: IndexPath(item: i, section: s)) { out.append(a) } }
+        }
+        return out
+    }
+
+    override func shouldInvalidateLayout(forBoundsChange b: CGRect) -> Bool { months || b.width != collectionView?.bounds.width }
+    override func invalidationContext(forBoundsChange b: CGRect) -> UICollectionViewLayoutInvalidationContext {
+        let c = super.invalidationContext(forBoundsChange: b)
+        if let v = collectionView, months, b.width == v.bounds.width { // 넘기는 동안에는 맨 위에 머무는 이름만 다시 놓는다
+            let i = v.adjustedContentInset.top, a = v.bounds.minY + i, z = b.minY + i
+            c.invalidateSupplementaryElements(ofKind: Rows.head, at: board.parts(min(a, z), max(a, z)).map { IndexPath(item: 0, section: $0) })
+        }
+        return c
+    }
 }
 
 /// 사진 목록. 몇만 장이어도 가볍게 넘어가도록 UIKit 의 것을 쓴다.
@@ -84,18 +150,10 @@ final class GridController: UICollectionViewController {
     private var shots: [Shot] = []
     private var parts: [Part] = []
     private var key = ""
-    private var width: CGFloat = 0
-    private var side: CGFloat = 0
-    private var per = 0                  // 지금 한 줄에 몇 장인지
     private var pinch: Pinch?
-    private let flow = UICollectionViewFlowLayout()
+    private let rows = Rows()
 
-    init() {
-        flow.minimumInteritemSpacing = 2
-        flow.minimumLineSpacing = 2
-        flow.sectionHeadersPinToVisibleBounds = true
-        super.init(collectionViewLayout: flow)
-    }
+    init() { super.init(collectionViewLayout: rows) }
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
     override func viewDidLoad() {
@@ -117,10 +175,11 @@ final class GridController: UICollectionViewController {
         guard let me else { return }
         me.columns = n
         UIView.animate(withDuration: 0.32, delay: 0, usingSpringWithDamping: 0.92, initialSpringVelocity: 0, options: [.allowUserInteraction, .beginFromCurrentState]) { [self] in
-            fit(n)
+            rows.columns = n
+            rows.invalidateLayout()
             collectionView.layoutIfNeeded()
-            guard let p, let f = flow.layoutAttributesForItem(at: p)?.frame else { return }
-            let i = collectionView.adjustedContentInset, end = max(-i.top, flow.collectionViewContentSize.height + i.bottom - collectionView.bounds.height)
+            guard let p, let f = rows.layoutAttributesForItem(at: p)?.frame else { return }
+            let i = collectionView.adjustedContentInset, end = max(-i.top, rows.collectionViewContentSize.height + i.bottom - collectionView.bounds.height)
             collectionView.contentOffset.y = min(end, max(-i.top, f.midY - y))
             collectionView.layoutIfNeeded()
         } completion: { [weak self] _ in self?.sharpen() }
@@ -135,10 +194,10 @@ final class GridController: UICollectionViewController {
             key = now
             shots = g.shots
             parts = g.months ? GridController.months(shots) : shots.isEmpty ? [] : [Part(title: "", from: 0, count: shots.count)]
-            flow.headerReferenceSize = CGSize(width: max(1, width), height: g.months ? 40 : 0)
+            rows.counts = parts.map(\.count); rows.months = g.months; rows.columns = g.columns
+            rows.invalidateLayout()
             collectionView.reloadData()
-        }
-        if per != g.columns, width > 0 { fit(g.columns); sharpen() }
+        } else if rows.columns != g.columns { rows.columns = g.columns; rows.invalidateLayout(); collectionView.layoutIfNeeded(); sharpen() }
         if g.choosing != collectionView.isEditing {
             collectionView.isEditing = g.choosing
             if !g.choosing { for i in collectionView.indexPathsForSelectedItems ?? [] { collectionView.deselectItem(at: i, animated: false) } }
@@ -171,33 +230,13 @@ final class GridController: UICollectionViewController {
         return IndexPath(item: i - parts[s].from, section: s)
     }
 
-    override func viewDidLayoutSubviews() {
-        super.viewDidLayoutSubviews()
-        let w = collectionView.bounds.width - collectionView.adjustedContentInset.left - collectionView.adjustedContentInset.right
-        guard w != width, w > 0, let me else { return }
-        width = w
-        flow.headerReferenceSize = CGSize(width: w, height: me.months ? 40 : 0)
-        fit(me.columns)
-    }
-
-    /// 한 줄에 n 장이 들어가게 칸의 크기를 맞춘다. 넓은 화면에서는 두 배로 넣는다.
-    private func fit(_ columns: Int) {
-        guard width > 0 else { return }
-        per = columns
-        let n = CGFloat(width > 600 ? columns * 2 : columns), s = ((width - (n - 1) * 2) / n * 3).rounded(.down) / 3
-        guard s != side || flow.itemSize.width != s else { return }
-        side = s
-        flow.itemSize = CGSize(width: s, height: s)
-        flow.invalidateLayout()
-    }
-
     /// 크게 볼 때는 보이는 칸에 더 또렷한 사진을 넣는다.
     private func sharpen() { for i in collectionView.indexPathsForVisibleItems { if let c = collectionView.cellForItem(at: i) as? TileCell { clear(c, i) } } }
     private func clear(_ c: TileCell, _ i: IndexPath) {
-        guard let me, side > 170, me.spot.reach == .cable || me.spot.reach == .near else { return }
+        guard let me, rows.board.side > 170, me.spot.reach == .cable || me.spot.reach == .near else { return }
         let s = shots[at(i)]
         guard s.kind != 1 else { return }
-        c.sharpen(me.spot.store, { me.spot.library.book.files(me.spot.id, s.id) }, side * traitCollection.displayScale)
+        c.sharpen(me.spot.store, { me.spot.library.book.files(me.spot.id, s.id) }, rows.board.side * traitCollection.displayScale)
     }
 
     override func numberOfSections(in collectionView: UICollectionView) -> Int { parts.count }

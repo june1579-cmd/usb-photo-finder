@@ -375,14 +375,20 @@ struct FolderPicker: View {
         var go: (String) -> Void
         @State private var inside: [Item]?
         @Environment(\.theme) private var theme
+        private var title: String { folder == Names.files ? t("파일", "Files") : String(folder.split(separator: "/").last ?? "") }
+        private var here: Bool { moving.allSatisfy { f in f.key.dropLast(f.name.count + (f.isFolder ? 1 : 0)) == folder[...] } } // 이미 모두 이 폴더에 있다
+        private func load() async {
+            let all = (try? await spot.store.all(folder, folders: true)) ?? []
+            inside = all.filter { $0.isFolder && $0.key != folder }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        }
         var body: some View {
             List {
                 ForEach(inside ?? []) { f in NavigationLink(value: f.key) { Label(f.name, systemImage: "folder.fill").foregroundStyle(theme.ink) }.disabled(moving.contains { $0.key == f.key }) }
             }
             .overlay { if inside == nil { ProgressView() } else if inside!.isEmpty { Text(t("폴더가 없습니다", "No folders")).foregroundStyle(theme.dim) } }
-            .navigationTitle(folder == Names.files ? t("파일", "Files") : String(folder.split(separator: "/").last ?? "")).navigationBarTitleDisplayMode(.inline)
-            .safeAreaInset(edge: .bottom) { Button(t("여기로 옮기기", "Move here")) { go(folder) }.buttonStyle(Main()).padding(16).disabled(moving.allSatisfy { String($0.key.dropLast($0.name.count + ($0.isFolder ? 1 : 0))) == folder }) }
-            .task { inside = ((try? await spot.store.all(folder, folders: true)) ?? []).filter { $0.isFolder && $0.key != folder }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending } }
+            .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+            .safeAreaInset(edge: .bottom) { Button(t("여기로 옮기기", "Move here")) { go(folder) }.buttonStyle(Main()).padding(16).disabled(here) }
+            .task { await load() }
         }
     }
 }
