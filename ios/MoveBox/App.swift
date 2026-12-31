@@ -52,15 +52,13 @@ struct Root: View {
         let theme = Theme.called(m.prefs.theme)
         Group {
             if m.spots.isEmpty { Welcome() } else {
-                VStack(spacing: 0) {
-                    InboxStrip()
-                    TabView(selection: $tab) {
-                        PhotosView().tabItem { Label(t("사진", "Photos"), systemImage: "photo.on.rectangle") }.tag(0)
-                        FilesView().tabItem { Label(t("파일", "Files"), systemImage: "folder") }.tag(1)
-                        KeepView().tabItem { Label(t("보관", "Keep"), systemImage: "tray.and.arrow.down") }.tag(2)
-                        SettingsView().tabItem { Label(t("설정", "Settings"), systemImage: "slider.horizontal.3") }.tag(3)
-                    }
+                TabView(selection: $tab) {
+                    PhotosView().tabItem { Label(t("사진", "Photos"), systemImage: "photo.on.rectangle") }.tag(0)
+                    FilesView().tabItem { Label(t("파일", "Files"), systemImage: "folder") }.tag(1)
+                    KeepView().tabItem { Label(t("보관", "Keep"), systemImage: "tray.and.arrow.down") }.tag(2)
+                    SettingsView().tabItem { Label(t("설정", "Settings"), systemImage: "slider.horizontal.3") }.tag(3)
                 }
+                .overlay(alignment: .bottom) { InboxStrip().frame(maxWidth: 520).padding(.horizontal, 12).padding(.bottom, 58) } // 아래 막대 바로 위
             }
         }
         .id(m.prefs.lang)
@@ -104,7 +102,7 @@ enum Handed {
     }
 }
 
-/// PC 에서 받는 모습. 어느 화면에서나 맨 위에 띠로 보인다.
+/// PC 에서 받는 모습. 어느 화면에서나 아래 막대 위에 떠 있다. 화면을 밀어내지 않는다.
 struct InboxStrip: View {
     @Environment(\.theme) private var theme
     private var m: Model { Model.shared }
@@ -150,7 +148,8 @@ struct InboxStrip: View {
 
     private func strip<V: View>(@ViewBuilder _ inside: () -> V) -> some View {
         inside().font(.subheadline).foregroundStyle(.white).padding(.horizontal, 18).padding(.vertical, 11).frame(maxWidth: .infinity, alignment: .leading)
-            .background(theme.deep.ignoresSafeArea(edges: .top))
+            .background(theme.deep, in: RoundedRectangle(cornerRadius: 14)).overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(theme.deepLine) }
+            .shadow(color: .black.opacity(0.22), radius: 12, y: 4)
             .accessibilityElement(children: .contain).accessibilityIdentifier("inbox")
     }
 }
