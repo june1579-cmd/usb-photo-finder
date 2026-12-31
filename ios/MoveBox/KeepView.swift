@@ -10,7 +10,7 @@ struct KeepView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 0) {
-                    if let d = Signed.until, d.timeIntervalSinceNow < 2 * 86400 { Expiring(until: d) }
+                    if let d = m.term.until, d.timeIntervalSinceNow < 2 * 86400 { Expiring(until: d, auto: m.term.auto) }
                     if m.photos == .denied || m.photos == .restricted { Closed() }
                     if m.photos == .limited { Limited() }
                     ForEach(m.spots) { SpotPanel(spot: $0) }
@@ -58,12 +58,14 @@ struct KeepView: View {
 
 private struct Expiring: View {
     var until: Date
+    var auto: Bool
     @Environment(\.theme) private var theme
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(t("이 앱은 \(Say.moment(until))까지 열립니다", "This app opens until \(Say.moment(until))")).font(.subheadline.weight(.semibold))
-            Text(t("PC에서 앱을 다시 설치하면 7일이 새로 시작됩니다. 지우지 말고 그 위에 설치하세요.", "Install it again from your PC to start a new 7 days. Install over it, without deleting.")).font(.caption).foregroundStyle(theme.dim)
-        }.foregroundStyle(theme.ink).padding(.horizontal, 18).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading).background(theme.phoneWash)
+            Text(auto ? t("아이폰을 PC에 케이블로 꽂거나, 무브박스를 켜 둔 PC와 같은 Wi-Fi에서 이 앱을 잠시 열어 두면 연장됩니다.", "Plug the iPhone into your PC, or keep this app open for a moment on the same Wi-Fi as the PC running MoveBox.")
+                : t("PC의 무브박스에서 '아이폰 앱'을 누르고 '자동 연장 켜기'를 눌러 주세요. 이 앱을 지우지 마세요.", "In MoveBox on your PC, open iPhone app and choose Extend automatically. Do not delete this app.")).font(.caption).foregroundStyle(theme.dim)
+        }.accessibilityElement(children: .combine).accessibilityIdentifier("expiring").foregroundStyle(theme.ink).padding(.horizontal, 18).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading).background(theme.phoneWash)
     }
 }
 

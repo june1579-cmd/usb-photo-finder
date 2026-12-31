@@ -20,6 +20,7 @@ import (
 	"movebox/internal/outside"
 	"movebox/internal/phone"
 	"movebox/internal/shelf"
+	"movebox/internal/signer"
 )
 
 // Version 은 빌드할 때 채운다.
@@ -150,7 +151,8 @@ type Desk interface {
 	PickFolder(title, start string) string
 	PickFiles(title, start string) []string
 	Title(text string)
-	Attention() // 끝났음을 알린다
+	Attention()             // 끝났음을 알린다
+	Tell(head, text string) // 시계 옆에 알림을 띄운다
 	Paint(r, g, b uint8)
 	Tray(on bool) // 시계 옆에 그림을 둔다. 창을 닫아도 서버가 켜져 있음을 보인다
 }
@@ -158,7 +160,8 @@ type Desk interface {
 // App 은 프로그램 하나다.
 type App struct {
 	log  *Log
-	home string
+	dir  string // 프로그램이 있는 폴더
+	home string // 설정과 기록을 두는 폴더. 쓸 수 있으면 프로그램 폴더와 같다
 	temp string
 	desk Desk
 
@@ -186,6 +189,7 @@ type App struct {
 	serving   *drive.Drive // 서버로 쓰는 드라이브. 빠져 있으면 nil
 	cloudSeen time.Time    // 화면에서 서버 쪽을 마지막으로 본 때
 	saving    backupJob
+	sign      signJob
 
 	shelving sync.Mutex
 	shelves  map[string]*shelf.Shelf // 드라이브마다 모든 파일의 목록
@@ -195,8 +199,9 @@ type App struct {
 // New 는 프로그램을 준비한다. dir 은 프로그램 폴더다.
 func New(dir string) *App {
 	h := home(dir)
-	a := &App{log: openLog(h), home: h, temp: os.TempDir(), quit: make(chan struct{}), making: make(chan struct{}, 2)}
+	a := &App{log: openLog(h), dir: dir, home: h, temp: os.TempDir(), quit: make(chan struct{}), making: make(chan struct{}, 2)}
 	a.log.crashes()
+	a.sign.help = signer.New(filepath.Join(filepath.Dir(a.cloudHome()), "signer"), a.log.Printf)
 	a.st = state{Phase: PhasePhone, Version: Version, Settings: loadSettings(h)}
 	a.log.Printf("시작: 무브박스 %s · %s · %s · %s · %s", Version, systemName(), h, a.st.Settings.Lang, a.st.Settings.Theme)
 	return a
@@ -208,6 +213,7 @@ func (a *App) Start(desk Desk) {
 	go a.watchPhone()
 	go a.watchDrives()
 	go a.watchCloud()
+	go a.watchSigned()
 }
 
 // Close 는 하던 일을 멈추고 끝낸다.
@@ -219,6 +225,7 @@ func (a *App) Close() {
 	a.mu.Unlock()
 	close(a.quit)
 	a.backupAsked(cloud.BackupAsk{Do: "stop"})
+	a.signLeave()
 	a.cloudOff(true)
 	for i := 0; i < 80 && a.Busy(); i++ { // 다 받은 파일의 검사를 마칠 틈을 준다
 		time.Sleep(100 * time.Millisecond)

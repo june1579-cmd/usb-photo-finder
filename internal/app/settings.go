@@ -24,6 +24,7 @@ type Settings struct {
 	Lang      string            `json:"lang"`             // ko, en
 	Theme     string            `json:"theme"`            // 색상
 	Cloud     CloudSettings     `json:"cloud"`            // 아이폰 앱의 서버
+	Sign      SignSettings      `json:"sign"`             // 아이폰 앱의 사용 허가
 }
 
 // Themes 는 고를 수 있는 색상과, 창이 열리는 동안 보일 바탕색이다. 색 하나하나는 frontend/themes.css 에 있다.

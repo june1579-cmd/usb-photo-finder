@@ -330,6 +330,7 @@ function draw() {
   sending(); show($('also'), false); show($('fTo'), false);
   $('cloudButton').setAttribute('aria-pressed', apart);
   $('cloudButton').classList.toggle('on', S.cloud.on);
+  $('cloudButton').classList.toggle('bad', S.cloud.sign.on && !!S.cloud.sign.problem);
   if (apart) { view('cloud'); cloud(); show($('bar'), false); return; }
   if (drive) { const was = $('files').hidden; view('files'); show($('bar'), true); files(); if (was) measure(); return; }
   if (busy) { view('going'); going(); }

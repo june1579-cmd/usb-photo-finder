@@ -21,6 +21,7 @@ import (
 	"movebox/internal/drive"
 	"movebox/internal/fakegalaxy"
 	"movebox/internal/fakephone"
+	"movebox/internal/signer"
 	"movebox/internal/wpd"
 )
 
@@ -33,6 +34,7 @@ func (d desk) PickFolder(string, string) string  { return d.pick }
 func (d desk) PickFiles(string, string) []string { return d.files }
 func (d desk) Title(string)                      {}
 func (d desk) Attention()                        {}
+func (d desk) Tell(head, text string)            { log.Println("알림:", head, "/", text) }
 func (d desk) Paint(r, g, b uint8)               {}
 func (d desk) Tray(bool)                         {}
 
@@ -46,6 +48,9 @@ func main() {
 	which := flag.String("phone", "iphone", "꽂혀 있는 휴대폰: iphone, galaxy, both, none")
 	odd := flag.Int("odd", 0, "케이블로 지울 수 없는 편집한 동영상의 수. 받은 사진과 PC 에 보이지 않는 사진도 함께 넣는다")
 	version := flag.String("ios", "", "아이폰의 iOS 판")
+	has := flag.String("app", "", "아이폰에 든 무브박스 앱의 판(2026.12.31.27)")
+	left := flag.Duration("left", 7*24*time.Hour, "그 앱이 열리는 기한까지 남은 시간")
+	helper := flag.String("signer", "", "앱의 사용 허가를 받아 오는 도우미. 시험할 때는 cmd/fakesigner 를 만들어 넣는다")
 	flag.Parse()
 	if *work == "" {
 		*work, _ = os.MkdirTemp("", "movebox-dev")
@@ -88,7 +93,9 @@ func main() {
 			p.Version = *version
 		}
 	})
+	phone.Install(*has, *left, "cert-1")
 	os.Setenv("USBMUXD_SOCKET_ADDRESS", phone.Address())
+	signer.Program = *helper
 	switch *start {
 	case "noservice":
 		os.Setenv("USBMUXD_SOCKET_ADDRESS", "127.0.0.1:1")
@@ -124,6 +131,7 @@ func main() {
 	mux.Handle("/api/", a.Handler())
 	mux.Handle("/thumb/", a.Handler())
 	mux.Handle("/", http.FileServer(http.Dir(page)))
+	mux.HandleFunc("/dev/app", phone.Door)
 	mux.HandleFunc("/dev/", func(w http.ResponseWriter, r *http.Request) { // 시험용 조작
 		switch strings.TrimPrefix(r.URL.Path, "/dev/") {
 		case "unplug":

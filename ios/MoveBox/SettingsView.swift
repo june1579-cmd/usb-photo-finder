@@ -44,8 +44,10 @@ struct SettingsView: View {
                 }
                 Section {
                     LabeledContent(t("버전", "Version"), value: ["CFBundleShortVersionString", "CFBundleVersion"].compactMap { Bundle.main.object(forInfoDictionaryKey: $0) as? String }.joined(separator: "."))
-                    if let d = Signed.until { LabeledContent(t("이 앱이 열리는 기한", "This app opens until"), value: Say.moment(d)) }
-                } footer: { if Signed.until != nil { Text(t("무료 계정으로 설치한 앱은 7일마다 다시 설치해야 열립니다. 지우지 말고 그 위에 다시 설치하면 자료가 그대로 이어집니다. 기한이 지난 뒤에 해도 됩니다.", "Apps installed with a free account have to be installed again every 7 days. Install over the old one without deleting it and everything stays, even after the date has passed.")) } }
+                    if let d = m.term.until { LabeledContent(t("이 앱이 열리는 기한", "This app opens until"), value: Say.moment(d)).accessibilityIdentifier("until") }
+                } footer: { if m.term.until != nil { Text(m.term.auto
+                    ? t("사흘 전부터 PC의 무브박스가 알아서 연장합니다. 아이폰을 PC에 케이블로 꽂거나, 같은 Wi-Fi에서 이 앱을 열면 됩니다. 기한이 지난 뒤에 꽂아도 다시 열리고, 자료는 그대로 있습니다.", "MoveBox on your PC extends it by itself from three days before. Plug the iPhone into the PC, or open this app on the same Wi-Fi. Plugging it in after the date also works, and everything stays.")
+                    : t("무료 계정으로 설치한 앱은 7일 동안 열립니다. PC의 무브박스에서 '아이폰 앱'을 누르고 '자동 연장 켜기'를 누르면 알아서 연장합니다. 앱을 지우지 않으면, 기한이 지난 뒤에 연장해도 자료는 그대로 있습니다.", "Apps installed with a free account open for 7 days. In MoveBox on your PC, open iPhone app and choose Extend automatically. As long as you do not delete the app, everything stays even if the date has passed.")) } }
             }
             .navigationTitle(t("설정", "Settings")).navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $adding) { AddPlace() }
@@ -53,25 +55,40 @@ struct SettingsView: View {
     }
 }
 
-/// 앱에 든 서명의 기한.
+/// 이 앱이 열리는 기한. 앱에 든 허가에 적혀 있다. PC 의 무브박스가 허가만 새로 넣었으면 PC 가 알려 준 것이 더 늦다.
 enum Signed {
-    static let until: Date? = {
+    struct Term: Equatable { var until: Date?; var auto = false }
+
+    private static let inside: Date? = {
         guard let u = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"), let d = try? Data(contentsOf: u) else { return nil }
         let s = String(decoding: d, as: UTF8.self)
         guard let k = s.range(of: "<key>ExpirationDate</key>"), let a = s.range(of: "<date>", range: k.upperBound..<s.endIndex), let b = s.range(of: "</date>", range: a.upperBound..<s.endIndex) else { return nil }
         return ISO8601DateFormatter().date(from: String(s[a.upperBound..<b.lowerBound]))
     }()
 
-    /// 기한 하루 전에 알려 준다. 알림 센터에만 조용히 놓는 알림이라 iOS 가 따로 묻지 않는다.
+    static var now: Term {
+        let told = UserDefaults.standard.double(forKey: "signedUntil")
+        return Term(until: [inside, told > 0 ? Date(timeIntervalSince1970: told) : nil].compactMap { $0 }.max(), auto: UserDefaults.standard.bool(forKey: "signedAuto"))
+    }
+
+    /// PC 가 알려 준 것을 적어 둔다. 다른 앱의 것이면 믿지 않는다.
+    static func heard(_ x: PCInfo.Signed) {
+        guard x.app == Bundle.main.bundleIdentifier, x.until > 0 else { return }
+        UserDefaults.standard.set(x.until, forKey: "signedUntil"); UserDefaults.standard.set(x.auto ?? false, forKey: "signedAuto")
+    }
+
+    /// 기한 하루 전에 알려 준다. 알림 센터에만 조용히 놓는 알림이라 iOS 가 따로 묻지 않는다. 기한이 늦춰지면 다시 맞춘다.
     static func remind() async {
-        guard let until else { return }
+        let term = now
+        guard let until = term.until else { return }
         let at = until.addingTimeInterval(-86400)
         guard at > Date() else { return } // 하루도 남지 않았으면 보관 화면이 알려 준다
         let c = UNUserNotificationCenter.current()
         guard (try? await c.requestAuthorization(options: [.alert, .sound, .provisional])) == true else { return }
         let n = UNMutableNotificationContent()
-        n.title = t("앱을 다시 설치할 때가 되었습니다", "Time to install the app again")
-        n.body = t("\(Say.moment(until))부터는 열리지 않습니다. PC에서 지우지 말고 그 위에 다시 설치하면 7일이 새로 시작됩니다.", "It stops opening on \(Say.moment(until)). Install over it from your PC, without deleting, to start a new 7 days.")
+        n.title = t("앱의 기한이 다가옵니다", "This app is about to stop opening")
+        n.body = term.auto ? t("\(Say.moment(until))까지 열립니다. 아이폰을 PC에 케이블로 꽂거나, 같은 Wi-Fi에서 앱을 한 번 열면 연장됩니다.", "It opens until \(Say.moment(until)). Plug the iPhone into your PC, or open the app once on the same Wi-Fi, to extend it.")
+            : t("\(Say.moment(until))까지 열립니다. PC의 무브박스에서 '자동 연장 켜기'를 눌러 주세요.", "It opens until \(Say.moment(until)). Choose Extend automatically in MoveBox on your PC.")
         c.removeAllPendingNotificationRequests()
         try? await c.add(UNNotificationRequest(identifier: "until", content: n, trigger: UNCalendarNotificationTrigger(dateMatching: Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: at), repeats: false)))
     }

@@ -239,6 +239,11 @@ func (a *App) met(h handset) {
 	}
 	on := c.On
 	a.mu.Unlock()
+	go func() {
+		if _, err := a.signLook(p.Phone); err != nil {
+			a.log.Printf("아이폰 앱을 살피지 못함: %v", err)
+		}
+	}()
 	if on {
 		go func() {
 			if err := p.AllowAir(); err != nil {

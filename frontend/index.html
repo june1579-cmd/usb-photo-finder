@@ -122,6 +122,11 @@
         <ul id="clPhones"></ul>
         <div class="cl-acts"><button id="clAdd" data-t="clAdd"></button></div>
       </div>
+      <div class="cl-row" id="clSignRow">
+        <h3 data-t="clSign"></h3>
+        <div><b id="clSignState"></b><p id="clSignNote"></p><div class="track" id="clSignTrack" hidden><b></b></div></div>
+        <div class="cl-acts"><button id="clSignDo"></button><button id="clSignOff" data-t="clSignOff"></button></div>
+      </div>
       <div class="cl-row" id="clSendRow">
         <h3 data-t="clSend"></h3>
         <div><p data-t="clSendNote"></p></div>
@@ -210,6 +215,19 @@
   <p data-t="clRestoreText"></p>
   <ol id="clRestoreSteps"></ol>
   <div class="acts"><button class="main" id="clHowGo" data-t="clRestoreGo"></button><button id="clHowNo" data-t="cancel"></button></div>
+</dialog>
+<dialog id="clLogin">
+  <form id="clForm" novalidate>
+    <h2 id="clLoginTitle"></h2>
+    <p id="clLoginText"></p>
+    <label class="field" id="clEmailRow"><span data-t="clEmail"></span><input id="clEmail" type="email" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+    <label class="field" id="clPassRow"><span data-t="clPass"></span><input id="clPass" type="password" autocomplete="off"></label>
+    <label class="field" id="clDigitsRow" hidden><span data-t="clDigits"></span><input id="clDigits" inputmode="numeric" maxlength="6" autocomplete="off"></label>
+    <p class="bad" id="clLoginBad" role="alert" hidden></p>
+    <div class="ways" id="clWays" hidden></div>
+    <div class="acts"><button class="main" id="clLoginGo"></button><button type="button" id="clLoginNo" data-t="cancel"></button></div>
+    <p class="fine" id="clLoginFine" data-t="clLoginFine"></p>
+  </form>
 </dialog>
 <script src="app.js"></script>
 <script src="cloud.js"></script>

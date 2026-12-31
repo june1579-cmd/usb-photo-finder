@@ -55,7 +55,7 @@ func (s *Server) extras() *http.ServeMux {
 		}
 		ready, waiting := s.index.progress()
 		reply(w, map[string]any{"name": s.host.Name(), "version": s.host.Version(), "id": s.keys.server(), "total": total, "free": free, "outside": outside, "at": at,
-			"indexed": ready, "waiting": waiting, "backup": s.host.Backup(BackupAsk{}), "moving": s.held.Load()})
+			"indexed": ready, "waiting": waiting, "backup": s.host.Backup(BackupAsk{}), "moving": s.held.Load(), "signed": s.host.Signed(s.keys.phone(r.Header.Get("X-Movebox-Device")))})
 		return nil
 	})
 
@@ -150,7 +150,7 @@ func (s *Server) extras() *http.ServeMux {
 
 	handle("GET /x/news", func(w http.ResponseWriter, r *http.Request) error { // 앱이 열려 있는 동안 몇 초마다 묻는 짧은 소식
 		ready, waiting := s.index.progress()
-		reply(w, map[string]any{"inbox": s.outbox.left(r.Header.Get("X-Movebox-Device")), "moving": s.held.Load(), "indexed": ready, "waiting": waiting, "away": s.away()})
+		reply(w, map[string]any{"inbox": s.outbox.left(r.Header.Get("X-Movebox-Device")), "moving": s.held.Load(), "indexed": ready, "waiting": waiting, "away": s.away(), "signed": s.host.Signed(s.keys.phone(r.Header.Get("X-Movebox-Device")))})
 		return nil
 	})
 	handle("GET /x/drive", s.drivePage)

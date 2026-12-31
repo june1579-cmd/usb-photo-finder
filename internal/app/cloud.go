@@ -18,6 +18,7 @@ import (
 	"movebox/internal/drive"
 	"movebox/internal/outside"
 	"movebox/internal/phone"
+	"movebox/internal/signer"
 )
 
 // 아이폰 앱의 서버를 켜고 끈다. 옮기기 화면에서 고른 드라이브와 따로 정한다. USB 메모리로 잠깐 바꿨다고 앱에서 사진이 사라지면 안 되기 때문이다.
@@ -64,6 +65,7 @@ type cloudInfo struct {
 	Behind  bool          `json:"behind"`  // 지금 떠 있는 QR 을 옛 판의 앱이 찍었다
 	Sending *cloud.Sent   `json:"sending"` // 아이폰으로 보내는 것. 없으면 nil
 	At      []string      `json:"at"`      // 같은 Wi-Fi 에서 여는 자리
+	Sign    signInfo      `json:"sign"`    // 앱의 사용 허가
 }
 
 var baseNames = [2]string{"무브박스", "MoveBox"}
@@ -216,7 +218,7 @@ func (a *App) cloudOff(leave bool) {
 		s.Close()
 		a.log.Printf("앱 서버를 닫음")
 	}
-	if !leave {
+	if !leave && !a.renewing() {
 		if a.desk != nil {
 			a.desk.Tray(false)
 		}
@@ -308,6 +310,7 @@ func (a *App) cloudLook() {
 		}
 	}
 	info.Backup = a.backupNow()
+	info.Sign = a.signShown()
 	a.mu.Lock()
 	if a.cloud != s { // 보는 사이에 켜거나 껐다. 옛 모습으로 덮으면 화면의 QR 이 닫힌다
 		a.mu.Unlock()
@@ -337,10 +340,13 @@ func (a *App) watchCloud() {
 }
 
 type cloudAsk struct {
-	Do   string `json:"do"`
-	Root string `json:"root"`
-	ID   string `json:"id"`
-	On   bool   `json:"on"`
+	Do    string        `json:"do"`
+	Root  string        `json:"root"`
+	ID    string        `json:"id"`
+	On    bool          `json:"on"`
+	Email string        `json:"email"`
+	Pass  string        `json:"pass"`  // Apple 계정의 암호. 도우미에게 넘기기만 한다
+	Reply signer.Answer `json:"reply"` // 확인 번호를 묻는 말의 대답
 }
 
 func (a *App) cloudDo(in cloudAsk) error {
@@ -438,6 +444,16 @@ func (a *App) cloudDo(in cloudAsk) error {
 		a.backupAsked(cloud.BackupAsk{Do: "stop"})
 	case "restore":
 		return a.offerRestore()
+	case "signin":
+		return a.signIn(in.Email, in.Pass)
+	case "signcode":
+		return a.signAnswer(in.Reply)
+	case "signstop":
+		a.signLeave()
+	case "signout":
+		return a.signOut()
+	case "renew":
+		a.signNow(in.On)
 	default:
 		return errors.New("모르는 일")
 	}
@@ -466,18 +482,27 @@ func (a *App) wall(again bool) {
 	}()
 }
 
-// CloudRunning 은 창을 닫아도 계속 켜 둘지 본다.
-func (a *App) CloudRunning() bool {
+// Stays 는 창을 닫아도 계속 켜 둘지 본다. 아이폰 앱의 서버를 켰거나 앱을 알아서 연장하기로 했을 때다.
+func (a *App) Stays() bool {
 	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.cloud != nil
+	open := a.cloud != nil
+	a.mu.Unlock()
+	return open || a.renewing()
 }
 
-// CloudWanted 는 서버를 켜 두기로 했는지 본다. 프로그램이 막 열릴 때 쓴다.
-func (a *App) CloudWanted() bool {
+// renewing 은 아이폰 앱을 알아서 연장하기로 했는지 본다.
+func (a *App) renewing() bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.st.Settings.Cloud.On
+	return a.st.Settings.Sign.On && a.sign.help.Ready()
+}
+
+// Wanted 는 창 없이도 할 일이 있는지 본다. Windows 와 함께 시작할 때 쓴다.
+func (a *App) Wanted() bool {
+	a.mu.Lock()
+	on := a.st.Settings.Cloud.On
+	a.mu.Unlock()
+	return on || a.renewing()
 }
 
 // CloudFirstHide 는 창을 처음 숨기는 것인지 보고 기억한다. 처음 한 번만 알려 준다.

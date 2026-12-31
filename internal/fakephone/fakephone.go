@@ -62,6 +62,11 @@ type Phone struct {
 	Apps     map[int]string // 앱이 연 창구 → 이 PC 안의 자리. 케이블로 온 연결을 그리로 잇는다
 	Backup   BackupPlan     // 전체 백업을 어떻게 할지
 
+	Programs      map[string]Program // 설치된 앱들. nil 이면 무브박스 하나
+	Permits       [][]byte           // 들어 있는 앱 사용 허가들
+	RefusePermit  int64              // 0 이 아니면 새 허가를 이 번호로 물리친다
+	RefuseInstall string             // 빈 글이 아니면 앱 설치를 이 말로 물리친다
+
 	flight   int64
 	heard    map[net.Conn]map[string]bool // 알림을 듣는 연결들
 	cert     []byte
@@ -252,6 +257,16 @@ func (p *Phone) mux(c net.Conn) error {
 				}
 				return p.serve(service, t)
 			}
+		case "Take": // 진짜에는 없는 말. 시험용 도우미(signer.go)가 앱을 넣을 때 쓴다
+			r := map[string]any{"MessageType": "Result", "Number": 0}
+			if why := get(p, func(p *Phone) string { return p.RefuseInstall }); !plugged {
+				r["Number"], r["Why"] = 2, "케이블로 꽂혀 있지 않음"
+			} else if why != "" {
+				r["Number"], r["Why"] = 1, why
+			} else if e := p.take(m.PairRecordID); e != nil {
+				r["Number"], r["Why"] = 1, e.Error()
+			}
+			err = say(tag, r)
 		default:
 			err = result(1)
 		}
@@ -455,7 +470,8 @@ func (p *Phone) afc(c net.Conn) error {
 			if len(head) > 9 && u64(head) == 2 && string(head[8:len(head)-1]) == "/com.apple.itunes.lock_sync" { // 동기화 자리
 				return reply(n, 14, binary.LittleEndian.AppendUint64(nil, 1<<40), nil)
 			}
-			if len(head) < 9 || u64(head) != 1 { // 이 프로그램은 읽기로만 연다
+			staging := len(head) > 9 && strings.HasPrefix(strings.TrimLeft(string(head[8:]), "/"), "PublicStaging/")
+			if len(head) < 9 || u64(head) != 1 && !(u64(head) == 3 && staging) { // 사진이 있는 곳은 읽기로만 연다. 쓰는 것은 앱을 넣을 때뿐이다
 				return status(n, 10)
 			}
 			path, ok := local(head[8:])
@@ -463,6 +479,9 @@ func (p *Phone) afc(c net.Conn) error {
 				return status(n, 10)
 			}
 			f, err := os.Open(path)
+			if u64(head) == 3 {
+				f, err = os.Create(path)
+			}
 			if err != nil {
 				return status(n, 8)
 			}
@@ -477,6 +496,26 @@ func (p *Phone) afc(c net.Conn) error {
 			})
 			fmu.Unlock()
 			return reply(n, 14, binary.LittleEndian.AppendUint64(nil, h), nil)
+		case 9:
+			dir, ok := local(head)
+			if !ok || !strings.HasPrefix(strings.TrimLeft(string(head), "/"), "PublicStaging") || os.MkdirAll(dir, 0o755) != nil {
+				return status(n, 10)
+			}
+			return status(n, 0)
+		case 16:
+			if len(head) < 8 {
+				return status(n, 7)
+			}
+			fmu.Lock()
+			f := files[u64(head)]
+			fmu.Unlock()
+			if f == nil {
+				return status(n, 7)
+			}
+			if _, err := f.Write(head[8:]); err != nil {
+				return status(n, 10)
+			}
+			return status(n, 0)
 		case 0x1B:
 			if len(head) < 16 || u64(head) != 1<<40 {
 				return status(n, 7)

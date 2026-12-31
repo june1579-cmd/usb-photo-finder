@@ -106,7 +106,7 @@ for name, d in (("PC", sys.argv[2]), ("S3", sys.argv[3])):
     for v in sorted(sum(have.values(), []))[:12]: print("   ", v)
 sys.exit(1 if bad else 0)
 P
-  xcrun simctl ui "$ID" content_size large; fresh; run cable $W1/test9Cable # 처음부터 케이블로 보관하고, 뽑고, 기다린다
+  xcrun simctl ui "$ID" content_size large; fresh; run cable $W1/test9Cable $W1/testSigned # 처음부터 케이블로 보관하고, 뽑고, 기다린다. 앱의 기한
   (cd $W && find pc -type f | sort | head -120) > "$OUT/logs/files.txt" || true
   kill $PC $GW 2>/dev/null || true
   xcrun simctl shutdown "$ID" || true

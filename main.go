@@ -55,7 +55,7 @@ func main() {
 	}
 	d := &desk{core: core, ready: make(chan struct{})}
 	d.tray = newTray(core.Say, d.front, d.quit)
-	quiet := slices.Contains(os.Args[1:], "--tray") && core.CloudWanted() // Windows 와 함께 시작할 때는 창 없이 서버만 연다
+	quiet := slices.Contains(os.Args[1:], "--tray") && core.Wanted() // Windows 와 함께 시작할 때는 창 없이 서버만 연다
 	first := !running()
 	if first {
 		core.Start(d) // 창이 그려지는 동안 사진 목록을 읽어 둔다
@@ -75,10 +75,10 @@ func main() {
 			}
 		},
 		OnBeforeClose: func(ctx context.Context) bool {
-			if core.CloudRunning() && !d.quitting.Load() { // 아이폰 앱의 서버는 창을 닫아도 계속 켜 둔다
+			if core.Stays() && !d.quitting.Load() { // 아이폰 앱의 서버는 창을 닫아도 계속 켜 둔다
 				runtime.WindowHide(ctx)
 				if core.CloudFirstHide() {
-					d.tray.tell()
+					d.tray.tell(core.Say("trayHead"), core.Say("trayText"))
 				}
 				return true
 			}
@@ -121,6 +121,9 @@ func (d *desk) quit() {
 
 // Tray 는 시계 옆의 그림을 넣거나 뺀다.
 func (d *desk) Tray(on bool) { d.tray.set(on) }
+
+// Tell 은 시계 옆에 알림을 띄운다. 누르면 창이 열린다.
+func (d *desk) Tell(head, text string) { d.tray.tell(head, text) }
 
 func (d *desk) front() {
 	<-d.ready

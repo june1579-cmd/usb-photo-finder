@@ -43,6 +43,7 @@ func (desk) PickFolder(string, string) string  { return "" }
 func (desk) PickFiles(string, string) []string { return nil }
 func (desk) Title(string)                      {}
 func (desk) Attention()                        {}
+func (desk) Tell(string, string)               {}
 func (desk) Tray(bool)                         {}
 func (desk) Paint(uint8, uint8, uint8)         {}
 

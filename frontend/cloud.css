@@ -49,4 +49,18 @@
 .cl-side .plain { margin: 12px 0 0 -10px; }
 .cl-code { width: 232px; max-width: 100%; margin: 0 auto 20px; padding: 14px; background: #fff; }
 .cl-code svg { display: block; width: 100%; fill: #000; }
+
+.toapp.bad::after { content: ""; width: 9px; height: 9px; margin-left: -2px; border-radius: 50%; background: var(--phone-strong, #ff7a59); }
+#clLogin { width: min(460px, calc(100% - 40px)); }
+.field { display: block; margin-top: 16px; }
+.field span { display: block; margin-bottom: 5px; font-size: 14px; font-weight: 600; color: var(--dim); }
+.field input { width: 100%; height: 44px; padding: 0 13px; background: var(--page); border: 1.5px solid var(--line); border-radius: 8px; }
+.field input:focus { outline: 2.5px solid var(--drive-strong); outline-offset: 1px; }
+.field input:disabled { color: var(--dim); background: var(--panel); }
+#clDigits { height: 56px; font-size: 28px; font-weight: 600; letter-spacing: .32em; font-variant-numeric: tabular-nums; }
+#clLoginBad { margin-top: 14px; font-weight: 600; }
+.ways { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 14px; }
+.ways button { font-size: 14px; font-weight: 600; color: var(--drive-strong); text-decoration: underline; text-underline-offset: 3px; }
+#clLogin .acts { margin-top: 22px; }
+#clLogin .fine { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 13.5px; color: var(--dim); }
 @media (max-width: 1060px) { .cloud { grid-template-columns: minmax(0, 1fr) 280px; } .cl-row { grid-template-columns: 120px minmax(0, 1fr) auto; column-gap: 14px; } .toapp { padding-right: 10px; } }

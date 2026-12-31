@@ -37,10 +37,16 @@ type testHost struct {
 	t              *testing.T
 }
 
-func (h *testHost) Name() string          { return "PC" }
-func (h *testHost) Lang() string          { return "ko" }
-func (h *testHost) Version() string       { return "1" }
-func (h *testHost) Paired(string)         { h.paired.Add(1) }
+func (h *testHost) Name() string    { return "PC" }
+func (h *testHost) Lang() string    { return "ko" }
+func (h *testHost) Version() string { return "1" }
+func (h *testHost) Paired(string)   { h.paired.Add(1) }
+func (h *testHost) Signed(phone string) *Signed {
+	if phone != "00008110-TEST" {
+		return nil
+	}
+	return &Signed{App: "app.movebox.personal.ABCDE12345", Until: 1798700000}
+}
 func (h *testHost) Behind()               { h.behind.Add(1) }
 func (h *testHost) Stay()                 {}
 func (h *testHost) Space() (int64, int64) { return h.total.Load(), h.free.Load() }
@@ -589,6 +595,23 @@ func TestPairing(t *testing.T) {
 		if code, _ := g.as(x.id, x.secret, x.device, "GET", "/x/info"); code != x.want {
 			t.Error(x.device, x.id, code)
 		}
+	}
+	// PC 가 앱을 언제까지 열리게 해 두었는지는, 케이블로 온 적이 있어 누구인지 아는 아이폰에만 알려 준다
+	told := func(id, secret, device string) string {
+		_, body := g.as(id, secret, device, "GET", "/x/info")
+		var v struct{ Signed json.RawMessage }
+		_ = json.Unmarshal(body, &v)
+		return string(v.Signed)
+	}
+	if got := told(next, nextSecret, "내 아이폰"); got != "null" {
+		t.Error("모르는 아이폰에 기한을 알려 줌", got)
+	}
+	g.s.keys.find(next).Phone = "00008110-TEST"
+	if got := told(next, nextSecret, "내 아이폰"); got != `{"app":"app.movebox.personal.ABCDE12345","until":1798700000,"auto":false}` {
+		t.Error("기한을 알려 주지 않음", got)
+	}
+	if got := told(her, herSecret, "아내 아이폰"); got != "null" {
+		t.Error("다른 아이폰의 기한을 알려 줌", got)
 	}
 	// 기한
 	b, c = g.scan()

@@ -4,6 +4,7 @@ import (
 	"runtime"
 	"sync"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -38,6 +39,7 @@ const (
 	trayShow  = 0x8000 + 2
 	trayHide  = 0x8000 + 3
 	trayTell  = 0x8000 + 4
+	trayDone  = 0x8000 + 5
 )
 
 type notifyData struct {
@@ -64,6 +66,10 @@ type tray struct {
 	icon       uintptr
 	reborn     uintptr // 탐색기가 다시 시작하면 오는 알림. 그림을 다시 넣어야 한다
 	on         bool
+	brief      bool // 알림을 띄우느라 잠깐 넣은 그림
+
+	telling    sync.Mutex
+	head, text string
 }
 
 func newTray(say func(string) string, open, quit func()) *tray {
@@ -84,7 +90,14 @@ func (t *tray) set(on bool) {
 	}
 }
 
-func (t *tray) tell() { t.send(trayTell) }
+// tell 은 알림을 띄운다. 그림이 없을 때는 알림이 보이는 동안만 넣는다.
+func (t *tray) tell(head, text string) {
+	t.telling.Lock()
+	defer t.telling.Unlock()
+	t.head, t.text = head, text
+	t.send(trayTell)
+	time.AfterFunc(time.Minute, func() { t.send(trayDone) })
+}
 
 func wide(s string) *uint16 { p, _ := windows.UTF16PtrFromString(s); return p }
 
@@ -131,22 +144,33 @@ func (t *tray) note(how uintptr, more func(d *notifyData)) {
 func (t *tray) proc(window, message, w, l uintptr) uintptr {
 	switch message {
 	case trayShow:
-		t.on = true
-		t.note(0, nil)
+		how := uintptr(0)
+		if t.on || t.brief { // 이미 있으면 말만 새로 한다
+			how = 1
+		}
+		t.on, t.brief = true, false
+		t.note(how, nil)
 	case trayHide:
-		if t.on {
-			t.on = false
+		if t.on || t.brief {
+			t.on, t.brief = false, false
+			t.note(2, nil)
+		}
+	case trayDone:
+		if t.brief {
+			t.brief = false
 			t.note(2, nil)
 		}
 	case trayTell:
-		if t.on {
-			t.note(1, func(d *notifyData) {
-				d.flags |= 16
-				d.infoFlags = 1
-				copy(d.title[:63], windows.StringToUTF16(t.say("trayHead")))
-				copy(d.info[:255], windows.StringToUTF16(t.say("trayText")))
-			})
+		if !t.on && !t.brief {
+			t.brief = true
+			t.note(0, nil)
 		}
+		t.note(1, func(d *notifyData) {
+			d.flags |= 16
+			d.infoFlags = 1
+			copy(d.title[:63], windows.StringToUTF16(t.head))
+			copy(d.info[:255], windows.StringToUTF16(t.text))
+		})
 	case t.reborn:
 		if t.on {
 			t.note(0, nil)

@@ -113,7 +113,7 @@ final class Spot: Identifiable {
     private func read() async {
         do {
             if place.isPC, !(await store.route.still()) { reach = .asking }
-            if place.isPC { let i = try await store.info(); info = i; held = i.moving ?? false; counted = i.indexed ?? -1 } else if !sealed { try await store.sealed(); sealed = true }
+            if place.isPC { let i = try await store.info(); info = i; held = i.moving ?? false; counted = i.indexed ?? -1; if let x = i.signed { Model.shared.heard(x) } } else if !sealed { try await store.sealed(); sealed = true }
             if try await library.swapped() { await keeper.reset() }
             try await library.refresh()
             await look()
@@ -175,6 +175,7 @@ final class Model {
     var looked = false
     var network = Net.Now()
     var arrived: [URL] = []       // 다른 앱에서 건네받은 파일
+    private(set) var term = Signed.now // 이 앱이 열리는 기한
     private(set) var once = false { didSet { if once != oldValue { carrier.cellular(cellular) } } } // 이번에는 셀룰러로 보관하기로 했다
     var adding = 0 { didSet { listen() } } // PC 를 더하는 화면이 떠 있다
     @ObservationIgnored private var scanning = false
@@ -421,6 +422,15 @@ final class Model {
         await scan()
     }
 
+    /// PC 가 이 앱을 언제까지 열리게 해 두었는지 알려 주었다. 달라졌으면 하루 전 알림도 다시 맞춘다.
+    func heard(_ x: PCInfo.Signed) {
+        Signed.heard(x)
+        let now = Signed.now
+        guard now != term else { return }
+        term = now
+        Task { await Signed.remind() }
+    }
+
     // MARK: 앞으로 나올 때와 뒤로 갈 때
 
     func appear() {
@@ -451,6 +461,7 @@ final class Model {
         do {
             let x = try await s.store.news()
             await s.look()
+            if let g = x.signed { heard(g) }
             if x.moving != s.held { s.held = x.moving; if !x.moving { await s.refresh(); await scan() } } else if slowly, s.status.trouble != nil || x.away { await mend(s) }
             if x.indexed != s.counted, !(s.status.running && s.status.left > 0) { s.counted = x.indexed; await s.reread() }
             if x.inbox > 0 { inbox.open(s) } else { inbox.none(s) }
@@ -504,6 +515,7 @@ final class Model {
         for _ in 0..<20 where !network.on { try? await Task.sleep(for: .milliseconds(100)) } // 막 깨어났으면 어느 네트워크인지 알 때까지 잠깐 기다린다
         guard !thrifty else { return }
         await refresh()
+        await Signed.remind()
         await people.daily()
         while !until(), spots.contains(where: { $0.status.running && $0.status.trouble == nil && $0.status.left > 0 }) { try? await Task.sleep(for: .milliseconds(500)) }
         for s in spots { await s.keeper.flush() }

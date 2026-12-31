@@ -47,6 +47,7 @@ function cloud() {
   for (const id of ['clPhonesRow', 'clOutRow', 'clAutoRow', 'clAwakeRow']) show($(id), c.on);
   show($('clSendRow'), c.on && c.phones.length > 0);
   phones(c.phones);
+  signed(c.sign); login(c.sign);
 
   const o = c.outside, step = !c.wantOut ? 'off' : o.step === 'off' ? 'starting' : o.step;
   const [state, note] = { off: L.clOutOff, starting: L.clOutWait, login: L.clOutLogin, allow: L.clOutAllow, ready: [L.clOutReady[0], L.clOutReady[1](o.address)], failed: L.clOutFail }[step];
@@ -82,6 +83,103 @@ function cloud() {
     $('clSteps').replaceChildren(...steps.map(s => { const li = document.createElement('li'); li.textContent = s; return li; }));
   }
 }
+
+// ---------------------------------------------------------------- 앱 사용 기간
+
+const words = (x, more) => typeof x === 'function' ? x(more) : x;
+
+// signed 는 앱을 언제까지 열 수 있는지와, 알아서 연장하는 일의 지금 모습이다.
+function signed(g) {
+  show($('clSignRow'), g.can);
+  if (!g.can) return;
+  const over = g.has && g.until * 1000 < Date.now(), until = g.has ? (over ? L.clSignOver : L.clSignUntil)(day(g.until)) : '';
+  let head, note, label = '', what = null;
+  if (g.busy) {
+    [head, note] = words(L.clSignBusy[g.busy], Math.floor(g.done * 100) + '%');
+  } else if (!g.on) {
+    [head, note] = g.has ? [until, L.clSignIdle] : g.known ? L.clSignNone : L.clSignUnknown;
+    [label, what] = [L.clSignTurnOn, openLogin];
+  } else if (g.problem) {
+    [head, note] = words(L.clSignFail[g.problem] || L.clSignFail.other, g.code);
+    if (g.has) note += ' ' + (over ? L.clSignOverToo : L.clSignUntilToo)(day(g.until));
+    if (['login', 'team', 'locked', 'computer'].includes(g.problem)) [label, what] = [L.clSignAgain, openLogin];
+    else if (g.problem === 'certs') [label, what] = [L.clSignCerts, () => question(...L.clSignCertsAsk, L.clSignCerts, () => cloudDo('renew', { on: true }))];
+    else [label, what] = [L.clSignRetry, () => act(() => cloudDo('renew'))];
+  } else {
+    [head, note] = g.has ? [until, g.fresh ? L.clSignFresh : L.clSignAuto] : g.known ? L.clSignPut : L.clSignUnknown;
+    label = !g.has ? L.clSignPutDo : g.fresh && g.wired ? L.clSignFreshDo : L.clSignNow;
+    what = () => act(() => cloudDo('renew'));
+  }
+  put($('clSignState'), head); put($('clSignNote'), note);
+  show($('clSignTrack'), g.busy === 'installing'); $('clSignTrack').firstElementChild.style.width = g.done * 100 + '%';
+  show($('clSignDo'), !!what); put($('clSignDo'), label); $('clSignDo').onclick = what;
+  show($('clSignOff'), g.on && !g.busy);
+}
+
+// 로그인하는 창. 암호는 보내고 나면 여기서도 지운다.
+// in: 보내고 기다리는 중. seen: 프로그램이 로그인하기 시작한 것을 보았다. code: 확인 번호를 묻는 데까지 왔다. shown, told: 화면에 낸 물음과 대답한 물음의 차례.
+let flow = { in: false, seen: false, code: false, shown: 0, told: 0 };
+function openLogin() {
+  flow = { in: false, seen: false, code: false, shown: 0, told: 0 };
+  if (S.cloud.sign.login) { S.cloud.sign.login = null; cloudDo('signstop').catch(() => {}); }
+  $('clPass').value = $('clDigits').value = '';
+  $('clLogin').showModal();
+  login(S.cloud.sign);
+  $($('clEmail').value ? 'clPass' : 'clEmail').focus();
+}
+
+function login(g) {
+  const box = $('clLogin'), l = g.login, step = l ? l.step : '';
+  if (step && !box.open && !document.querySelector('dialog[open]')) { flow = { in: true, seen: true, code: false, shown: 0, told: 0 }; box.showModal(); } // 창을 다시 열었는데 로그인하던 중이다
+  if (!box.open) return;
+  if (step && !l.mine) flow.seen = true;
+  if (flow.in && flow.seen && !l) { flow.in = false; box.close(); return; } // 마쳤거나 그만두었다
+  const bad = l && l.problem ? words(L.clLoginFail[l.problem] || L.clLoginFail.other, l.code) : '';
+  if (bad && flow.in) { flow = { in: false, seen: false, code: false, shown: 0, told: 0 }; }
+  const ask = step === 'code' && l.asked !== flow.told, wait = flow.in && !ask, fresh = ask && l.asked !== flow.shown;
+  if (ask) flow.code = true;
+  put($('clLoginTitle'), flow.code ? L.clCodeTitle : L.clLoginTitle);
+  put($('clLoginText'), !flow.code ? L.clLoginText : ask ? (l.choose ? L.clCodeChoose : l.sms ? L.clCodeSms : L.clCodeText) : '');
+  for (const id of ['clEmailRow', 'clPassRow', 'clLoginFine']) show($(id), !flow.code);
+  show($('clDigitsRow'), flow.code && !(ask && l.choose));
+  for (const id of ['clEmail', 'clPass', 'clDigits', 'clLoginGo']) $(id).disabled = wait;
+  const wrong = ask && l.wrong ? L.clCodeWrong : wait ? '' : bad;
+  put($('clLoginBad'), wrong); show($('clLoginBad'), !!wrong);
+  put($('clLoginGo'), wait ? L.clLoginWait : flow.code ? L.clCodeGo : L.clLoginGo);
+  show($('clLoginGo'), !(ask && l.choose)); show($('clWays'), ask);
+  if (!fresh) return;
+  flow.shown = l.asked; // 새로 물었다
+  const ways = [...(l.numbers || []).map(n => [L.clCodeBySms(n.text), { sms: n.id }]), ...(l.sms || l.choose ? [[L.clCodeByDevice, { devices: true }]] : []), ...(l.choose ? [] : [[L.clCodeAgain, { again: true }]])];
+  $('clWays').replaceChildren(...ways.map(([text, reply]) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = text; b.onclick = () => tell('signcode', { reply });
+    return b;
+  }));
+  $('clDigits').value = ''; $('clDigits').focus();
+}
+
+function tell(what, more) {
+  flow.in = true; flow.told = flow.shown;
+  S.cloud.sign.login = { step: 'wait', mine: true };
+  login(S.cloud.sign);
+  act(() => cloudDo(what, more));
+}
+$('clForm').onsubmit = e => {
+  e.preventDefault();
+  if ($('clLoginGo').disabled) return;
+  if (flow.code) {
+    const digits = $('clDigits').value.replace(/\D/g, '');
+    if (digits.length === 6) tell('signcode', { reply: { code: digits } });
+    return;
+  }
+  const email = $('clEmail').value.trim(), pass = $('clPass').value;
+  if (!email || !pass) { $(email ? 'clPass' : 'clEmail').focus(); return; }
+  $('clPass').value = '';
+  tell('signin', { email, pass });
+};
+$('clDigits').oninput = () => { if ($('clDigits').value.replace(/\D/g, '').length === 6) $('clForm').requestSubmit(); };
+$('clLogin').oncancel = $('clLoginNo').onclick = () => { $('clPass').value = ''; $('clLogin').close(); S.cloud.sign.login = null; cloudDo('signstop').catch(() => {}); };
+$('clSignOff').onclick = () => { const g = S.cloud.sign; question(L.clSignOffAsk[0], L.clSignOffAsk[1](g.has ? day(g.until) : ''), L.clSignOff, () => cloudDo('signout')); };
 
 let shownPhones = '';
 function phones(list) {

@@ -10,6 +10,7 @@
 //	plug  있는 동안 케이블이 꽂혀 있는 것으로 한다(가상 아이폰은 맥과 창구를 함께 쓴다)
 //	hold  있는 동안 PC 가 케이블로 옮기는 중인 것으로 한다
 //	send  한 줄에 하나씩 적은 파일을 아이폰으로 보낸다. 읽고 나면 지운다
+//	signed  '앱의 번호 때(초)'를 적어 두면, PC 가 그 앱의 사용 허가를 그때까지 연장해 둔 것으로 한다
 package main
 
 import (
@@ -20,6 +21,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -32,16 +34,28 @@ import (
 
 type host struct {
 	dir, lang string
+	ctl       string
 	used      chan struct{} // 연결 글이 쓰였다
 	mu        sync.Mutex
 	b         cloud.Backup
 }
 
-func (h *host) Name() string           { return "시험용 PC" }
-func (h *host) Lang() string           { return h.lang }
-func (h *host) Version() string        { return "시험판" }
-func (h *host) Behind()                {}
-func (h *host) Paired(string)          { h.used <- struct{}{} }
+func (h *host) Name() string    { return "시험용 PC" }
+func (h *host) Lang() string    { return h.lang }
+func (h *host) Version() string { return "시험판" }
+func (h *host) Behind()         {}
+func (h *host) Paired(string)   { h.used <- struct{}{} }
+
+// Signed 는 ctl 폴더의 signed 파일에 적힌 때(초)까지 열리게 해 둔 것으로 한다.
+func (h *host) Signed(string) *cloud.Signed {
+	b, err := os.ReadFile(filepath.Join(h.ctl, "signed"))
+	if h.ctl == "" || err != nil {
+		return nil
+	}
+	app, until, _ := strings.Cut(strings.TrimSpace(string(b)), " ")
+	n, _ := strconv.ParseInt(until, 10, 64)
+	return &cloud.Signed{App: app, Until: n, Auto: true}
+}
 func (h *host) Stay()                  {}
 func (h *host) Log(f string, a ...any) { log.Printf(f, a...) }
 func (h *host) Space() (int64, int64) {
@@ -91,7 +105,7 @@ func main() {
 	plain := flag.String("plain", "", "서명을 시험할 때 쓰는, 암호화하지 않는 자리")
 	ctl := flag.String("ctl", "", "PC 에서 할 일을 시키는 폴더")
 	flag.Parse()
-	h := &host{dir: *dir, lang: *lang, used: make(chan struct{}, 100)}
+	h := &host{dir: *dir, lang: *lang, ctl: *ctl, used: make(chan struct{}, 100)}
 	_ = os.MkdirAll(*dir, 0o755)
 	s, err := cloud.New(filepath.Join(*dir, "home"), h)
 	if err != nil {

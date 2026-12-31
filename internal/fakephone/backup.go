@@ -34,7 +34,7 @@ type BackupPlan struct {
 	Want    map[string]string // 끝난 뒤 있어야 할 파일(백업 폴더 안의 자리 → SHA-1)
 }
 
-var known = map[string]bool{"com.apple.afc": true, "com.apple.mobilebackup2": true, "com.apple.mobile.notification_proxy": true, "com.apple.mobile.installation_proxy": true, "com.apple.springboardservices": true, "com.apple.mobile.heartbeat": true}
+var known = map[string]bool{"com.apple.afc": true, "com.apple.mobilebackup2": true, "com.apple.mobile.notification_proxy": true, "com.apple.mobile.installation_proxy": true, "com.apple.springboardservices": true, "com.apple.mobile.heartbeat": true, "com.apple.misagent": true}
 
 func (p *Phone) serve(service string, c net.Conn) error {
 	switch service {
@@ -48,6 +48,8 @@ func (p *Phone) serve(service string, c net.Conn) error {
 		return p.icons(c)
 	case "com.apple.mobile.heartbeat":
 		return p.heart(c)
+	case "com.apple.misagent":
+		return p.agent(c)
 	}
 	return p.afc(c)
 }
@@ -180,24 +182,6 @@ func (p *Phone) shout(name string) {
 			_, _ = c.Write(append(binary.BigEndian.AppendUint32(nil, uint32(len(b))), b...))
 		}
 	}
-}
-
-func (p *Phone) installed(c net.Conn) error {
-	t := newTalk(c)
-	var m map[string]any
-	if err := t.hear(&m); err != nil {
-		return err
-	}
-	for _, id := range []string{"com.kakao.talk", "app.movebox.phone"} {
-		one := map[string]any{"CFBundleIdentifier": id}
-		if id == "com.kakao.talk" {
-			one["ApplicationSINF"], one["iTunesMetadata"] = []byte("sinf"), []byte("meta")
-		}
-		if err := t.say(map[string]any{"Status": "BrowsingApplications", "CurrentList": []any{one}}); err != nil {
-			return err
-		}
-	}
-	return t.say(map[string]any{"Status": "Complete"})
 }
 
 func (p *Phone) icons(c net.Conn) error {

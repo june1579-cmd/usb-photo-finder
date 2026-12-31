@@ -127,6 +127,18 @@ final class WayTests: XCTestCase {
         try await r.library.erase(list.compactMap { r.library.book.kept(r.library.id, $0.id)?.photo })
     }
 
+    /// PC 가 앱의 사용 허가를 연장하면 그 기한을 알려 준다. 모르면 비어 있고, 옛 판의 PC 는 아예 말하지 않는다.
+    func testSigned() async throws {
+        let p = try await Servers.pc(), s = Store(p, wire: PlainWire(), device: "시험", model: "iPhone14,2")
+        guard let ctl else { throw XCTSkip("PC 에 일을 시킬 수 없음") }
+        var i = try await s.info(), n = try await s.news(); XCTAssertNil(i.signed); XCTAssertNil(n.signed)
+        let f = ctl.appendingPathComponent("signed"); defer { try? FileManager.default.removeItem(at: f) }
+        try Data("app.movebox.personal.ABCDE12345 1798700000\n".utf8).write(to: f, options: .atomic)
+        let want = PCInfo.Signed(app: "app.movebox.personal.ABCDE12345", until: 1_798_700_000, auto: true)
+        i = try await s.info(); n = try await s.news(); XCTAssertEqual(i.signed, want); XCTAssertEqual(n.signed, want)
+        let old = try JSONDecoder().decode(PCNews.self, from: Data(#"{"inbox":0,"moving":false,"indexed":3,"waiting":0,"away":false}"#.utf8)); XCTAssertNil(old.signed)
+    }
+
     /// PC 에서 보낸 것을 받고, 드라이브의 모든 파일을 본다.
     func testGifts() async throws {
         let p = try await Servers.pc()

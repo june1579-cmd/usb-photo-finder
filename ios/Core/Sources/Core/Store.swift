@@ -57,6 +57,12 @@ struct PCInfo: Codable, Equatable, Sendable {
         var size: Int64?
         var encrypted: Bool?
     }
+    /// 이 PC 가 아이폰 앱의 사용 허가를 언제까지로 해 두었는지. 허가만 새로 넣으면 앱은 스스로 알 수 없다.
+    struct Signed: Codable, Equatable, Sendable {
+        var app: String          // 앱의 번호. 제 번호와 같을 때만 믿는다
+        var until: Double
+        var auto: Bool?          // PC 가 때가 되면 알아서 연장한다
+    }
     var name: String
     var version: String?
     var id: String
@@ -68,6 +74,7 @@ struct PCInfo: Codable, Equatable, Sendable {
     var waiting: Int?
     var backup: Backup?
     var moving: Bool?        // PC 가 케이블로 이 폴더에 옮기는 중
+    var signed: Signed?
 }
 
 /// 앱이 열려 있는 동안 몇 초마다 PC 에 묻는 짧은 소식.
@@ -77,6 +84,7 @@ struct PCNews: Codable, Equatable, Sendable {
     var indexed: Int
     var waiting: Int
     var away: Bool
+    var signed: PCInfo.Signed?
 }
 
 /// 어느 길로 부를지 고른다. PC 는 케이블, 같은 Wi-Fi 의 자리 여럿, 밖에서 여는 주소 하나가 있다. 케이블이 꽂혀 있으면 케이블을, 아니면 가까운 길을 먼저 쓴다.

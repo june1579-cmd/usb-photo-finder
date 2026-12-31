@@ -32,6 +32,7 @@ type Host interface {
 	Backup(ask BackupAsk) Backup // 아이폰 전체 백업을 시작하거나 멈추고, 지금 모습을 돌려준다
 	Paired(name string)          // 새 아이폰이 연결됨
 	Behind()                     // QR 을 찍은 앱이 옛 판이라 연결할 수 없다
+	Signed(phone string) *Signed // 이 PC 가 그 아이폰의 앱을 언제까지 열리게 해 두었는지. 모르면 nil
 	Stay()                       // 앱이 쓰는 중이니 PC 가 절전에 들어가지 않게 한다
 	Log(format string, args ...any)
 }
@@ -52,6 +53,13 @@ type Backup struct {
 	Size    int64   `json:"size"` // 그때의 크기
 	Problem string  `json:"problem"`
 	Phone   string  `json:"phone"`
+}
+
+// Signed 는 아이폰에 든 무브박스 앱의 사용 허가다. PC 가 허가만 새로 넣으면 앱은 그것을 스스로 알 수 없어서, PC 가 알려 준다.
+type Signed struct {
+	App   string `json:"app"`   // 앱의 번호. 앱은 자기 번호와 같을 때만 믿는다
+	Until int64  `json:"until"` // 열리는 기한(초)
+	Auto  bool   `json:"auto"`  // 때가 되면 이 PC 가 알아서 연장한다
 }
 
 // Server 는 아이폰 앱이 말을 거는 곳이다.

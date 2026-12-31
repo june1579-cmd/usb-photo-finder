@@ -37,6 +37,7 @@ type Key struct {
 	Seen   int64  `json:"seen"`
 	Way    string `json:"way"`             // 마지막으로 연결한 길: cable, lan, out
 	Phone  string `json:"phone,omitempty"` // 케이블로 온 적이 있으면 그 아이폰의 번호
+	Near   string `json:"near,omitempty"`  // 같은 Wi-Fi 에서 마지막으로 온 자리. PC 가 이 아이폰을 부를 때 쓴다
 	Offer  bool   `json:"offer,omitempty"` // QR 에 든 표. 제 열쇠를 받아 가는 데에만 쓴다
 	From   string `json:"from,omitempty"`  // 이 열쇠를 받아 갈 때 쓴 표. 이 열쇠로 처음 들어오면 표를 없애고 비운다
 }
@@ -172,6 +173,18 @@ func (k *keyring) list() []Key {
 	return out
 }
 
+// phone 은 앱이 스스로 정한 번호로 그 아이폰의 진짜 번호를 찾는다. 케이블로 온 적이 없으면 모른다.
+func (k *keyring) phone(device string) string {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	for _, x := range k.ring.Keys {
+		if x.Device == device && device != "" && !x.Offer {
+			return x.Phone
+		}
+	}
+	return ""
+}
+
 // called 는 이 번호의 아이폰을 부르는 이름이다.
 func (k *keyring) called(device string) string {
 	k.mu.Lock()
@@ -211,6 +224,7 @@ func (k *keyring) seen(id string, r *http.Request, h Host) {
 		key.Way, key.Phone = "cable", phone
 	case r.TLS != nil && nearby(r.RemoteAddr):
 		key.Way = "lan"
+		key.Near, _, _ = net.SplitHostPort(r.RemoteAddr)
 	default:
 		key.Way = "out"
 	}

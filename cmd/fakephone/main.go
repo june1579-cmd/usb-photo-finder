@@ -1,6 +1,6 @@
 // 가짜 아이폰을 혼자 켠다. 진짜 프로그램이나 다른 도구를 붙여 시험할 때 쓴다.
 //
-//	go run ./cmd/fakephone -media <폴더> [-album 300] [-rate 60]
+//	go run ./cmd/fakephone -media <폴더> [-album 300] [-rate 60] [-app 2026.12.31.27 -left 48h]
 package main
 
 import (
@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"time"
 
 	"movebox/internal/fakephone"
 )
@@ -20,6 +21,8 @@ func main() {
 	addr := flag.String("addr", "127.0.0.1:27015", "")
 	control := flag.String("control", "", "케이블을 빼고 꽂는 창구 주소")
 	files := flag.Int("backup", 0, "전체 백업에 담을 파일 수")
+	version := flag.String("app", "", "들어 있는 무브박스 앱의 판(2026.12.31.27)")
+	left := flag.Duration("left", 7*24*time.Hour, "그 앱이 열리는 기한까지 남은 시간")
 	flag.Parse()
 	if _, err := os.Stat(*media); err != nil && *album > 0 {
 		if err = fakephone.Build(*media, fakephone.Album(*album, 9), true); err != nil {
@@ -31,11 +34,13 @@ func main() {
 		log.Fatal(err)
 	}
 	p.Set(func(p *fakephone.Phone) { p.Rate, p.Backup.Files = *rate<<20, *files })
+	p.Install(*version, *left, "cert-1")
 	fmt.Println("가짜 아이폰:", p.Address())
 	if *control == "" {
 		select {}
 	}
 	http.HandleFunc("/unplug", func(http.ResponseWriter, *http.Request) { p.Unplug() })
 	http.HandleFunc("/plug", func(http.ResponseWriter, *http.Request) { p.Set(func(p *fakephone.Phone) { p.Plugged = true }) })
+	http.HandleFunc("/app", p.Door)
 	log.Fatal(http.ListenAndServe(*control, nil))
 }

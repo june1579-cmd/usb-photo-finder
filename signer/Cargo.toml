@@ -1,0 +1,28 @@
+[package]
+name = "signer"
+description = "무브박스가 아이폰 앱의 사용 허가를 새로 받을 때 부르는 도우미"
+version = "1.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+isideload = { version = "=1.0.2", features = ["fs-storage"] }
+idevice = { version = "=0.1.68", default-features = false, features = ["ring", "usbmuxd", "afc", "installation_proxy"] }
+rootcause = "0.13.0"
+rustls = { version = "0.23", default-features = false, features = ["ring", "tls12", "std"] }
+tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "io-std", "io-util", "sync", "time"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.23"
+async-trait = "0.1"
+plist = "1.10"
+sha2 = "0.10"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

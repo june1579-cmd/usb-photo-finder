@@ -296,6 +296,25 @@ final class WalkTests: XCTestCase {
         ctl("plug"); wait(app.staticTexts["케이블"], 30, "again"); ctl("plug", nil)
     }
 
+    /// PC 가 앱의 사용 허가를 연장하면, 켜져 있는 앱의 기한이 몇 초 안에 바뀐다.
+    func testSigned() throws {
+        continueAfterFailure = false
+        guard env["MB_LINK"] != nil, env["MB_CTL"] != nil else { throw XCTSkip("PC 서버가 없음") }
+        func day(_ n: Double) -> String { let f = DateFormatter(); f.locale = Locale(identifier: "ko_KR"); f.dateFormat = "M월 d일"; return f.string(from: Date().addingTimeInterval(n * 86400)) }
+        func tell(_ n: Double, _ who: String) { ctl("signed", "\(who) \(Int(Date().timeIntervalSince1970 + n * 86400))\n") }
+        func called(_ id: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: id).firstMatch }
+        func down() { sleep(1); app.swipeUp(); app.swipeUp(); sleep(1) }
+        tell(1.5, "app.movebox.someone") // 다른 앱의 것은 믿지 않는다
+        start(["-mbTab", "2"]); wait(app.staticTexts["keptCount"], 40, "keep"); sleep(9); XCTAssertFalse(called("expiring").exists, "다른 앱의 기한을 믿음")
+        tab("설정"); down(); XCTAssertFalse(called("until").exists, "다른 앱의 기한을 믿음"); tab("보관")
+        tell(1.5, "app.movebox.personal"); wait(called("expiring"), 30, "expiring"); snap("c0-기한이 다가옴")
+        let said = called("expiring").label; XCTAssertTrue(said.contains(day(1.5)) && said.contains("같은 Wi-Fi에서"), said)
+        tell(7, "app.movebox.personal"); until(30, "연장한 뒤") { !called("expiring").exists }; snap("c1-연장함")
+        tab("설정"); down(); wait(called("until"), 10, "until"); snap("c2-설정의 기한")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", day(7), day(7))).firstMatch.exists, "\(called("until").label) \(day(7))")
+        app.terminate(); ctl("signed", nil); start(["-mbTab", "3"]); down(); wait(called("until"), 10, "again") // 껐다 켜도 기억한다
+    }
+
     /// 어두운 화면, 가로 화면, 큰 글자. ci.sh 가 아이폰의 설정을 바꿔 놓고 부른다.
     func test6Around() throws {
         guard env["MB_LINK"] != nil, let kind = env["MB_KIND"] else { throw XCTSkip("따로 부른다") }
