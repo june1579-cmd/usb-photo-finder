@@ -417,8 +417,8 @@ class Brain:
 
     def auto(self, keep: F, f: F) -> bool:
         """미리 체크해도 되는가: 같은 드라이브에 있고(다른 드라이브의 것은 백업일 수 있다), 딸린 파일도 남길 쪽에 다 있을 때만"""
-        have = Counter(os.path.splitext(s.name)[1].lower() for s in keep.subs)
-        return f.vol == keep.vol and not (Counter(os.path.splitext(s.name)[1].lower() for s in f.subs) - have) and f.nside <= keep.nside
+        kind = lambda s: (os.path.splitext(s.name)[1].lower(), s.size)  # noqa: E731
+        return f.vol == keep.vol and not Counter(map(kind, f.subs)) - Counter(map(kind, keep.subs)) and f.nside <= keep.nside
 
     def state(self, f_id: int) -> str:
         """'del' 이면 지울 것으로 표시됨"""

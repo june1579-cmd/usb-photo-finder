@@ -13,7 +13,7 @@ Views.setup = {
   async show(el) {
     tools(''); foot('');
     const { places } = await get('places');
-    const row = p => `<label><input type="checkbox" name="p" value="${esc(p.path)}"${p.on || p.drive && !p.backup && !places.some(x => x.drive && x !== p) ? ' checked' : ''}><span><b>${esc(p.title)}</b><small>${esc(p.note)}</small></span>${p.used !== undefined ? `<span class="gauge" aria-hidden="true"><i style="width:${p.used}%"></i></span>` : ''}</label>`;
+    const row = p => `<label><input type="checkbox" name="p" value="${esc(p.path)}"${p.on || p.external && !p.backup && !places.some(x => x.external && x !== p) ? ' checked' : ''}><span><b>${esc(p.title)}</b><small>${esc(p.note)}</small></span>${p.used !== undefined ? `<span class="gauge" aria-hidden="true"><i style="width:${p.used}%"></i></span>` : ''}</label>`;
     const d = places.filter(p => p.drive), f = places.filter(p => !p.drive);
     el.innerHTML = `<div class="welcome"><div><h1>정리할 곳을 골라 주세요</h1><p class="dim">파일은 있는 자리에서 그대로 읽습니다. 가져오거나 복사하지 않고, 지우지도 않습니다.</p></div>
       <div class="pickers">${d.length ? d.map(row).join('') : '<p class="warn">연결된 외장하드가 보이지 않습니다. 꽂으면 여기에 나타납니다.</p>'}${d.length > 1 ? '<p class="small dim">백업해 둔 외장하드는 빼 두셨다가, 보관에서 백업한 곳으로 골라 주세요.</p>' : ''}</div>
@@ -336,7 +336,7 @@ Object.assign(Do, {
         title: '분류 목록', ok: '더하기', cancel: '닫기', wide: 680, more: '<button class="quiet" value="reset">처음 목록으로</button>',
         body: `<div style="max-height:38vh;overflow:auto"><table><tbody>${d.cats.map(c => `<tr><td><b>${esc(c.name)}</b><small class="dim" style="display:block">${c.examples ? `예시 사진 ${c.examples}장` : ''}${c.examples && c.prompts.length ? ' · ' : ''}${c.prompts.length ? `설명 ${c.prompts.length}개` : ''}</small></td><td class="num" style="width:90px">${n0(c.n)}</td><td class="num" style="width:170px"><button class="soft ink" value="ren:${esc(c.name)}">이름</button> <button class="soft ink" value="drop:${esc(c.name)}">빼기</button></td></tr>`).join('')}</tbody></table></div>
           <label class="set"><span>담는 기준</span><span style="display:flex;align-items:center;gap:12px"><span class="small dim">넓게</span><input type="range" name="loose" min="-15" max="15" value="${d.loose}" style="flex:1"><span class="small dim">꼭 맞는 것만</span></span></label>
-          <div style="display:grid;grid-template-columns:180px 1fr;gap:10px"><input type="text" name="make" placeholder="새 분류 이름"><input type="text" name="prompt" placeholder="영어 설명: a photo of a wetsuit"></div><p class="dim small">사진 목록에서 몇 장을 고른 뒤 '분류에 넣기'로 새 이름을 적으면, 그 사진과 비슷한 것을 모으는 분류를 만들 수도 있습니다.</p>` });
+          <div style="display:grid;grid-template-columns:180px 1fr;gap:10px"><input type="text" name="make" placeholder="새 분류 이름" autofocus><input type="text" name="prompt" placeholder="영어 설명: a photo of a wetsuit"></div><p class="dim small">사진 목록에서 몇 장을 고른 뒤 '분류에 넣기'로 새 이름을 적으면, 그 사진과 비슷한 것을 모으는 분류를 만들 수도 있습니다.</p>` });
       if (!r) return App.draw();
       let n;
       if (+r.loose !== d.loose) n = await post('cats', { loose: +r.loose });

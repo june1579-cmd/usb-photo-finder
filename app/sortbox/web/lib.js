@@ -35,6 +35,7 @@ function ask({ title, body = '', ok = '확인', cancel = '취소', more = '', wi
   box.innerHTML = `<form method="dialog">${ok ? '<button value="ok" hidden></button>' : ''}<h2>${title}</h2><div class="body">${body}</div><div class="btns">${more}${cancel ? `<button class="quiet" value="">${cancel}</button>` : ''}${ok ? `<button class="main" value="ok">${ok}</button>` : ''}</div></form>`;
   box.style.width = wide ? `min(${wide}px, calc(100vw - 48px))` : '';
   box.showModal();
+  ($('[autofocus]', box) || $('.btns .main', box) || $('.btns button:last-child', box))?.focus();
   on?.(box);
   return new Promise(done => {
     box.onclose = () => { const f = Object.fromEntries(new FormData($('form', box))); done(box.returnValue ? { value: box.returnValue, ...f } : null); box.returnValue = ''; };

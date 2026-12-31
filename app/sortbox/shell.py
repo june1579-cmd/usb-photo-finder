@@ -14,33 +14,40 @@ from .vols import WIN, lp
 log: list = []                            # 시험할 때 무엇을 열었는지 본다
 
 
-def select(paths: list[str]) -> int:
-    """파일들이 든 폴더를 탐색기로 열고 그 파일들을 고른 상태로 둔다. 한 번에 한 폴더만."""
-    paths = [p for p in paths if os.path.exists(lp(p))]
-    log.append(("select", paths))
-    if not paths:
-        return 0
-    folder = os.path.dirname(paths[0])
-    if not WIN:
-        return len(paths)
-    host.front()
+def select(*groups: list[str]) -> int:
+    """파일들이 든 폴더를 탐색기로 열고 그 파일들을 고른 상태로 둔다. 한 묶음은 한 폴더의 파일들이다."""
+    groups = [g for g in ([p for p in ps if os.path.exists(lp(p))] for ps in groups) if g]
+    n = sum(map(len, groups))
+    log.append(("select", [p for g in groups for p in g]))
+    if n and WIN:
+        host.front()
+        threading.Thread(target=_select, args=(groups,), daemon=True).start()
+    return n
+
+
+def _select(groups: list[list[str]]):
     sh, ole = ctypes.windll.shell32, ctypes.windll.ole32
     sh.ILCreateFromPathW.restype = sh.ILFindLastID.restype = ctypes.c_void_p
     sh.ILCreateFromPathW.argtypes, sh.ILFindLastID.argtypes, sh.ILFree.argtypes = [ctypes.c_wchar_p], [ctypes.c_void_p], [ctypes.c_void_p]
     sh.SHOpenFolderAndSelectItems.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p, ctypes.c_ulong]
     ole.CoInitialize(None)
-    home = sh.ILCreateFromPathW(folder)
-    ids = [i for i in (sh.ILCreateFromPathW(p) for p in paths) if i]
+    made, calls = [], []
     try:
-        if not home:
-            return 0
-        arr = (ctypes.c_void_p * len(ids))(*[sh.ILFindLastID(i) for i in ids])
-        ok = sh.SHOpenFolderAndSelectItems(home, len(ids), arr, 0) == 0
-        return len(ids) if ok else 0
+        for ps in groups:
+            home = sh.ILCreateFromPathW(os.path.dirname(ps[0]))
+            ids = [i for i in map(sh.ILCreateFromPathW, ps) if i]
+            made += [i for i in (home, *ids) if i]
+            if home and ids:
+                calls.append((home, len(ids), (ctypes.c_void_p * len(ids))(*map(sh.ILFindLastID, ids))))
+            else:
+                os.startfile(os.path.dirname(ps[0]))  # noqa: S606
+        for wait in (0, 0.5, 1.0):                           # 닫혀 있던 폴더는 처음에 창만 열리고, 열린 뒤에 다시 불러야 골라진다
+            time.sleep(wait)
+            for c in calls:
+                sh.SHOpenFolderAndSelectItems(*c, 0)
     finally:
-        for i in (*ids, home):
-            if i:
-                sh.ILFree(i)
+        for i in made:
+            sh.ILFree(i)
         ole.CoUninitialize()
 
 

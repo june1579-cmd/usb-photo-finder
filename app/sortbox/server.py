@@ -561,7 +561,7 @@ class App:
         for v in sorted(vols.volumes(True), key=lambda v: (not v.external, v.letter)):
             if not v.system:
                 out.append({"path": v.root, "title": v.title, "note": f"{size_text(v.total - v.free)} 사용 · {size_text(v.free)} 남음", "used": round((v.total - v.free) / max(1, v.total) * 100), "on": (v.id, "") in have,
-                            "drive": True, "backup": bool(spot and spot[0] == v.id)})
+                            "drive": True, "external": v.external, "backup": bool(spot and spot[0] == v.id)})
         for name, p in vols.pictures_dirs():
             at = vols.locate(p)
             if at:

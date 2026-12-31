@@ -525,13 +525,10 @@ class Ops:
             if f:
                 rels = [r for _, r, _ in self._set(f)] if whole else [f.rel]
                 paths += [p for p in (vols.full(f.vol, r) for r in rels) if p]
-        n = 0
         by = defaultdict(list)
         for p in paths:
             by[os.path.dirname(p)].append(p)
-        for v in list(by.values())[:12]:
-            n += shell.select(v)
-        return n
+        return shell.select(*list(by.values())[:12])
 
 
 # ---------------------------------------------------------------- 도구

@@ -425,6 +425,12 @@ def windows_only(s: Screen, proc):
         subprocess.run(["powershell", "-NoProfile", "-Command", "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; "
                         "$i=New-Object System.Drawing.Bitmap $b.Width,$b.Height; [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size); $i.Save('" + os.path.join(OUT, f"{s.no:02d}_{name}.png") + "')"])
 
+    def picked(folder):
+        """그 폴더를 연 탐색기 창마다 골라진 파일 이름"""
+        r = subprocess.run(["powershell", "-NoProfile", "-Command", "[Console]::OutputEncoding=[Text.Encoding]::UTF8; (New-Object -ComObject Shell.Application).Windows() | % { \"$($_.Document.Folder.Self.Path)|\" + "
+                            "(@($_.Document.SelectedItems() | % { Split-Path $_.Path -Leaf }) -join '|') }"], capture_output=True, encoding="utf-8", errors="replace").stdout
+        return [sorted(x for x in line.split("|")[1:] if x) for line in r.splitlines() if line.split("|")[0].lower() == folder.lower()]
+
     print("윈도우 창")
     g = s.g
     s.go("all")
@@ -455,13 +461,34 @@ def windows_only(s: Screen, proc):
     s.go("cut/exact")
     g.click("[data-do=see] >> nth=0")
     s.wait(700)
+    path = s.js("Viewer.x.path")
     g.click("[data-do=vShow]")
-    time.sleep(3)
+    time.sleep(4)
     shot("탐색기에서보기")
+    got = picked(os.path.dirname(path))
+    ok("그 파일이 골라진 채로 열린다", got == [[os.path.basename(path)]], [path, got])
     name = ctypes.create_unicode_buffer(256)
     u.GetForegroundWindow.restype = wintypes.HWND
     u.GetClassNameW(wintypes.HWND(u.GetForegroundWindow()), name, 256)
     ok("탐색기가 맨 앞에 열린다", name.value == "CabinetWClass", name.value)
+
+    g.keyboard.press("Escape")
+    s.wait()
+    s.go("cut/exact")
+    s.tap("[data-do=gather]")
+    s.tap("dialog button.main:visible")
+    r = s.job()
+    n = sum(1 for x in names(D) if x.startswith("지울 것 모음"))
+    g.click("[data-do=jobSpot]")
+    time.sleep(4)
+    shot("모은폴더")
+    got = picked(os.path.join(D, "지울 것 모음 (소트박스)"))
+    ok("모은 파일이 모두 골라져 있어 Delete 만 누르면 된다", len(got) == 1 and len(got[0]) == n > 0, [n, got])
+    s.go("cut/exact")
+    s.tap("[data-do=undo][data-kind=gather]")
+    s.tap("dialog button.main:visible")
+    s.job()
+    s.tap("[data-do=jobEnd]", 1200)
 
     log = open(os.path.join(os.environ["LOCALAPPDATA"], "SortBox", "log.txt"), encoding="utf-8").read()
     ok("기록에 오류 없음", "Traceback" not in log, log[-1500:] if "Traceback" in log else "")
