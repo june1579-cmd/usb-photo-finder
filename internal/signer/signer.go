@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -179,6 +180,7 @@ func (h *Helper) run(ctx context.Context, want any, out any, each func(line) any
 	err = c.Wait()
 	switch {
 	case last.Error != nil:
+		last.Error.Text = mail.ReplaceAllString(last.Error.Text, "***") // 까닭은 기록에 남는다
 		return last.Error
 	case ctx.Err() != nil:
 		return &Fail{Kind: "stop", Text: ctx.Err().Error()}
@@ -189,6 +191,8 @@ func (h *Helper) run(ctx context.Context, want any, out any, each func(line) any
 	}
 	return nil
 }
+
+var mail = regexp.MustCompile(`[^\s<>"'()]+@[^\s<>"'()]+`)
 
 func errText(err error) string {
 	if err == nil {

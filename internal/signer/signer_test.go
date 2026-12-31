@@ -42,7 +42,7 @@ func TestMain(m *testing.M) {
 			}
 		}
 	case "fail":
-		fmt.Println(`{"error":{"kind":"certs","code":7460,"text":"자리 없음"}}`)
+		fmt.Println(`{"error":{"kind":"certs","code":7460,"text":"자리 없음 <me@movebox.invalid>"}}`)
 		os.Exit(1)
 	case "mute":
 		os.Exit(101)
@@ -102,7 +102,7 @@ func TestTalk(t *testing.T) {
 		t.Error(err)
 	}
 	h, _ = helper(t, "fail")
-	if _, err = h.Renew(t.Context(), "a", "n", "u", "d"); KindOf(err) != "certs" {
+	if _, err = h.Renew(t.Context(), "a", "n", "u", "d"); KindOf(err) != "certs" || err.Error() != "certs: 자리 없음 <***>" {
 		t.Error(err)
 	}
 	h, _ = helper(t, "mute")
