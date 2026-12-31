@@ -55,7 +55,9 @@ Every 7 days
 ------------
 An app installed with a free Apple account stops opening after 7 days. The date is at the bottom of Settings in the app,
 and a reminder appears in Notification Center the day before.
-Repeat steps 2) and 4) of part 1. iloader remembers your login.
+Repeat steps 2), 3) and 4) of part 1.
+If you tick Save Credentials when you log in, next time you only press Sign in under Saved Logins.
+The password is kept by Windows on this PC.
 Do not delete the app; install over it. Everything stays, even if the date has already passed.
 Do the same when you get a new version of MoveBox.ipa. The 7 days start again from that day.
 
