@@ -346,6 +346,7 @@ final class Model {
     /// 케이블을 꽂았거나 뺐다.
     private func plugged() async {
         for s in spots where s.place.isPC { await s.refresh() }
+        carrier.renew() // 기다리던 것도 새 길로 간다
         await scan()
     }
 

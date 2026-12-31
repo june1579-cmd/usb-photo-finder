@@ -40,6 +40,8 @@ final class PlainCarrier: Carrier, @unchecked Sendable {
     var live: Set<String> = []
     var count = 0
     var cut: ((String, Int) -> Bool)? // 참이면 끊긴 것처럼 한다
+    var back: ((String) -> Bool)?     // 참이면 보내지 않고 돌려준다
+    var late: ((String) -> Double)?   // 몇 초 늦게 보낼지
     weak var keeper: Keeper?
     func start(_ r: URLRequest, _ file: URL, _ ticket: String) {
         lock.lock(); live.insert(ticket); count += 1; let n = count; lock.unlock()
@@ -48,6 +50,14 @@ final class PlainCarrier: Carrier, @unchecked Sendable {
             Task { await keeper?.landed(Landed(ticket: ticket, status: 0)) }
             return
         }
+        if back?(ticket) == true {
+            lock.lock(); live.remove(ticket); lock.unlock()
+            Task { await keeper?.landed(Landed(ticket: ticket, status: -1)) }
+            return
+        }
+        if let s = late?(ticket), s > 0 { Task { try? await Task.sleep(nanoseconds: UInt64(s * 1e9)); self.go(r, file, ticket) } } else { go(r, file, ticket) }
+    }
+    private func go(_ r: URLRequest, _ file: URL, _ ticket: String) {
         session.uploadTask(with: r, fromFile: file) { d, h, e in
             self.lock.lock(); self.live.remove(ticket); self.lock.unlock()
             let h = h as? HTTPURLResponse

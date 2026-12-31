@@ -168,6 +168,8 @@ func (s *Server) deleteMany(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) object(w http.ResponseWriter, r *http.Request, q url.Values, key string) error {
+	s.live.Add(1)
+	defer s.live.Add(-1)
 	switch r.Method {
 	case http.MethodGet, http.MethodHead:
 		if q.Has("uploadId") {

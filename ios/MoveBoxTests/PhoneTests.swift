@@ -1,5 +1,6 @@
 import Contacts
 import EventKit
+import Network
 import Photos
 import XCTest
 @testable import MoveBox
@@ -159,6 +160,30 @@ final class PhoneTests: XCTestCase {
         for _ in 0..<20 where b.l == nil { try await Task.sleep(for: .milliseconds(50)) }
         XCTAssertEqual(b.l?.ticket, "wired"); XCTAssertEqual(b.l?.status, 0)
         await car.quit()
+    }
+
+    /// 앞에서는 몇 개씩만 보내고 나머지는 차례를 기다린다. 앱이 잠들면 기다리던 것까지 모두 iOS 에 맡긴다.
+    func testLine() async throws {
+        let car = PhoneCarrier(Pins(), name: "app.movebox.test." + Names.random(4)), file = FileManager.default.temporaryDirectory.appending(path: Names.random(4))
+        try Data(count: 1 << 20).write(to: file)
+        final class Hall: @unchecked Sendable { let lock = NSLock(); var guests: [NWConnection] = []; func take(_ c: NWConnection) { lock.withLock { guests.append(c) }; c.start(queue: .global()) } }
+        let mute = try NWListener(using: .tcp), hall = Hall() // 받기만 하고 대답하지 않는 자리
+        mute.newConnectionHandler = { hall.take($0) }; mute.start(queue: .global()); defer { mute.cancel(); for c in hall.lock.withLock({ hall.guests }) { c.cancel() } }
+        for _ in 0..<50 where mute.port == nil || mute.port == .any { try await Task.sleep(for: .milliseconds(50)) }
+        let port = try XCTUnwrap(mute.port).rawValue, all = Set((0..<11).map { "t\($0)" })
+        for t in all { var r = URLRequest(url: URL(string: "https://localhost:\(port)/\(t)")!); r.httpMethod = "PUT"; r.timeoutInterval = 600; car.start(r, file, t) }
+        var now = await car.requests().count, t = await car.flying(); XCTAssertEqual(now, 4); XCTAssertEqual(t, all, "기다리는 것도 맡은 것이다")
+        car.sleep(true)
+        for _ in 0..<50 { now = await car.requests().count; if now == 11 { break }; try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertEqual(now, 11); t = await car.flying(); XCTAssertEqual(t, all)
+        await car.quit()
+        // 하나가 끝나면 다음 것이 나간다
+        final class Box: @unchecked Sendable { let lock = NSLock(); var done: [String] = [] }
+        let b = Box(), quick = PhoneCarrier(Pins(), name: "app.movebox.test." + Names.random(4)); quick.landed = { l in b.lock.withLock { b.done.append(l.ticket) } }
+        for t in all { quick.start(URLRequest(url: URL(string: "https://127.0.0.1:9/\(t)")!), file, t) } // 바로 거절하는 자리
+        for _ in 0..<100 where b.lock.withLock({ b.done.count }) < 11 { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertEqual(Set(b.lock.withLock { b.done }), all); t = await quick.flying(); XCTAssertEqual(t, [])
+        await quick.quit()
     }
 
     /// PC 에서 온 파일을 사진 앱에 넣는다. 찍은 때는 파일에 적힌 것을, 없으면 파일의 날짜를 쓴다.

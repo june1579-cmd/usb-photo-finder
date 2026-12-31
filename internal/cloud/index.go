@@ -245,6 +245,7 @@ func (x *index) add(b *book, list []*shot, now time.Time) error {
 	for range min(2, max(1, runtime.NumCPU()/2)) {
 		wg.Go(func() {
 			for i := range line {
+				x.s.yield(1500 * time.Millisecond)
 				ops[i], tiles[i] = x.one(list[i])
 			}
 		})
@@ -275,6 +276,13 @@ func (x *index) add(b *book, list []*shot, now time.Time) error {
 		}
 	}
 	return x.s.note(b, ops)
+}
+
+// yield 는 앱이 파일을 주고받는 동안 비켜 준다. 외장하드는 여러 곳을 한꺼번에 읽고 쓰면 모두 느려진다. 그래도 most 보다 오래 기다리지는 않는다.
+func (s *Server) yield(most time.Duration) {
+	for end := time.Now().Add(most); s.live.Load() > 0 && time.Now().Before(end); {
+		time.Sleep(40 * time.Millisecond)
+	}
 }
 
 func (x *index) one(t *shot) (o Op, tile []byte) {

@@ -79,6 +79,7 @@ type Server struct {
 	once    sync.Once
 	stayed  atomic.Int64 // 마지막으로 절전을 미룬 때(초)
 	held    atomic.Bool  // PC 가 케이블로 옮기는 중이다. 앱은 사진을 올리지 않고 기다린다
+	live    atomic.Int32 // 앱이 지금 주고받는 파일의 수
 
 	shelf    *shelf.Shelf    // 드라이브 전체의 목록
 	pictures *shelf.Pictures // 그 작은 사진들

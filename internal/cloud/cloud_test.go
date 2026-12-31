@@ -225,13 +225,40 @@ func TestBroken(t *testing.T) {
 	if code, _, _ := g.ask("GET", "/movebox?list-type=2&prefix=files%2F", nil, nil); code != 503 {
 		t.Fatal("드라이브가 빠졌는데", code)
 	}
-	time.Sleep(50 * time.Millisecond)
-	filepath.WalkDir(g.dir, func(p string, d fs.DirEntry, err error) error {
-		if strings.HasSuffix(p, ".movebox-part") || strings.HasSuffix(p, ".bin") {
-			t.Error("찌꺼기가 남음", p)
+	var left []string
+	for range 60 { // 끊긴 것을 치우는 일은 대답과 따로 끝난다
+		left = nil
+		filepath.WalkDir(g.dir, func(p string, d fs.DirEntry, err error) error {
+			if strings.HasSuffix(p, ".movebox-part") || strings.HasSuffix(p, ".bin") {
+				left = append(left, p)
+			}
+			return nil
+		})
+		if len(left) == 0 {
+			break
 		}
-		return nil
-	})
+		time.Sleep(50 * time.Millisecond)
+	}
+	if len(left) > 0 {
+		t.Error("찌꺼기가 남음", left)
+	}
+}
+
+// 작은 사진을 만드는 일은 앱이 주고받는 동안 비켜 주되, 아주 멈추지는 않는다.
+func TestYield(t *testing.T) {
+	var s Server
+	took := func() time.Duration { began := time.Now(); s.yield(400 * time.Millisecond); return time.Since(began) }
+	if d := took(); d > 100*time.Millisecond {
+		t.Fatal("한가한데 기다림", d)
+	}
+	s.live.Store(1)
+	if d := took(); d < 350*time.Millisecond || d > 2*time.Second {
+		t.Fatal("비켜 주지 않거나 너무 오래 기다림", d)
+	}
+	time.AfterFunc(100*time.Millisecond, func() { s.live.Store(0) })
+	if d := took(); d > 350*time.Millisecond {
+		t.Fatal("끝났는데 계속 기다림", d)
+	}
 }
 
 func TestSigning(t *testing.T) {

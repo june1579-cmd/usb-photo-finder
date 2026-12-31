@@ -103,6 +103,30 @@ final class WayTests: XCTestCase {
         try await r.library.erase(list.compactMap { r.library.book.kept(r.library.id, $0.id)?.photo })
     }
 
+    /// 차례를 기다리다 돌아온 것은 새 주소로 다시 맡긴다. 하나가 끊겨 멈췄다가 다른 것이 닿으면, 멈춘 것까지 저절로 이어진다.
+    func testReturned() async throws {
+        let p = try await Servers.pc(), src = FakeSource(), r = try Rig(p, source: src, device: "back")
+        try await r.library.refresh()
+        let list = src.fill(9, from: 7200)
+        final class Seen: @unchecked Sendable { let lock = NSLock(); var once: Set<String> = [], bad = 0, first: String? }
+        let seen = Seen()
+        r.carrier.back = { t in seen.lock.withLock { seen.once.insert(t).inserted } } // 모두 한 번씩 돌아온다
+        r.carrier.cut = { t, _ in seen.lock.withLock { // 하나는 네 번 끊긴다
+            guard seen.once.contains(t) else { return false }
+            if seen.first == nil { seen.first = t }
+            guard seen.first == t, seen.bad < 4 else { return false }
+            seen.bad += 1
+            return true
+        } }
+        r.carrier.late = { _ in 0.8 }
+        await r.keeper.look(list); await r.keeper.start()
+        for _ in 0..<150 { if await r.keeper.status.kept == list.count { break }; try await Task.sleep(nanoseconds: 100_000_000) }
+        let s = await r.keeper.status
+        XCTAssertEqual(seen.bad, 4); XCTAssertNil(s.trouble); XCTAssertEqual(s.kept, list.count); XCTAssertEqual(s.skipped, 0)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: r.box.path).count, 0)
+        try await r.library.erase(list.compactMap { r.library.book.kept(r.library.id, $0.id)?.photo })
+    }
+
     /// PC 에서 보낸 것을 받고, 드라이브의 모든 파일을 본다.
     func testGifts() async throws {
         let p = try await Servers.pc()

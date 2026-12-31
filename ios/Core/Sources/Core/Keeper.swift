@@ -41,7 +41,7 @@ protocol Source: Sendable {
 /// 파일 하나를 보낸 결과.
 struct Landed: Sendable {
     var ticket: String
-    var status: Int           // 0 이면 연결이 끊겼다
+    var status: Int           // 0 이면 연결이 끊겼다. -1 이면 차례를 기다리다 그대로 돌아온 것이다
     var headers: [String: String] = [:] // 이름은 소문자
     var body = Data()
 }
@@ -507,15 +507,21 @@ actor Keeper {
         switch r.status {
         case 200..<300:
             if store.isPC, let sum = r.headers["x-amz-checksum-sha256"], let d = Data(base64Encoded: sum), Signer.hex(d) != c.sum { return await again(t.asset, t.load, t.piece, .away) }
-            if status.trouble == .away { status.trouble = nil } // 다시 이어졌다
+            let back = status.trouble == .away
+            if back { status.trouble = nil } // 다시 이어졌다
             drop(c)
             parcels[t.asset]!.loads[t.load].pieces[t.piece].tag = r.headers["etag"] ?? "-"
             status.bytes += c.size
             tries[r.ticket] = nil
             try? book.put(parcels[t.asset]!)
             await close(t.asset, t.load)
+            if back, running { await resend() } // 끊긴 사이에 돌아온 것들도 다시 맡긴다
         case 412, 409:
             await met(t.asset, t.load, t.mark)
+        case -1: // 보내 보지도 않았다. 지금의 길로 주소를 새로 적어 다시 맡긴다
+            guard running, status.trouble == nil else { return } // 다시 이어지면 resend 가 맡긴다
+            do { try await send(t.asset, t.load, t.piece) } catch let x as Trouble { halt(x) } catch {}
+            return
         case 0:
             await store.route.lost()
             guard running else { return } // 멈춘 사이에 거둔 것. 다시 시작할 때 이어서 보낸다
