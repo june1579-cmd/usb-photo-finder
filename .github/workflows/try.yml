@@ -1,0 +1,20 @@
+name: 탐색기 고르기 시험
+on:
+  push:
+    branches: [sortbox-try]
+permissions:
+  contents: read
+concurrency:
+  group: sortbox-try
+  cancel-in-progress: true
+jobs:
+  try:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - shell: pwsh
+        run: |
+          $py = (Get-ChildItem "$env:RUNNER_TOOL_CACHE/Python/3.13.*/x64/python.exe" | Select-Object -Last 1).FullName
+          $env:PYTHONUTF8 = "1"
+          & $py try.py
