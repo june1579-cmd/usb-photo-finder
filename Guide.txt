@@ -142,6 +142,12 @@ While the PC is moving photos over the cable, the app waits and then keeps only 
 - Full iPhone backup: keeps everything, including settings and app data. It starts once you enter the passcode on the iPhone.
   To put it back, use Restore on this page.
 
+[App end date]
+An app installed with a free Apple account opens for 7 days. Click "Extend automatically" and sign in to your Apple account once.
+From three days before the end, MoveBox extends the app by itself whenever the iPhone is plugged in or you open the app on the same Wi-Fi.
+The app is not installed again, so everything in it stays. Your password is not stored.
+See "Keeping the app working" in "iPhone app setup.txt".
+
 [It keeps running after you close the window]
 Click the MoveBox icon next to the clock to open the window again. To quit, right-click the icon and choose Quit.
 "Start with Windows" turns it on whenever the PC starts.
@@ -169,7 +175,8 @@ Troubleshooting
 - Some photos could not be deleted from an iPhone: the last screen lists when each was taken and why it stayed.
   If it says to plug the cable in again, do that and delete once more. Delete the rest in the Photos app on the iPhone.
 - The app says the code was already used or has expired: click "Add an iPhone" for a new one. Each code works only once.
-  If the PC says the app is an older version, install MoveBox.ipa again as described in "iPhone app setup.txt", then scan.
+  If the PC says the app is an older version, put the new MoveBox.ipa in the MoveBox folder,
+  click "Install new version" next to "App end date", then scan.
 - The cable is in but the app says "Same Wi-Fi": check that Apple Devices is open on the PC, unlock the iPhone
   and keep MoveBox open. It changes to "Cable" within a few seconds.
 - Something sent from the PC does not appear: keep MoveBox open on the iPhone. On cellular only, it waits for Wi-Fi.
@@ -182,5 +189,6 @@ Troubleshooting
 When you no longer need it
 --------------------------
 If iPhone app is on, choose Turn off first. Then delete the MoveBox folder.
+If automatic extension is on, also click "Turn off" next to "App end date". This removes the sign-in from the PC.
 Temporary files used to draw the window, and the keys of your iPhone app, are in %LOCALAPPDATA%\MoveBox and can be deleted too.
 The folders with your photos and the "MoveBox" folder on the drive stay. The hidden folder .movebox inside them is the record of what was moved.

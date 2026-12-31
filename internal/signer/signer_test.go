@@ -169,6 +169,9 @@ func TestReal(t *testing.T) {
 	if a, err := h.Status(t.Context()); err != nil || a.Email != "" {
 		t.Error(a, err)
 	}
+	if err := h.run(t.Context(), map[string]any{"do": "vault"}, nil, nil); err != nil {
+		t.Error("비밀을 두는 곳:", err)
+	}
 	if _, err := h.Renew(t.Context(), "app.movebox.personal.ABCDE12345", "MoveBox", "u", "d"); KindOf(err) != "login" {
 		t.Error(err)
 	}

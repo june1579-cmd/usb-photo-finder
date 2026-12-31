@@ -151,8 +151,8 @@ type Desk interface {
 	PickFolder(title, start string) string
 	PickFiles(title, start string) []string
 	Title(text string)
-	Attention()             // 끝났음을 알린다
-	Tell(head, text string) // 시계 옆에 알림을 띄운다
+	Attention()                  // 끝났음을 알린다
+	Tell(head, text string) bool // 시계 옆에 알림을 띄운다. 띄웠는지 돌려준다
 	Paint(r, g, b uint8)
 	Tray(on bool) // 시계 옆에 그림을 둔다. 창을 닫아도 서버가 켜져 있음을 보인다
 }

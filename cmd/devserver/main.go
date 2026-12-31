@@ -34,7 +34,7 @@ func (d desk) PickFolder(string, string) string  { return d.pick }
 func (d desk) PickFiles(string, string) []string { return d.files }
 func (d desk) Title(string)                      {}
 func (d desk) Attention()                        {}
-func (d desk) Tell(head, text string)            { log.Println("알림:", head, "/", text) }
+func (d desk) Tell(head, text string) bool       { log.Println("알림:", head, "/", text); return true }
 func (d desk) Paint(r, g, b uint8)               {}
 func (d desk) Tray(bool)                         {}
 

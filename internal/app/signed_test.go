@@ -35,10 +35,11 @@ func (*testDesk) Title(string)                      {}
 func (*testDesk) Attention()                        {}
 func (*testDesk) Paint(uint8, uint8, uint8)         {}
 func (*testDesk) Tray(bool)                         {}
-func (d *testDesk) Tell(head, _ string) {
+func (d *testDesk) Tell(head, _ string) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.told = append(d.told, head)
+	return true
 }
 
 type signRig struct {

@@ -2,13 +2,13 @@
 =========================
 
 The app does not come from the App Store. You sign it with your own Apple account and it goes on your iPhone only. It is free.
-The first time takes about ten minutes. After that it takes about a minute every 7 days (see "Every 7 days").
+The first time takes about ten minutes. After that, MoveBox takes care of the 7-day limit for you (see "Keeping the app working").
 
 You need
 - MoveBox.ipa from this folder
 - your iPhone and a cable
 - a passcode on the iPhone. Turn it on in Settings > Face ID & Passcode (Touch ID & Passcode on models with a Home button).
-  Without one, iloader cannot select the iPhone. Leave it on, because installing again every 7 days needs it too.
+  Without one, iloader cannot select the iPhone. Leave it on, because installing a new version later needs it too.
 - the Apple Devices app (you already have it if you use MoveBox)
 - your Apple account and password, which you type into the program below
 
@@ -51,24 +51,48 @@ You need
 You can use both. In Settings you choose what each place keeps: photos, videos, contacts and calendars.
 
 
-Every 7 days
-------------
-An app installed with a free Apple account stops opening after 7 days. The date is at the bottom of Settings in the app,
-and a reminder appears in Notification Center the day before.
-Repeat steps 2), 3) and 4) of part 1.
-If you tick Save Credentials when you log in, next time you only press Sign in under Saved Logins.
-The password is kept by Windows on this PC.
-Do not delete the app; install over it. Everything stays, even if the date has already passed.
-Do the same when you get a new version of MoveBox.ipa. The 7 days start again from that day.
+Keeping the app working (turn this on once)
+-------------------------------------------
+An app installed with a free Apple account opens for 7 days. MoveBox extends that in time, without installing the app again.
+1) Plug the iPhone into the PC and unlock it.
+2) In MoveBox on the PC, click "iPhone app" at the top. Next to "App end date", click "Extend automatically".
+3) Enter the Apple account and password you used to install the app.
+   When the iPhone asks whether to allow the sign-in, tap Allow, then type the 6 digits it shows into MoveBox.
+4) MoveBox extends the app once right away. When the date moves to 7 days from today, you are done.
 
-- To have it done for you: Sideloadly (https://sideloadly.io) installs the app again before it runs out, while the PC is on.
-  It needs iTunes and iCloud from Apple's website, which do not go well with the Microsoft Store versions.
+From then on there is nothing to do. From three days before the end, MoveBox extends the app whenever the iPhone is plugged in
+or you open the app on the same Wi-Fi.
+- MoveBox has to be running. It stays next to the clock after you close the window. "Start with Windows" makes this easy.
+- If it could not extend the app two days before the end, the PC shows a notice. Plug the iPhone in and it is done at once.
+- It is fine if the date passes while you are away. Plug the iPhone in when you are back and the app opens again with everything in it.
+  Just do not delete the app.
+- When you put a newer MoveBox.ipa in this folder, MoveBox installs it too, while the iPhone is plugged in and you are not using the app.
+- "Extend now" does it right away. "Turn off" stops it and removes the sign-in from the PC.
+
+Good to know
+- The password is only used to check with Apple and is never stored. A sign-in token is kept in Windows Credential Manager on this PC.
+  If Apple ends the sign-in, MoveBox asks you to sign in again.
+- When you sign in, Apple also asks for a check value that only a real Mac can make. MoveBox gets it from the same public servers
+  iloader uses (ani.iloader.app, ani.sidestore.zip and others). Your account and password are never sent there.
+  Because of this, Apple may show a sign-in or a device called Mac that you do not recognize. That is MoveBox.
+- If you installed the app with iloader, MoveBox keeps using the signing key iloader made on this PC. A new key would stop the apps
+  you installed before. MoveBox does not read a password saved in iloader.
+- Apple sometimes blocks a free account or changes how signing in works. "App end date" then tells you why and what to do.
+
+[By hand, if you do not want to sign in to MoveBox]
+The date is at the bottom of Settings in the app, and a reminder appears in Notification Center the day before.
+Before that, repeat steps 2), 3) and 4) of part 1.
+If you tick Save Credentials when you log in to iloader, next time you only press Sign in under Saved Logins.
+iloader keeps that password in Windows on this PC. Do not delete the app; install over it. Everything stays.
+
 - With a paid Apple developer account, once a year is enough.
 - A free account can have up to 3 apps installed this way at a time.
 
 
 Troubleshooting
 ---------------
+- "App end date" says the iPhone could not be reached: plug it in, unlock it and choose Try again.
+- The iPhone does not show a code: choose "Text the code" in the MoveBox window to get it by text message.
 - iloader does not show the iPhone: keep Apple Devices open, plug the cable in again and choose Refresh Devices.
 - "Failed to enable Wi-Fi debugging ... MissingValue" when you pick the iPhone: this appears when the iPhone has no passcode.
   Turn one on in Settings > Face ID & Passcode, plug the cable in again, choose Refresh Devices and pick the iPhone again.

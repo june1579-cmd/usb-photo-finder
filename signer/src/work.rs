@@ -141,6 +141,7 @@ pub async fn install(ipa: PathBuf, udid: &str, device: &str, team: &str, replace
     let team = choose(&mut dev, if team.is_empty() { &s.team } else { team }).await?;
     dev.ensure_device_registered(&team, device, udid, None).await?;
     let (vault, by) = keys(&s.email)?;
+    tracing::info!("서명 인증서의 이름표: {by}");
     let full = move |all: Vec<DevelopmentCertificate>| async move { // 인증서 자리가 없다. 무브박스와 iloader 가 만든 것만, 사용자가 좋다고 했을 때만 버린다
         let old: Vec<String> = all.iter().filter(|c| matches!(c.machine_name.as_deref(), Some("MoveBox" | "iloader"))).filter_map(|c| c.serial_number.clone()).collect();
         Ok::<_, Report>(if replace && !old.is_empty() { Some(old) } else { None })

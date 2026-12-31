@@ -478,8 +478,12 @@ func (a *App) signWarn(id string, x signedApp, on bool) {
 		text = "signSoonOff"
 	}
 	a.log.Printf("아이폰 앱: 기한이 다가온다고 알림 · %s · %s 남음 · 자동 연장 %v", x.Name, x.left().Round(time.Hour), on)
-	if a.desk != nil {
-		a.desk.Tell(a.Say(head), a.Say(text))
+	a.tell(head, text)
+}
+
+func (a *App) tell(head, text string) {
+	if a.desk != nil && !a.desk.Tell(a.Say(head), a.Say(text)) {
+		a.log.Printf("알림을 띄우지 못함: %s", a.Say(head))
 	}
 }
 
@@ -607,8 +611,8 @@ func (a *App) signRun(p *apple.Phone, force, replace bool) {
 		}
 	})
 	a.cloudLook()
-	if told && a.desk != nil {
-		a.desk.Tell(a.Say("signStuck"), a.Say("signStuckText"))
+	if told {
+		a.tell("signStuck", "signStuckText")
 	}
 }
 

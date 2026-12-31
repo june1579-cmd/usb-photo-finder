@@ -34,6 +34,7 @@
 | `internal/cloud` | 아이폰 앱의 서버입니다. 드라이브의 폴더를 S3 방식으로 열고, 케이블로 옮겨 둔 사진의 목록도 만듭니다. 약속은 [docs/store.md](docs/store.md)에 있습니다. |
 | `internal/outside` | 밖에서 쓰는 길(Tailscale Funnel)입니다. |
 | `internal/apple/backup.go` | 아이폰 전체 백업을 받습니다. Apple 의 프로그램이 복원할 수 있는 모양 그대로입니다. |
+| `signer`, `internal/signer` | 아이폰 앱의 사용 허가(무료 계정이면 7일)를 Apple 에서 새로 받는 도우미와, 그것을 부르는 부분입니다. 아래에 적었습니다. |
 | `internal/app` | 연결 상태를 살피고 화면과 이야기합니다. |
 | `frontend` | 화면입니다. 말은 `text.js`, 색상은 `themes.css` 에 있습니다. |
 | `internal/fakephone`, `internal/fakegalaxy`, `tests` | 시험용 가짜 휴대폰입니다. 실행 파일에는 들어가지 않습니다. |
@@ -50,6 +51,22 @@ iOS 17 부터 26 까지에서 알아낸 것입니다. `internal/erase` 와 시�
   그런 동영상은 케이블로 지울 수 없어, 화면에서 사진 앱으로 지우는 방법을 알려 줍니다.
 
 지워지지 않는 사진의 까닭을 찾을 때는 `cmd/phoneprobe` 로 아이폰과 Windows 가 말하는 것을 파일에 적어 봅니다. 읽기만 합니다.
+
+## 아이폰 앱의 7일 기한을 늘리는 법
+
+무료 Apple 계정으로 넣은 앱은 사용 허가(provisioning profile)가 있는 7일 동안만 열립니다. 무브박스는 앱을 다시 넣지 않고 허가만 새로 넣습니다.
+
+1. `signer`(Rust, 공개 라이브러리 [isideload](https://crates.io/crates/isideload))가 Apple 에서 그 앱의 허가를 새로 받습니다. 받을 때마다 기한이 7일로 다시 시작합니다.
+2. `internal/apple/permit.go` 가 케이블이나 같은 Wi-Fi 로 아이폰의 `com.apple.misagent` 에 넣습니다. 앱을 서명한 인증서가 새 허가에 들어 있을 때만 됩니다.
+3. 인증서가 바뀌었거나, 무브박스 옆의 `MoveBox.ipa` 가 더 새 판이면 케이블로 앱을 다시 넣습니다. 자료는 그대로입니다.
+4. 앱은 허가만 바뀐 것을 스스로 알 수 없어서, PC 가 `/x/info` 와 `/x/news` 의 `signed` 로 알려 줍니다.
+
+- 기한 사흘 전부터 하고, 이틀 전까지 못 했으면 PC 에 알립니다. 언제 다시 해 볼지는 까닭마다 다릅니다(`internal/app/signed.go`).
+- 애플이 계정의 앱을 막았으면(0xe8008024, 0xe8008018) 되풀이하지 않습니다.
+- 암호는 로그인할 때 도우미의 표준 입력으로만 지나가고 어디에도 적지 않습니다. 로그인 표는 Windows 자격 증명(`MoveBox`)에 있습니다.
+- 로그인할 때 드는 확인값(anisette)은 공개 서버에서 받습니다. 서버의 목록은 `signer/src/servers.rs` 에 있습니다. 계정과 암호는 그리로 가지 않습니다.
+- Apple 이 로그인 방식을 바꾸면 `signer/Cargo.toml` 의 라이브러리를 새 판으로 바꾸고 `python3 signer/licenses.py LICENSES.txt` 를 부릅니다.
+- 시험은 가짜 도우미(`cmd/fakesigner`)로 합니다. Apple 에는 묻지 않습니다. `node tests/sign.cjs <devserver> <fakesigner>`
 
 ## 아이폰 앱
 

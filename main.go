@@ -123,7 +123,7 @@ func (d *desk) quit() {
 func (d *desk) Tray(on bool) { d.tray.set(on) }
 
 // Tell 은 시계 옆에 알림을 띄운다. 누르면 창이 열린다.
-func (d *desk) Tell(head, text string) { d.tray.tell(head, text) }
+func (d *desk) Tell(head, text string) bool { return d.tray.tell(head, text) }
 
 func (d *desk) front() {
 	<-d.ready

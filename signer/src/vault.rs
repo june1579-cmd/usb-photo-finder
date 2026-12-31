@@ -79,6 +79,15 @@ impl SideloadingStorage for Vault {
     }
 }
 
+/// 진짜 서랍에 긴 것을 넣고, 꺼내 견주고, 지운다(시험용)
+pub fn trial() -> Done<()> {
+    let (v, data) = (Vault::own().drawer("trial"), (0..9001u32).map(|i| (i * 7 % 251) as u8).collect::<Vec<_>>());
+    v.put("x", &data)?;
+    let same = v.take("x")?.is_some_and(|d| d == data);
+    v.drop("x")?;
+    if same && v.take("x")?.is_none() { Ok(()) } else { Err(Fail::new("other", "넣은 것과 꺼낸 것이 다름")) }
+}
+
 /// 로그인해 둔 것. 암호는 들어 있지 않다.
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Session {

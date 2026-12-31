@@ -70,6 +70,7 @@ type tray struct {
 
 	telling    sync.Mutex
 	head, text string
+	shown      bool
 }
 
 func newTray(say func(string) string, open, quit func()) *tray {
@@ -91,12 +92,13 @@ func (t *tray) set(on bool) {
 }
 
 // tell 은 알림을 띄운다. 그림이 없을 때는 알림이 보이는 동안만 넣는다.
-func (t *tray) tell(head, text string) {
+func (t *tray) tell(head, text string) bool {
 	t.telling.Lock()
 	defer t.telling.Unlock()
 	t.head, t.text = head, text
 	t.send(trayTell)
 	time.AfterFunc(time.Minute, func() { t.send(trayDone) })
+	return t.shown
 }
 
 func wide(s string) *uint16 { p, _ := windows.UTF16PtrFromString(s); return p }
@@ -131,14 +133,15 @@ func (t *tray) run() {
 	}
 }
 
-func (t *tray) note(how uintptr, more func(d *notifyData)) {
+func (t *tray) note(how uintptr, more func(d *notifyData)) bool {
 	d := notifyData{window: t.window, id: 1, flags: 1 | 2 | 4, callback: trayMouse, icon: t.icon}
 	d.size = uint32(unsafe.Sizeof(d))
 	copy(d.tip[:127], windows.StringToUTF16(t.say("trayTip")))
 	if more != nil {
 		more(&d)
 	}
-	notifyIcon.Call(how, uintptr(unsafe.Pointer(&d)))
+	ok, _, _ := notifyIcon.Call(how, uintptr(unsafe.Pointer(&d)))
+	return ok != 0
 }
 
 func (t *tray) proc(window, message, w, l uintptr) uintptr {
@@ -165,7 +168,7 @@ func (t *tray) proc(window, message, w, l uintptr) uintptr {
 			t.brief = true
 			t.note(0, nil)
 		}
-		t.note(1, func(d *notifyData) {
+		t.shown = t.note(1, func(d *notifyData) {
 			d.flags |= 16
 			d.infoFlags = 1
 			copy(d.title[:63], windows.StringToUTF16(t.head))

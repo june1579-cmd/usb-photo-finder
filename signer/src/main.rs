@@ -32,6 +32,8 @@ enum Ask {
     Put { app: PathBuf, udid: String },
     /// 확인값 서버들이 살아 있는지 본다(시험용)
     Servers,
+    /// 비밀을 두는 곳이 제대로 되는지 본다(시험용)
+    Vault,
     /// 로그인을 지운다
     Logout,
 }
@@ -70,6 +72,7 @@ async fn main() {
         Ask::Install { ipa, udid, device, team, replace } => work::install(ipa, &udid, &device, &team, replace, talk.clone()).await,
         Ask::Put { app, udid } => work::put(&app, &udid, talk.clone(), 0.0).await.map(|_| json!({})),
         Ask::Servers => Ok(servers::look().await),
+        Ask::Vault => vault::trial().map(|_| json!({})),
         Ask::Logout => work::logout(),
     };
     match done {
