@@ -116,8 +116,8 @@ def run(s: Screen):
     print("처음 열었을 때")
     s.until("document.body.dataset.view === 'setup' && !!document.querySelector('[name=p]')")
     s.shot("처음")
-    ok("외장하드 두 개가 보인다", g.locator(".pickers label", has_text="외장하드").count() >= 2, g.locator(".pickers label").count())
-    letter = args[1] if WIN else "D:"
+    letter, spare = (args[1], args[2]) if WIN else ("D:", "E:")
+    ok("드라이브 두 개가 보인다", all(g.locator(".pickers label", has_text=x).count() for x in (letter, spare)), g.locator(".pickers label").count())
     g.locator(".pickers label", has_text=letter).first.locator("input").check()
     s.tap("[data-do=begin]", 600)
     s.shot("훑는중")
@@ -202,6 +202,7 @@ def run(s: Screen):
     print("보관")
     s.go("keep")
     s.tap("#tools [data-do=backup]")
+    g.locator("dialog label", has_text=spare).first.click()
     s.shot("백업고르기")
     s.tap("dialog button.main:visible")
     r = s.job()
@@ -304,6 +305,83 @@ def run(s: Screen):
     ok("화면 오류 없음", not s.err, s.err[:4])
 
 
+# ---------------------------------------------------------------- 윈도우에서만: 폴더 고르기 창, 닫기, 갑자기 꺼짐
+def windows_only(s: Screen, proc):
+    import ctypes
+    from ctypes import wintypes
+
+    u = ctypes.windll.user32
+    u.FindWindowW.restype = u.FindWindowExW.restype = u.GetDlgItem.restype = wintypes.HWND
+    u.FindWindowExW.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_wchar_p, ctypes.c_wchar_p]
+    u.GetDlgItem.argtypes = [wintypes.HWND, ctypes.c_int]
+    u.SendMessageW.argtypes = [wintypes.HWND, ctypes.c_uint, ctypes.c_size_t, ctypes.c_wchar_p]
+    u.PostMessageW.argtypes = [wintypes.HWND, ctypes.c_uint, ctypes.c_size_t, ctypes.c_size_t]
+
+    def window(title, sec=20):
+        t = time.time()
+        while time.time() - t < sec:
+            h = u.FindWindowW(None, title)
+            if h:
+                return h
+            time.sleep(0.2)
+        return None
+
+    def engines():
+        r = subprocess.run(["powershell", "-NoProfile", "-Command", "(Get-CimInstance Win32_Process -Filter \"Name='pythonw.exe'\").CommandLine"], capture_output=True, text=True, errors="replace").stdout
+        return [x for x in r.splitlines() if "run.py" in x]
+
+    def shot(name):
+        s.no += 1
+        subprocess.run(["powershell", "-NoProfile", "-Command", "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; "
+                        "$i=New-Object System.Drawing.Bitmap $b.Width,$b.Height; [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size); $i.Save('" + os.path.join(OUT, f"{s.no:02d}_{name}.png") + "')"])
+
+    print("윈도우 창")
+    g = s.g
+    s.go("all")
+    s.tap("[data-do=addRoot]", 600)
+    g.click("dialog button[value=pick]", no_wait_after=True)
+    h = window("정리할 폴더를 골라 주세요")
+    ok("폴더 고르기 창이 열린다", bool(h))
+    if h:
+        time.sleep(1.5)
+        shot("폴더창")
+        edit = u.GetDlgItem(h, 1152) or u.FindWindowExW(h, None, "Edit", None)
+        u.SendMessageW(edit, 0x000C, 0, E + "사진 백업\\2026-08")
+        time.sleep(0.3)
+        u.PostMessageW(u.GetDlgItem(h, 1), 0x00F5, 0, 0)
+        got = s.until("App.s.roots.length === 2", 25)
+        ok("고른 폴더가 들어간다", got, s.js("App.s.roots.map(r => r.path)"))
+        if not got:
+            shot("폴더창_뒤")
+            u.PostMessageW(h, 0x0010, 0, 0)
+    s.rest()
+    s.shot("두곳")
+    g.click("#head .root >> nth=1 >> button")
+    s.wait()
+    g.click("#menu button >> nth=0")
+    time.sleep(3)
+    shot("탐색기")
+    ok("탐색기로 그 폴더가 열린다", bool(window("2026-08", 10) or window("2026-08 - 파일 탐색기", 1) or window("2026-08 - File Explorer", 1)))
+    s.go("cut/exact")
+    g.click("[data-do=see] >> nth=0")
+    s.wait(700)
+    g.click("[data-do=vShow]")
+    time.sleep(3)
+    shot("탐색기에서보기")
+
+    log = open(os.path.join(os.environ["LOCALAPPDATA"], "SortBox", "log.txt"), encoding="utf-8").read()
+    ok("기록에 오류 없음", "Traceback" not in log, log[-1500:] if "Traceback" in log else "")
+    ok("엔진이 켜져 있다", len(engines()) >= 1, engines())
+    u.PostMessageW(window("소트박스", 5), 0x0010, 0, 0)
+    try:
+        code = proc.wait(20)
+    except subprocess.TimeoutExpired:
+        code = "닫히지 않음"
+    ok("창을 닫으면 끝난다", code == 0, code)
+    time.sleep(2)
+    ok("엔진도 함께 끝난다", not engines(), engines())
+
+
 def main() -> int:
     with sync_playwright() as p:
         if WIN:
@@ -340,6 +418,8 @@ def main() -> int:
             page.goto(url)
         try:
             run(s)
+            if WIN:
+                windows_only(s, proc)
         except Exception as e:
             s.shot("멈춘곳")
             fails.append(f"중간에 멈춤: {e}")

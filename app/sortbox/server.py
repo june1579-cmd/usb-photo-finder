@@ -616,6 +616,9 @@ class App:
         for k in ("theme", "faces", "old_years"):
             if k in a:
                 self.db.set(k, a[k])
+        if "theme" in a:                                     # 다음에 열 때 SortBox.exe 가 첫 화면부터 이 색으로 칠한다
+            with open(os.path.join(vols.app_data_dir(), "theme.txt"), "w") as f:
+                f.write(str(a["theme"]))
         if "pause" in a:
             self.engine.pause(bool(a["pause"]))
         if "old_years" in a:
@@ -903,6 +906,11 @@ def main(argv: list[str]) -> int:
     url = f"http://127.0.0.1:{Web.port}/?k={app.token}"
 
     def end():
+        if app.ops.busy():                                   # 하던 파일까지만 마치거나, 복사하다 만 조각을 치우고 끝낸다
+            app.ops.job.stop = True
+            t = time.time()
+            while app.ops.busy() and time.time() - t < 90:
+                time.sleep(0.05)
         app.engine.close()
         time.sleep(0.2)
         os._exit(0)

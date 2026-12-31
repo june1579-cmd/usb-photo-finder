@@ -54,7 +54,7 @@ def open_with_default(path: str) -> bool:
 
 
 def cutbox() -> str | None:
-    here = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))      # program\sortbox
+    here = os.environ.get("SORTBOX_DIR") or os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))      # program\sortbox
     desk = os.path.join(os.path.expanduser("~"), "Desktop")
     for p in (os.environ.get("SORTBOX_CUTBOX", ""), os.path.join(here, "..", "cutbox", "CutBox.exe"), os.path.join(desk, "program", "cutbox", "CutBox.exe"),
               os.path.join(os.path.expanduser("~"), "OneDrive", "Desktop", "program", "cutbox", "CutBox.exe"), os.path.join(desk, "cutbox", "CutBox.exe")):

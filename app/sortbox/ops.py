@@ -75,6 +75,7 @@ class Ops:
             job = self.job = Job(kind, title)
 
         def run():
+            shell.host.tell(busy=True)                       # 이동안 창을 닫으려 하면 SortBox.exe 가 한 번 묻는다
             try:
                 with self.engine.rest():
                     fn(job, *args)
@@ -87,6 +88,7 @@ class Ops:
                 self.engine.note(traceback.format_exc())
                 job.state, job.note = "fail", f"뜻밖의 문제로 멈췄습니다 ({type(e).__name__})"
             job.end = time.time()
+            shell.host.tell(busy=False)
 
         threading.Thread(target=run, daemon=True, name=kind).start()
         return True

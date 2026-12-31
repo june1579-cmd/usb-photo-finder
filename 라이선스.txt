@@ -1,0 +1,30 @@
+소트박스에 함께 쓴 공개 소프트웨어와 자료
+
+프로그램을 여는 데 쓰는 것
+  Python 3.13                 Python Software Foundation License      runtime\LICENSE.txt
+  Wails 2, go-webview2        MIT                                     github.com/wailsapp/wails
+  golang.org/x/sys            BSD-3-Clause                            Copyright The Go Authors
+  Microsoft C++ 실행 부품     Microsoft 재배포 약관
+
+사진과 영상을 읽고 분석하는 데 쓰는 것 (글 전체는 runtime\site-packages 의 각 dist-info 폴더에 있습니다)
+  NumPy                       BSD-3-Clause
+  Pillow                      MIT-CMU
+  pillow-heif                 BSD-3-Clause  (libheif, libde265: LGPL-3.0 / x265: GPL-2.0)
+  PyAV                        BSD-3-Clause  (FFmpeg, x264, x265 를 포함한 GPL 판)
+  rawpy                       MIT           (LibRaw: LGPL-2.1 또는 CDDL-1.0)
+  ONNX Runtime                MIT
+  OpenCV                      Apache-2.0
+  tokenizers                  Apache-2.0
+
+AI 모델
+  CLIP ViT-B/32               MIT           Copyright OpenAI (변환: Xenova)
+  YuNet 얼굴 찾기             MIT           Copyright Shiqi Yu
+  SFace 얼굴 견주기           Apache-2.0    Copyright Yaoyao Zhong 외
+
+글꼴과 자료
+  Wanted Sans                 SIL Open Font License 1.1    Copyright Wanted Lab
+  지역 이름                   GeoNames, CC BY 4.0          geonames.org
+
+GPL 과 LGPL 부품의 소스는 각 프로젝트(videolan.org/developers/x264, x265.org, ffmpeg.org, github.com/strukturag/libheif, github.com/LibRaw/LibRaw)에서 받을 수 있습니다.
+소트박스의 소스는 github.com/june1579-cmd/usb-photo-finder 의 sortbox 갈래에 있습니다.
+있는 그대로 제공하며 아무것도 보증하지 않습니다.

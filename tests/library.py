@@ -239,6 +239,10 @@ def build(d: Drive, e: Drive, c: Drive | None = None, many: int = 0) -> dict:
 
 
 if __name__ == "__main__":
+    if sys.argv[1] == "--windows":                           # 진짜 드라이브에: library.py --windows X:\\ Y:\\
+        build(Drive(sys.argv[2]), Drive(sys.argv[3]))
+        print(sum(len(f) for r in sys.argv[2:4] for _, _, f in os.walk(r)), "개")
+        raise SystemExit
     out = sys.argv[1]
     shutil.rmtree(out, ignore_errors=True)
     build(Drive(out + "/D"), Drive(out + "/E"), Drive(out + "/C"), int(sys.argv[2]) if len(sys.argv) > 2 else 0)

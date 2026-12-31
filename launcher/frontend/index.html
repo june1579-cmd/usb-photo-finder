@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ko" data-theme="sea">
+<head>
+<meta charset="utf-8">
+<title>소트박스</title>
+<style>
+:root { --deep: #073b40; --dim: #a9cbca; --bar: #2fbcac; }
+[data-theme="night"] { --deep: #181e54; --dim: #bcc2ea; --bar: #829dff; }
+[data-theme="forest"] { --deep: #183d26; --dim: #b6d2bd; --bar: #5cc07a; }
+[data-theme="plum"] { --deep: #4a163e; --dim: #e2bfd8; --bar: #df6fbd; }
+[data-theme="mono"] { --deep: #222; --dim: #c6c6c6; --bar: #a6a6a6; }
+@media (prefers-color-scheme: dark) {
+  :root { --deep: #052a2e; } [data-theme="night"] { --deep: #12163f; } [data-theme="forest"] { --deep: #0f2b19; } [data-theme="plum"] { --deep: #36102d; } [data-theme="mono"] { --deep: #0a0a0a; }
+}
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; }
+body { display: grid; place-items: center; background: var(--deep); color: #fff; font: 400 16px/1.55 "Malgun Gothic", sans-serif; word-break: keep-all; user-select: none; }
+main { width: min(480px, 84vw); display: flex; flex-direction: column; align-items: center; gap: 18px; text-align: center; }
+svg { width: 92px; height: 92px; }
+h1 { font-size: 24px; font-weight: 700; }
+p { color: var(--dim); white-space: pre-line; user-select: text; }
+.bar { width: 100%; height: 10px; background: rgba(255, 255, 255, .14); overflow: hidden; }
+.bar i { display: block; height: 100%; width: 0; background: var(--bar); }
+.bar.wait i { width: 34%; animation: go 1.5s ease-in-out infinite; }
+@keyframes go { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+</style>
+</head>
+<body>
+<main>
+  <svg viewBox="0 0 256 256" aria-hidden="true"><rect width="256" height="256" rx="52" fill="rgba(255,255,255,.08)"/><g transform="rotate(-9 92 92)"><rect x="46" y="46" width="84" height="92" rx="8" fill="#fff"/><rect x="55" y="55" width="66" height="58" rx="3" fill="#f0a43a"/></g><g transform="rotate(7 164 88)"><rect x="122" y="42" width="84" height="92" rx="8" fill="#fff"/><rect x="131" y="51" width="66" height="58" rx="3" fill="#2fbcac"/></g><rect x="34" y="112" width="188" height="32" rx="7" fill="#5fd3c5"/><rect x="34" y="150" width="188" height="32" rx="7" fill="#2fbcac"/><rect x="34" y="188" width="188" height="32" rx="7" fill="#0f9184"/><g fill="#073b40"><rect x="108" y="124" width="40" height="8" rx="4"/><rect x="108" y="162" width="40" height="8" rx="4"/><rect x="108" y="200" width="40" height="8" rx="4"/></g></svg>
+  <h1 id="head">소트박스를 여는 중입니다</h1>
+  <div class="bar wait" id="bar"><i id="fill"></i></div>
+  <p id="note"></p>
+</main>
+<script>
+const id = n => document.getElementById(n);
+window.theme = t => { document.documentElement.dataset.theme = t; };
+window.progress = (done, total) => {
+  id('head').textContent = '처음 한 번만 준비합니다';
+  id('note').textContent = '실행에 필요한 파일을 풀고 있습니다. 다음부터는 바로 열립니다.';
+  id('bar').classList.remove('wait');
+  id('fill').style.width = (total ? done / total * 100 : 0) + '%';
+};
+window.opening = () => { id('head').textContent = '소트박스를 여는 중입니다'; id('note').textContent = ''; id('bar').classList.add('wait'); id('fill').style.width = ''; };
+window.trouble = text => { id('head').textContent = '소트박스를 열지 못했습니다'; id('note').textContent = text; id('bar').hidden = true; id('bar').style.display = 'none'; };
+</script>
+</body>
+</html>

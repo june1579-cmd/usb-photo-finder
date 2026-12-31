@@ -7,3 +7,5 @@ __pycache__/
 *.sqlite*
 *.syso
 node_modules/
+/launcher/app/
+/launcher/runtime.id
