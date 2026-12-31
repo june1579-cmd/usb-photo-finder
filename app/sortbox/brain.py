@@ -209,7 +209,7 @@ class Brain:
                 n[vid, up] += 1
         big = max((r for r in self.roots if r["on"]), key=lambda r: r["photos"] + r["videos"], default=None)
         for (vid, up), c in n.most_common(3):
-            if c >= 3 and big and vid == big["vol"]:
+            if c >= 3 and big and vid == big["vol"] and not re.search(r"(아이폰|갤럭시) 사진$|(iPhone|Galaxy) Photos$", up):      # 무브박스의 폴더에는 섞지 않는다
                 return [vid, up]
         return [big["vol"], (big["rel"] + "/" if big["rel"] else "") + "사진 정리"] if big else None
 
@@ -446,7 +446,6 @@ class Brain:
 
     # ------------------------------------------------------------ 제거: 비슷한 것
     def _near(self):
-        self._bursts()
         E, row = self.emb()
         pool = [f for f in self._pool() if f.done and not f.k and f.ph is not None and not f.flat and f.id in row and f.id not in self.dupe]
         by = {f.id: f for f in pool}
@@ -482,8 +481,11 @@ class Brain:
         look: dict[int, np.ndarray] = {}
         for i, j in pairs:
             a, b = pool[i], pool[j]
-            if a.tsrc == b.tsrc == "exif" and abs(a.taken - b.taken) >= 1:       # 찍은 때가 다르면 다른 사진이다(연속 촬영)
-                continue
+            if a.tsrc == b.tsrc == "exif":                   # 찍은 때가 다르면 다른 사진이다. 같은 초에 이어 찍은 것도 이름이 다르면 그렇다
+                if abs(a.taken - b.taken) >= 1:
+                    continue
+                if (a.w, a.h) == (b.w, b.h) and bare(a.name) != bare(b.name) and 0.7 < a.size / b.size < 1.4:
+                    continue
             if top(a.id) == top(b.id):
                 continue
             key = (min(a.id, b.id), max(a.id, b.id))
@@ -499,6 +501,7 @@ class Brain:
         rank = lambda f: (f.src != "shot", (f.w or 0) * (f.h or 0) // 50000, bool(f.make or f.model), f.lat is not None, f.size, -f.id)  # noqa: E731
         self.near = [sorted(v, key=rank, reverse=True) for v in g.values() if len(v) > 1]
         self.near.sort(key=lambda v: -v[0].taken)
+        self._bursts()
 
     def _gray(self, f: F, look: dict) -> np.ndarray | None:
         if f.id not in look:
@@ -511,12 +514,15 @@ class Brain:
     def _bursts(self, seconds: float = 30, sim: float = 0.92):
         E, row = self.emb()
         out, cur = [], []
+        extra = {f.id for g in self.near for f in g[1:]}
         for f in self._pool():
-            if f.k or f.src == "shot" or not f.done or f.id not in row or f.id in self.dupe or f.tsrc in ("mtime", "user"):
+            if f.k or f.src == "shot" or not f.done or f.id not in row or f.id in self.dupe or f.id in extra or f.tsrc in ("mtime", "user"):
                 continue
-            if cur and f.taken - cur[-1].taken <= seconds and float(E[row[f.id]] @ E[row[cur[-1].id]]) >= sim:
-                cur.append(f)
-                continue
+            if cur and f.taken - cur[-1].taken <= seconds:
+                like = max(float(E[row[f.id]] @ E[row[c.id]]) for c in cur[-3:])
+                if like >= sim or (f.taken - cur[-1].taken <= 3 and like >= 0.80):      # 바로 이어 찍은 것은 흔들려도 한 묶음
+                    cur.append(f)
+                    continue
             if len(cur) > 1:
                 out.append(cur)
             cur = [f]
@@ -696,6 +702,11 @@ class Brain:
                     s.add(f.id)
             hit = s if hit is None else hit & s
         return [f for f in self.files if f.id in (hit or ())]
+
+
+def bare(name: str) -> str:
+    """'DSC_0417 (1).JPG' 와 'DSC_0417.JPG' 를 같은 이름으로 본다."""
+    return COPY.sub("", os.path.splitext(name)[0]).strip().lower()
 
 
 def camera(f: F) -> str:
