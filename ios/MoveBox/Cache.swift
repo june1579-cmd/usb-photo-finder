@@ -61,15 +61,16 @@ actor Tiles {
     func image(_ store: Store, _ n: TileNote) async -> UIImage? {
         if let i = cached(store.id, n) { return i }
         guard let u = try? await sheet(store, n.k), !Task.isCancelled else { return nil }
-        let key = name(store.id, n), memory = memory
-        return await Task.detached(priority: .userInitiated) {
+        let d = await Task.detached(priority: .userInitiated) { () -> Data? in
             guard let f = try? FileHandle(forReadingFrom: u) else { return nil }
             defer { try? f.close() }
-            guard (try? f.seek(toOffset: UInt64(n.a))) != nil, let d = try? f.read(upToCount: Int(n.n)), let i = UIImage(data: d) else { return nil }
-            let ready = i.preparingForDisplay() ?? i
-            memory.setObject(ready, forKey: key, cost: Tiles.cost(ready))
-            return ready
+            guard (try? f.seek(toOffset: UInt64(n.a))) != nil else { return nil }
+            return try? f.read(upToCount: Int(n.n))
         }.value
+        guard let d, let i = UIImage(data: d) else { return nil }
+        let ready = await i.byPreparingForDisplay() ?? i
+        memory.setObject(ready, forKey: name(store.id, n), cost: Tiles.cost(ready))
+        return ready
     }
 }
 
@@ -121,13 +122,28 @@ actor Originals {
         return to
     }
 
-    /// 큰 화면에 맞는 크기로 읽는다. 아주 큰 사진도 메모리를 넘치게 쓰지 않는다.
+    /// 원본을 푸는 줄. HEIC 는 푸는 쪽이 다른 일손을 부려 놓고 기다린다. 앱의 다른 일들과 같은 자리에서 여러 장을 한꺼번에 풀면
+    /// 기다리는 쪽이 자리를 다 차지해, 일손도 앱의 다른 일도 모두 멈춘다. 그래서 따로 두 장씩만 푼다.
+    private static let bench: OperationQueue = { let q = OperationQueue(); q.maxConcurrentOperationCount = 2; q.qualityOfService = .userInitiated; return q }()
+    private final class Flag: @unchecked Sendable {
+        private let lock = NSLock()
+        private var on = false
+        var up: Bool { lock.lock(); defer { lock.unlock() }; return on }
+        func raise() { lock.lock(); on = true; lock.unlock() }
+    }
+
+    /// 큰 화면에 맞는 크기로 읽는다. 아주 큰 사진도 메모리를 넘치게 쓰지 않는다. 차례를 기다리는 사이에 볼 일이 없어졌으면 풀지 않는다.
     static func picture(_ u: URL, _ most: CGFloat = 4096) async -> UIImage? {
-        await Task.detached(priority: .userInitiated) {
-            guard let s = CGImageSourceCreateWithURL(u as CFURL, nil) else { return nil }
-            let o: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: most, kCGImageSourceShouldCacheImmediately: true]
-            return CGImageSourceCreateThumbnailAtIndex(s, 0, o as CFDictionary).map { UIImage(cgImage: $0) }
-        }.value
+        let gone = Flag()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { c in
+                bench.addOperation {
+                    guard !gone.up else { return c.resume(returning: nil) }
+                    let o: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: most, kCGImageSourceShouldCacheImmediately: true]
+                    c.resume(returning: CGImageSourceCreateWithURL(u as CFURL, nil).flatMap { CGImageSourceCreateThumbnailAtIndex($0, 0, o as CFDictionary) }.map { UIImage(cgImage: $0) })
+                }
+            }
+        } onCancel: { gone.raise() }
     }
 }
 

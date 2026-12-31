@@ -30,4 +30,12 @@ final class BoardTests: XCTestCase {
         for k in 0..<20_000 { let y = CGFloat(k * 71 % Int(b.height)); for s in b.parts(y, y + 844) { n += b.items(s, y, y + 844).count } }
         XCTAssertGreaterThan(n, 0); XCTAssertLessThan(Date().timeIntervalSince(began), 4)
     }
+
+    /// 내용이 같은 연락처는 내보낼 때 붙는 줄이 달라도 같은 것으로 본다. 접힌 줄도 함께 빼고, 사진과 번호는 남긴다.
+    func testSteadyCard() {
+        func card(_ made: String, _ color: String, _ tel: String = "010") -> Card { Card(id: "a", name: "파도", vcard: "BEGIN:VCARD\r\nPRODID:-//Apple//\(made)//EN\r\nN:신;파도;;;\r\nX-IMAGE-BACKGROUND-COLORS-DATA:\(color)\r\n \(color)b\r\nPHOTO;ENCODING=b:abc\r\n def\r\nTEL:\(tel)\r\nREV:\(made)\r\nEND:VCARD\r\n") }
+        XCTAssertEqual(card("26", "x").sum, card("27", "y").sum)
+        XCTAssertNotEqual(card("26", "x").sum, card("26", "x", "011").sum)
+        XCTAssertEqual(Card.steady(card("1", "z").vcard), "BEGIN:VCARD\nN:신;파도;;;\nPHOTO;ENCODING=b:abc\n def\nTEL:010\nEND:VCARD")
+    }
 }

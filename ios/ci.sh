@@ -48,7 +48,7 @@ test) # tools 폴더에 cloudserver, versitygw, media, gifts 가 있어야 한�
   xcrun simctl bootstatus "$ID" -b > /dev/null; echo "$TYPE $RUNTIME 켜짐 $(date +%T)"
   APP="$DD/Build/Products/Debug-iphonesimulator/MoveBox.app"
   for N in 1 2 3 4 5 6; do if xcrun simctl install "$ID" "$APP"; then break; fi; [ $N = 6 ] && exit 1; sleep 15; done
-  for S in photos contacts calendar reminders; do xcrun simctl privacy "$ID" grant $S $BUNDLE || true; done
+  for S in contacts calendar reminders; do xcrun simctl privacy "$ID" grant $S $BUNDLE || true; done # 사진은 첫 시험이 사람처럼 허용한다
   xcrun simctl addmedia "$ID" "$T"/media/*; echo "사진 넣음 $(date +%T)"
   # 상태 막대를 보기 좋게
   xcrun simctl status_bar "$ID" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
@@ -71,6 +71,7 @@ test) # tools 폴더에 cloudserver, versitygw, media, gifts 가 있어야 한�
   }
   run() { # 이름, 시험
     local name=$1; shift; echo "$name $(date +%T)"
+    xcrun simctl terminate "$ID" $BUNDLE > /dev/null 2>&1 || true; sleep 3 # 앞의 시험이 앱을 끄는 중이면 켜지지 않는다
     watch "$name" & local W8=$!
     build "$name" -configuration Debug -destination "id=$ID" -test-timeouts-enabled YES -default-test-execution-time-allowance 600 -maximum-test-execution-time-allowance 900 "$@" test-without-building || FAILED=1
     kill $W8 2>/dev/null || true
@@ -78,6 +79,7 @@ test) # tools 폴더에 cloudserver, versitygw, media, gifts 가 있어야 한�
   }
   W1="-only-testing:MoveBoxUITests/WalkTests"
   fresh; run first $W1/test0First
+  [ $FAILED = 0 ] || xcrun simctl privacy "$ID" grant photos $BUNDLE || true
   fresh; run unit -only-testing:MoveBoxTests
   if [ -n "${GIVEN:-}" ]; then # 앱 안의 시험은 여기서 만든 앱으로 끝났다. 화면 시험은 넘겨받은 앱으로 한다
     rm -rf "$APP"; tar -xf "$GIVEN" -C "$(dirname "$APP")"; xcrun simctl install "$ID" "$APP"

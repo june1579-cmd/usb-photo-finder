@@ -32,7 +32,6 @@ struct Viewer: View {
         .sheet(isPresented: $details) { if let s = shot { Details(spot: spot, shot: s).presentationDetents([.medium, .large]).presentationBackground(theme.page) } }
         .sheet(item: $share) { ShareSheet(items: $0.items) }
         .sheet(isPresented: $albums) { if let s = shot { AlbumPicker(spot: spot, ids: [s.id]) } }
-        .alert(m.notice?.title ?? "", isPresented: Binding(get: { m.notice != nil }, set: { if !$0 { m.notice = nil } })) { Button(t("확인", "OK")) {} } message: { Text(m.notice?.text ?? "") }
     }
 
     private func top(_ s: Shot) -> some View {

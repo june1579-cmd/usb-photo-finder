@@ -206,6 +206,11 @@ final class PhoneTests: XCTestCase {
         let r = CNSaveRequest(); r.add(c, toContainerWithIdentifier: nil); try store.execute(r)
         let then = Cards.read(store), mine = try XCTUnwrap(then.first { $0.name.contains("파도") })
         XCTAssertTrue(mine.vcard.contains("PHOTO")); XCTAssertNotNil(Cards.photo(mine.vcard))
+        for k in 0..<3 { // 잇달아 읽어도 같아야 한다. 다르면 어느 줄이 다른지 적는다
+            let a = Card.steady(mine.vcard).split(separator: "\n"), b = Card.steady(Cards.read(store).first { $0.id == mine.id }?.vcard ?? "").split(separator: "\n")
+            if a != b { print("[측정] \(k)번째에 달라진 줄 \(b.difference(from: a).prefix(4).map { String(describing: $0).prefix(160) }), 사진 \(Cards.photo(mine.vcard)?.count ?? 0)B \(UIImage(data: Cards.photo(mine.vcard) ?? Data())?.size ?? .zero)") }
+            Thread.sleep(forTimeInterval: 0.7)
+        }
         XCTAssertEqual(Snapshot.lost(then, Cards.read(store), \.sum).missing, []); XCTAssertEqual(Snapshot.lost(then, Cards.read(store), \.sum).changed, [])
 
         let e = try store.unifiedContact(withIdentifier: mine.id, keysToFetch: [CNContactPhoneNumbersKey as CNKeyDescriptor]).mutableCopy() as! CNMutableContact

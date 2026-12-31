@@ -70,7 +70,6 @@ struct Root: View {
         .onOpenURL { open($0) }
         .onChange(of: m.spots.count) { a, b in if a == 0, b > 0 { tab = 2 } }
         .onAppear { if let x = Trial.tab { tab = x }; if let u = Trial.drop { open(u) } }
-        .alert(m.notice?.title ?? "", isPresented: Binding(get: { m.notice != nil }, set: { if !$0 { m.notice = nil } })) { Button(t("확인", "OK")) {} } message: { Text(m.notice?.text ?? "") }
     }
 
     private func open(_ u: URL) {
@@ -159,21 +158,49 @@ struct InboxStrip: View {
 /// 어떤 화면이 떠 있어도 그 위에 묻는다.
 @MainActor
 enum Ask {
+    private static var news: [(title: String, text: String)] = [] // 맨 앞의 것이 지금 떠 있다
+
+    /// 창을 띄울 수 있는 맨 위의 화면. 다른 창이 떠 있거나 화면이 바뀌는 중이면 nil.
+    private static var top: UIViewController? {
+        var v = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first { $0.activationState == .foregroundActive }?.keyWindow?.rootViewController
+        while let up = v?.presentedViewController, !up.isBeingDismissed { v = up }
+        guard let v, v.viewIfLoaded?.window != nil, v.presentedViewController == nil, !(v is UIAlertController), !v.isBeingPresented else { return nil }
+        return v
+    }
+
+    /// 알린다. 다른 창이 떠 있으면 닫힌 뒤에 띄운다. 크게 보는 화면 위에서도 그 화면을 닫지 않는다(SwiftUI 의 것은 iOS 27 에서 위의 화면을 닫아 버렸다).
+    static func tell(_ title: String, _ text: String) {
+        guard !news.contains(where: { $0.title == title && $0.text == text }) else { return }
+        news.append((title, text))
+        guard news.count == 1 else { return }
+        Task {
+            while let n = news.first {
+                if let top {
+                    let a = UIAlertController(title: n.title, message: n.text.isEmpty ? nil : n.text, preferredStyle: .alert)
+                    a.addAction(UIAlertAction(title: t("확인", "OK"), style: .default))
+                    top.present(a, animated: true)
+                    let up = a.presentingViewController != nil
+                    while a.presentingViewController != nil { try? await Task.sleep(for: .milliseconds(120)) }
+                    if up { news.removeFirst(); continue }
+                }
+                try? await Task.sleep(for: .milliseconds(120))
+            }
+        }
+    }
+
     static func over(_ title: String, _ text: String, yes: String) async -> Bool {
-        var top: UIViewController?
+        var place: UIViewController?
         for _ in 0..<100 { // 이 일로 앱이 막 켜졌으면 화면이 나올 때까지 기다린다
-            top = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first { $0.activationState == .foregroundActive }?.keyWindow?.rootViewController
-            while let up = top?.presentedViewController, !up.isBeingDismissed { top = up }
-            if let v = top, v.viewIfLoaded?.window != nil, !(v is UIAlertController), !v.isBeingPresented { break }
-            top = nil
+            place = top
+            if place != nil { break }
             try? await Task.sleep(for: .milliseconds(100))
         }
-        guard let top else { return false }
+        guard let place else { return false }
         return await withCheckedContinuation { c in
             let a = UIAlertController(title: title, message: text, preferredStyle: .alert)
             a.addAction(UIAlertAction(title: t("취소", "Cancel"), style: .cancel) { _ in c.resume(returning: false) })
             a.addAction(UIAlertAction(title: yes, style: .default) { _ in c.resume(returning: true) })
-            top.present(a, animated: true)
+            place.present(a, animated: true)
         }
     }
 }

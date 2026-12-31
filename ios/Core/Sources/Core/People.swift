@@ -9,9 +9,14 @@ struct Card: Codable, Equatable, Sendable, Identifiable {
     var vcard: String
     var sum: String { Signer.sha256(Data(Card.steady(vcard).utf8)) }
 
-    /// 내보낼 때마다 달라지는 줄(REV, PRODID, UID)을 뺀다.
+    /// 내용은 같은데 내보낼 때마다 달라질 수 있는 줄을 뺀다: 시각과 만든 프로그램, iOS 27 이 사진에서 뽑아 붙이는 배경색(X-IMAGE…). 접힌 줄은 앞줄을 따른다.
     static func steady(_ s: String) -> String {
-        s.split(whereSeparator: \.isNewline).filter { !$0.hasPrefix("REV") && !$0.hasPrefix("PRODID") && !$0.hasPrefix("UID") }.joined(separator: "\n")
+        var out: [Substring] = [], drop = false
+        for l in s.split(whereSeparator: \.isNewline) {
+            if l.first != " ", l.first != "\t" { drop = ["REV", "PRODID", "UID", "X-IMAGE"].contains { l.hasPrefix($0) } }
+            if !drop { out.append(l) }
+        }
+        return out.joined(separator: "\n")
     }
 }
 

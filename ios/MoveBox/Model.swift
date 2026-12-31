@@ -174,7 +174,6 @@ final class Model {
     var assets: [Asset] = []
     var looked = false
     var network = Net.Now()
-    var notice: Notice?
     var arrived: [URL] = []       // 다른 앱에서 건네받은 파일
     private(set) var once = false { didSet { if once != oldValue { carrier.cellular(cellular) } } } // 이번에는 셀룰러로 보관하기로 했다
     var adding = 0 { didSet { listen() } } // PC 를 더하는 화면이 떠 있다
@@ -185,8 +184,6 @@ final class Model {
     @ObservationIgnored private(set) var front = false
     @ObservationIgnored var people: People!
     @ObservationIgnored private(set) var inbox: Inbox!
-
-    struct Notice: Identifiable { let id = UUID(); var title: String; var text: String }
 
     private init() {
         home = URL.applicationSupportDirectory.appending(path: "MoveBox")
@@ -227,7 +224,7 @@ final class Model {
     var spot: Spot? { spots.first { $0.id == viewing } ?? spots.first }
     var pc: Spot? { spots.first { $0.place.isPC } }
 
-    func say(_ title: String, _ text: String) { notice = Notice(title: title, text: text) }
+    func say(_ title: String, _ text: String) { Ask.tell(title, text) }
     func say(_ e: Error, _ s: Spot?) {
         if e is CancellationError { return }
         let m = Say.problem(e, pc: s?.place.isPC ?? false)

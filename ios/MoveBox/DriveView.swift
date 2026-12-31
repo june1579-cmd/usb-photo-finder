@@ -724,7 +724,6 @@ struct DriveViewer: View {
         .statusBarHidden(!bars)
         .animation(.easeOut(duration: 0.15), value: bars)
         .sheet(item: $share) { ShareSheet(items: $0.items) }
-        .alert(m.notice?.title ?? "", isPresented: Binding(get: { m.notice != nil }, set: { if !$0 { m.notice = nil } })) { Button(t("확인", "OK")) {} } message: { Text(m.notice?.text ?? "") }
         .task(id: index) { await grow() }
     }
 

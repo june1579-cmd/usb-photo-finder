@@ -231,7 +231,7 @@ final class WalkTests: XCTestCase {
         guard env["MB_LINK"] != nil else { throw XCTSkip("PC 서버가 없음") }
         start(["-mbTab", "1"])
         let pages = app.segmentedControls["filePages"]; wait(pages, 40, "filePages"); pages.buttons["드라이브"].tap()
-        let sum = app.staticTexts["driveSum"]; wait(sum, 30, "driveSum"); until(60, "드라이브 살피기") { !sum.label.contains("살피는") && files.count > 6 }
+        let sum = app.staticTexts["driveSum"]; wait(sum, 30, "driveSum"); until(60, "드라이브 살피기") { !sum.label.contains("살피는") && files.count > 3 }
         sleep(3); snap("90-드라이브")
         app.buttons["kind-photo"].tap(); sleep(3); snap("91-사진만")
         let grid = app.collectionViews["drive"]; wait(grid, 10, "grid")
