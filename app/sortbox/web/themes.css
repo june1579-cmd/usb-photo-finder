@@ -1,0 +1,91 @@
+/* 고를 수 있는 다섯 가지 색상. 어느 것이든 색의 뜻은 같다.
+   --phone 은 아직 휴대폰에만 있는 것, --drive 는 고른 드라이브에 안전하게 있는 것.
+   글자는 4.5:1, 막대는 색을 구별하기 어려운 눈에도 서로 다르게 보이도록 골랐다. */
+
+/* 바다 */
+:root, [data-theme="sea"] {
+  --deep: #073b40; --deep-line: #2b6469; --deep-dim: #a9cbca; --tank-other: #55807f; --tank-todo: #f0a43a; --tank-done: #2fbcac;
+  --drive: #0f9184; --drive-strong: #00685f; --drive-wash: #dcefec; --phone: #d98410; --phone-wash: #fbe9cb; --page: #ffffff;
+  --panel: #f1f6f5; --line: #d3dfdd; --ink: #0f2a2d; --dim: #516a6c; --bad: #b3261e; --main: #00685f;
+  --main-hover: #00574f; --on-main: #ffffff; --tick: #00685f;
+  --veil: rgba(4, 30, 33, .5); --shade: rgba(4, 30, 33, .72); --shade-soft: rgba(4, 30, 33, .28);
+}
+[data-swatch="sea"] { --a: #073b40; --b: #0f9184; --c: #d98410; }
+
+/* 밤하늘 */
+[data-theme="night"] {
+  --deep: #181e54; --deep-line: #454d92; --deep-dim: #bcc2ea; --tank-other: #646ca8; --tank-todo: #ffc93d; --tank-done: #829dff;
+  --drive: #4a63e0; --drive-strong: #3348c0; --drive-wash: #e4e8fb; --phone: #c98a00; --phone-wash: #fcefc6; --page: #ffffff;
+  --panel: #f3f4fb; --line: #d6d9ec; --ink: #161a3d; --dim: #585e85; --bad: #b3261e; --main: #3348c0;
+  --main-hover: #293ba3; --on-main: #ffffff; --tick: #3348c0;
+  --veil: rgba(12, 15, 48, .5); --shade: rgba(12, 15, 48, .72); --shade-soft: rgba(12, 15, 48, .28);
+}
+[data-swatch="night"] { --a: #181e54; --b: #4a63e0; --c: #c98a00; }
+
+/* 숲과 산벚꽃 */
+[data-theme="forest"] {
+  --deep: #183d26; --deep-line: #426f51; --deep-dim: #b6d2bd; --tank-other: #5f8a6e; --tank-todo: #ffa3ba; --tank-done: #5cc07a;
+  --drive: #23803f; --drive-strong: #1b6632; --drive-wash: #dff0e3; --phone: #de7596; --phone-wash: #fbe3ea; --page: #ffffff;
+  --panel: #f2f7f3; --line: #d3e0d6; --ink: #12291a; --dim: #4f6b57; --bad: #b3261e; --main: #1b6632;
+  --main-hover: #145327; --on-main: #ffffff; --tick: #1b6632;
+  --veil: rgba(8, 30, 16, .5); --shade: rgba(8, 30, 16, .72); --shade-soft: rgba(8, 30, 16, .28);
+}
+[data-swatch="forest"] { --a: #183d26; --b: #23803f; --c: #de7596; }
+
+/* 자두와 살구 */
+[data-theme="plum"] {
+  --deep: #4a163e; --deep-line: #7d4270; --deep-dim: #e2bfd8; --tank-other: #8d5f80; --tank-todo: #ffbe6b; --tank-done: #df6fbd;
+  --drive: #a52a83; --drive-strong: #861d69; --drive-wash: #f8e2f1; --phone: #dc8a1c; --phone-wash: #fdecd3; --page: #ffffff;
+  --panel: #faf4f8; --line: #e6d5e0; --ink: #32102a; --dim: #755a6d; --bad: #b3261e; --main: #861d69;
+  --main-hover: #6e1655; --on-main: #ffffff; --tick: #861d69;
+  --veil: rgba(38, 8, 30, .5); --shade: rgba(38, 8, 30, .72); --shade-soft: rgba(38, 8, 30, .28);
+}
+[data-swatch="plum"] { --a: #4a163e; --b: #a52a83; --c: #dc8a1c; }
+
+/* 흑백 */
+[data-theme="mono"] {
+  --deep: #222222; --deep-line: #5a5a5a; --deep-dim: #c6c6c6; --tank-other: #666666; --tank-todo: #ffffff; --tank-done: #a6a6a6;
+  --drive: #454545; --drive-strong: #1f1f1f; --drive-wash: #e6e6e6; --phone: #979797; --phone-wash: #ececec; --page: #ffffff;
+  --panel: #f4f4f4; --line: #d9d9d9; --ink: #161616; --dim: #5c5c5c; --bad: #b3261e; --main: #1f1f1f;
+  --main-hover: #000000; --on-main: #ffffff; --tick: #1f1f1f;
+  --veil: rgba(0, 0, 0, .5); --shade: rgba(0, 0, 0, .72); --shade-soft: rgba(0, 0, 0, .28);
+}
+[data-swatch="mono"] { --a: #222222; --b: #454545; --c: #979797; }
+
+@media (prefers-color-scheme: dark) {
+  :root, [data-theme="sea"] {
+    --deep: #052a2e; --deep-line: #245257; --deep-dim: #96bcbb; --tank-other: #5f8587; --tank-todo: #f0a43a; --tank-done: #2fbcac;
+    --drive: #2bb5a5; --drive-strong: #35c4b3; --drive-wash: #12403f; --phone: #e79a2c; --phone-wash: #453313; --page: #0d2023;
+    --panel: #142c2f; --line: #2a4649; --ink: #e6f1f0; --dim: #9db7b7; --bad: #ff9a90; --main: #0b7a70;
+    --main-hover: #0f8a7e; --on-main: #ffffff; --tick: #0b7a70;
+    --veil: rgba(0, 12, 14, .66); --shade: rgba(0, 12, 14, .72); --shade-soft: rgba(0, 12, 14, .28);
+  }
+  [data-theme="night"] {
+    --deep: #12163f; --deep-line: #3a4183; --deep-dim: #a9b0dc; --tank-other: #6a72ab; --tank-todo: #ffc93d; --tank-done: #829dff;
+    --drive: #8098ff; --drive-strong: #9aacff; --drive-wash: #272f66; --phone: #e6b43a; --phone-wash: #44380f; --page: #0f1124;
+    --panel: #171a33; --line: #30355b; --ink: #eaecfa; --dim: #a5aace; --bad: #ff9a90; --main: #4257d6;
+    --main-hover: #4f65e6; --on-main: #ffffff; --tick: #4257d6;
+    --veil: rgba(0, 0, 14, .66); --shade: rgba(0, 0, 14, .72); --shade-soft: rgba(0, 0, 14, .28);
+  }
+  [data-theme="forest"] {
+    --deep: #0f2b19; --deep-line: #335c40; --deep-dim: #a3c4ac; --tank-other: #628a6f; --tank-todo: #ffa3ba; --tank-done: #5cc07a;
+    --drive: #4fb86d; --drive-strong: #6fd08a; --drive-wash: #1a4128; --phone: #f29ab3; --phone-wash: #4c2432; --page: #0d1911;
+    --panel: #14251a; --line: #2a4332; --ink: #e8f3ea; --dim: #a0b8a6; --bad: #ff9a90; --main: #22783c;
+    --main-hover: #2a8a47; --on-main: #ffffff; --tick: #22783c;
+    --veil: rgba(0, 12, 5, .66); --shade: rgba(0, 12, 5, .72); --shade-soft: rgba(0, 12, 5, .28);
+  }
+  [data-theme="plum"] {
+    --deep: #36102d; --deep-line: #68375c; --deep-dim: #d3aac8; --tank-other: #7a4f6e; --tank-todo: #ffbe6b; --tank-done: #df6fbd;
+    --drive: #d766b5; --drive-strong: #ec9ad3; --drive-wash: #4d2042; --phone: #f0a850; --phone-wash: #493310; --page: #1c0e18;
+    --panel: #291724; --line: #4a3043; --ink: #f6eaf2; --dim: #c1a4b7; --bad: #ff9a90; --main: #9c2f7e;
+    --main-hover: #ae3a8e; --on-main: #ffffff; --tick: #9c2f7e;
+    --veil: rgba(14, 0, 10, .66); --shade: rgba(14, 0, 10, .72); --shade-soft: rgba(14, 0, 10, .28);
+  }
+  [data-theme="mono"] {
+    --deep: #0a0a0a; --deep-line: #4a4a4a; --deep-dim: #b8b8b8; --tank-other: #5c5c5c; --tank-todo: #ffffff; --tank-done: #a0a0a0;
+    --drive: #d6d6d6; --drive-strong: #ececec; --drive-wash: #3b3b3b; --phone: #858585; --phone-wash: #2e2e2e; --page: #161616;
+    --panel: #202020; --line: #3a3a3a; --ink: #f0f0f0; --dim: #ababab; --bad: #ff9a90; --main: #ececec;
+    --main-hover: #ffffff; --on-main: #141414; --tick: #2a2a2a;
+    --veil: rgba(0, 0, 0, .66); --shade: rgba(0, 0, 0, .72); --shade-soft: rgba(0, 0, 0, .28);
+  }
+}

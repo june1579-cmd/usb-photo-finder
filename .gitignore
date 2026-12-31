@@ -1,0 +1,9 @@
+__pycache__/
+/models/
+/runtime/
+/dist/
+/build/
+/out/
+*.sqlite*
+*.syso
+node_modules/
