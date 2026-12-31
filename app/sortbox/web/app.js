@@ -7,8 +7,12 @@ const App = {
   s: null, at: '', kind: 'all', tops: {}, rev: {}, view: null, lost: 0,
 
   async start() {
-    this.s = await get('state');
-    document.documentElement.dataset.theme = this.s.theme;
+    for (let i = 0; i < 300; i++) {                      // 사진이 많으면 기록을 읽는 데 잠깐 걸린다
+      this.s = await get('state');
+      document.documentElement.dataset.theme = this.s.theme;
+      if (this.s.ready) break;
+      await new Promise(r => setTimeout(r, 120));
+    }
     addEventListener('popstate', () => this.draw());
     addEventListener('focus', () => post('fresh').then(r => r.n && this.poll()).catch(() => {}));
     if (!location.hash || location.hash === '#') history.replaceState({}, '', this.s.roots.length ? '#all' : '#setup');

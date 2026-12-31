@@ -55,7 +55,7 @@ def in_month_dir(rel_dir: str, t: int) -> bool:
 
 
 class Brain:
-    PARTS = ("base", "sort", "exact", "keep", "near", "cats", "people")
+    PARTS = ("base", "sort", "exact", "keep", "cats", "people", "near")          # 첫 화면에 보이는 것부터, 오래 걸리는 것은 뒤로
 
     def __init__(self, db: DB):
         self.db = db
