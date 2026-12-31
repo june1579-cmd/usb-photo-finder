@@ -60,21 +60,36 @@ test) # tools 폴더에 cloudserver, versitygw, media, gifts 가 있어야 한�
     sleep 2; export TEST_RUNNER_MB_LINK="$(cat $W/link.txt)"
     ( while kill -0 $PC 2>/dev/null; do if [ -f "$W/stop" ]; then rm -f "$W/stop"; kill $PC; echo "시험이 PC 를 끔 $(date +%T)" >> "$OUT/logs/pc.log"; fi; sleep 1; done ) > /dev/null 2>&1 & # 시험이 끄라고 하면 끈다
   }
+  spent() { ps -o time= -p "$1" | awk -F: '{n=0; for (i=1;i<=NF;i++) n=n*60+$i; print n}'; } # 켜진 뒤로 쓴 CPU(초)
+  running() { ps -Ao pid=,command= | awk '/MoveBox\.app\/MoveBox/ && !p {p=$1} END {print p}'; }
   watch() { # 앱이 멈춰 서면 그때 무엇을 하고 있었는지 적어 둔다: CPU 를 30초 넘게 다 쓰거나, 시험이 80초 동안 한 걸음도 나아가지 않을 때
-    local hot=0 still=0 size=0 made=0 now pid
+    local hot=0 still=0 size=0 made=0 now pid f
     while sleep 10; do
-      pid=$(ps -Ao pid=,command= | awk '/MoveBox\.app\/MoveBox/ && !p {p=$1} END {print p}') || true; [ -n "$pid" ] || continue
+      pid=$(running) || true; [ -n "$pid" ] || continue
       if ps -o pcpu= -p "$pid" | awk '{exit !($1 > 85)}'; then hot=$((hot+1)); else hot=0; fi
       now=$(stat -f %z "$OUT/logs/$1.log" 2>/dev/null || echo 0); if [ "$now" = "$size" ]; then still=$((still+1)); else still=0; size=$now; fi
-      if { [ $hot = 3 ] || [ $still = 8 ]; } && [ $made -lt 6 ]; then made=$((made+1)); sudo sample "$pid" 2 -file "$OUT/logs/hang-$1-$made.txt" > /dev/null 2>&1; echo "멈춘 듯함: $1 $(date +%T) CPU $hot 그대로 $still"; fi
+      if { [ $hot = 3 ] || [ $still = 8 ]; } && [ $made -lt 6 ]; then
+        made=$((made+1)); f="$OUT/logs/hang-$1-$made.txt"; ps -Aro pcpu=,time=,comm= | head -12 > "$f.busy" || true; sudo sample "$pid" 2 -file "$f" > /dev/null 2>&1 || true
+        # 2초 동안 2,000번 남짓 들여다본다. 그보다 훨씬 적으면 앱이 아니라 맥이 바쁜 것이고, 쉬고 있던 몫이 크면 앱은 멈춘 것이 아니다
+        echo "멈춘 듯함: $1 $(date +%T) CPU $hot 그대로 $still · 들여다본 것 $(awk '/com\.apple\.main-thread/ && !n {n=$1} END {print n+0}' "$f")번 · 맥 $(uptime | sed 's/.*averages*: //')"; sudo tee -a "$f" < "$f.busy" > /dev/null || true; rm -f "$f.busy"
+      fi
+    done
+  }
+  calm() { # 시험이 물으면, 앱이 가만히 있는 8초 동안 CPU 를 몇 초나 쓰는지 재어 알려 준다. 화면이 끝없이 다시 그려지면 8에 가깝다
+    local pid a b
+    while sleep 1; do
+      [ -f $W/ctl/calm ] || continue
+      pid=$(running); a=$(spent "${pid:-0}" || true); sleep 8; b=$(spent "${pid:-0}" || true); rm -f $W/ctl/calm
+      echo "$a $b" | awk 'NF == 2 {printf "%.2f\n", $2-$1; exit} {print 99}' > $W/ctl/calmed
     done
   }
   run() { # 이름, 시험
     local name=$1; shift; echo "$name $(date +%T)"
     xcrun simctl terminate "$ID" $BUNDLE > /dev/null 2>&1 || true; sleep 3 # 앞의 시험이 앱을 끄는 중이면 켜지지 않는다
     watch "$name" & local W8=$!
+    calm & local C8=$!
     build "$name" -configuration Debug -destination "id=$ID" -test-timeouts-enabled YES -default-test-execution-time-allowance 600 -maximum-test-execution-time-allowance 900 "$@" test-without-building || FAILED=1
-    kill $W8 2>/dev/null || true
+    kill $W8 $C8 2>/dev/null || true
     grep -hE "\[측정\]|Test Case .*(passed|failed|skipped)|Test skipped" "$OUT/logs/$name.log" | sed 's/^.*\(Test Case\|\[측정\)/\1/' | sort -u | head -60 || true
   }
   W1="-only-testing:MoveBoxUITests/WalkTests"
@@ -106,7 +121,7 @@ for name, d in (("PC", sys.argv[2]), ("S3", sys.argv[3])):
     for v in sorted(sum(have.values(), []))[:12]: print("   ", v)
 sys.exit(1 if bad else 0)
 P
-  xcrun simctl ui "$ID" content_size large; fresh; run cable $W1/test9Cable $W1/testSigned # 처음부터 케이블로 보관하고, 뽑고, 기다린다. 앱의 기한
+  xcrun simctl ui "$ID" content_size large; fresh; run cable $W1/test9Cable $W1/testCalm $W1/testSigned # 처음부터 케이블로 보관하고, 뽑고, 기다린다. 가만히 있을 때. 앱의 기한
   (cd $W && find pc -type f | sort | head -120) > "$OUT/logs/files.txt" || true
   kill $PC $GW 2>/dev/null || true
   xcrun simctl shutdown "$ID" || true

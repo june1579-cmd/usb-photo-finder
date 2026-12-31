@@ -296,6 +296,19 @@ final class WalkTests: XCTestCase {
         ctl("plug"); wait(app.staticTexts["케이블"], 30, "again"); ctl("plug", nil)
     }
 
+    /// 아무것도 누르지 않는 동안 앱이 쉬는지 본다. 화면이 끝없이 다시 그려지면 배터리를 쓰고 누름에 늦게 답한다. CPU 는 ci.sh 가 밖에서 잰다.
+    func testCalm() throws {
+        guard env["MB_LINK"] != nil, let dir = env["MB_CTL"] else { throw XCTSkip("PC 서버가 없음") }
+        for (n, name) in ["사진", "파일", "보관", "설정"].enumerated() {
+            start(["-mbTab", "\(n)"]); sleep(12)
+            try? FileManager.default.removeItem(atPath: dir + "/calmed"); ctl("calm")
+            var used: Double?
+            until(60, "재기") { used = (try? String(contentsOfFile: dir + "/calmed", encoding: .utf8)).flatMap { Double($0.trimmingCharacters(in: .whitespacesAndNewlines)) }; return used != nil }
+            print("[측정] \(name) 화면을 열어 두고 가만히 있는 8초 동안 쓴 CPU \(used ?? -1)초")
+            XCTAssertLessThan(used ?? 99, 3, "\(name) 화면이 쉬지 않음")
+        }
+    }
+
     /// PC 가 앱의 사용 허가를 연장하면, 켜져 있는 앱의 기한이 몇 초 안에 바뀐다.
     func testSigned() throws {
         continueAfterFailure = false
