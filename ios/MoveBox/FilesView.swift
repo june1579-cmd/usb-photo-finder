@@ -3,17 +3,30 @@ import QuickLook
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// 파일 보관함.
+/// 파일 화면. PC 이면 드라이브의 모든 파일과, 앱에서 넣고 고칠 수 있는 파일 보관함을 오간다.
 struct FilesView: View {
     @State private var path: [String] = []
+    @AppStorage("filesPage") private var page = 0 // 0 드라이브 전체, 1 파일 보관함
     private var m: Model { Model.shared }
 
     var body: some View {
         NavigationStack(path: $path) {
-            Group { if let s = m.spot { FolderView(spot: s, folder: Names.files, path: $path).id(s.id) } else { NoPlace() } }
-                .navigationDestination(for: String.self) { f in if let s = m.spot { FolderView(spot: s, folder: f, path: $path) } }
+            Group {
+                if let s = m.spot { if s.place.isPC, page == 0 { DriveView(spot: s).id(s.id) } else { FolderView(spot: s, folder: Names.files, path: $path).id(s.id) } } else { NoPlace() }
+            }
+            .toolbar {
+                if m.spot?.place.isPC == true {
+                    ToolbarItem(placement: .principal) {
+                        Picker("", selection: $page) { Text(t("드라이브", "Drive")).tag(0); Text(t("보관함", "My files")).tag(1) }.pickerStyle(.segmented).frame(width: 180).accessibilityIdentifier("filePages")
+                    }
+                }
+                ToolbarItem(placement: .topBarLeading) { SpotPicker() }
+            }
+            .navigationBarTitleDisplayMode(m.spot?.place.isPC == true ? .inline : .large)
+            .navigationDestination(for: String.self) { f in if let s = m.spot { FolderView(spot: s, folder: f, path: $path) } }
         }
         .onChange(of: m.viewing) { path = [] }
+        .onChange(of: m.arrived, initial: true) { _, u in if !u.isEmpty { page = 1; path = [] } }
     }
 }
 
@@ -78,7 +91,7 @@ struct FolderView: View {
         }
         .background(theme.page.ignoresSafeArea())
         .navigationTitle(top ? t("파일", "Files") : String(folder.split(separator: "/").last ?? ""))
-        .navigationBarTitleDisplayMode(top ? .large : .inline)
+        .navigationBarTitleDisplayMode(top && !spot.place.isPC ? .large : .inline)
         .searchable(text: $search, prompt: t("이 폴더에서 찾기", "Search this folder"))
         .toolbar { bar }
         .toolbar(choosing.isEditing ? .hidden : .automatic, for: .tabBar)
@@ -126,7 +139,6 @@ struct FolderView: View {
     private func on(_ list: Binding<[Item]>) -> Binding<Bool> { Binding(get: { !list.wrappedValue.isEmpty }, set: { if !$0 { list.wrappedValue = [] } }) }
 
     @ToolbarContentBuilder private var bar: some ToolbarContent {
-        ToolbarItem(placement: .topBarLeading) { if top { SpotPicker() } }
         ToolbarItemGroup(placement: .topBarTrailing) {
             if choosing.isEditing { Button(t("완료", "Done")) { choosing = .inactive; chosen = [] }.fontWeight(.semibold) } else {
                 Menu {
@@ -283,8 +295,8 @@ struct FolderView: View {
         try Task.checkCancellation()
         let size = max(1, Int64((try? u.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)), n = u.lastPathComponent
         doing = t("올리는 중", "Uploading") + " " + n
-        let rest = UIApplication.shared.beginBackgroundTask()
-        defer { UIApplication.shared.endBackgroundTask(rest) }
+        let rest = Rest()
+        defer { rest.end() }
         try await spot.store.send(u, to: key) { d in Task { @MainActor in if doing != nil { doing = t("올리는 중", "Uploading") + " \(Int(min(100, d * 100 / size)))% " + n } } }
     }
 

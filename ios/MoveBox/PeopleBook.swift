@@ -73,13 +73,13 @@ final class People {
         guard !working else { return }
         working = true
         defer { working = false }
-        let spots = model.spots.filter { $0.place.people && $0.works }
+        let spots = model.spots.filter { $0.place.people && $0.works && (force || model.ready($0)) }
         guard !spots.isEmpty else { if force { throw Trouble.away }; return }
         let s = try await snapshot(), sum = s.sum, at = Date()
         for spot in spots {
             let key = spot.id + "|people"
             if !force, model.book.note(key) == sum { continue }
-            let folder = Days.folder(device, at), st = spot.store
+            let folder = Days.folder(device, at), st = force ? spot.store : spot.quiet
             let json = try JSONEncoder().encode(s)
             if !s.cards.isEmpty { try await st.write(folder + t("연락처", "Contacts") + ".vcf", Data(s.vcf.utf8), type: "text/vcard; charset=utf-8") }
             if !s.events.isEmpty { try await st.write(folder + t("캘린더", "Calendar") + ".ics", Data(s.ics(todo: false).utf8), type: "text/calendar; charset=utf-8") }

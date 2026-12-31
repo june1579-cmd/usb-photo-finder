@@ -69,9 +69,37 @@ struct ShotList: View {
     @State private var albums = false
     @State private var linking = false
     @State private var doing: String?
+    @AppStorage("shotOrder") private var order = ShotOrder.new.rawValue
+    @State private var kind = ShotKind.all
+    @State private var arranged: (key: String, list: [Shot])?
     private var m: Model { Model.shared }
 
     struct Look: Identifiable { let id = UUID(); var index: Int }
+
+    private var sort: ShotOrder { ShotOrder(rawValue: order) ?? .new }
+    private var plain: Bool { sort == .new && kind == .all }
+    private var key: String { "\(spot.id)|\(spot.turn)|\(shots.count)|\(sort.rawValue)|\(kind.rawValue)" }
+    /// 고른 종류만, 고른 순서로 보인다. 많으면 뒤에서 줄 세우고, 그동안은 앞의 것을 그대로 둔다.
+    private var shown: [Shot] { plain ? shots : arranged?.list ?? [] }
+
+    static func title(_ o: ShotOrder) -> String {
+        switch o {
+        case .new: return t("새것부터", "Newest first")
+        case .old: return t("오래된 것부터", "Oldest first")
+        case .big: return t("큰 것부터", "Largest first")
+        case .small: return t("작은 것부터", "Smallest first")
+        case .name: return t("이름순", "By name")
+        }
+    }
+    static func title(_ k: ShotKind) -> String {
+        switch k {
+        case .all: return t("모두", "All")
+        case .photo: return t("사진", "Photos")
+        case .video: return t("동영상", "Videos")
+        case .live: return t("라이브 포토", "Live Photos")
+        case .fav: return t("즐겨찾기", "Favorites")
+        }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -79,18 +107,28 @@ struct ShotList: View {
             if shots.isEmpty {
                 VStack(spacing: 8) { Text(empty.0).font(.title3.weight(.semibold)).foregroundStyle(theme.ink); Text(empty.1).foregroundStyle(theme.dim).multilineTextAlignment(.center) }.padding(30).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                Grid(spot: spot, shots: shots, turn: spot.turn, columns: m.prefs.columns, theme: theme, choosing: $choosing, chosen: $chosen, jump: $jump, open: { viewing = Look(index: $0) }, pull: { await spot.refresh() })
+                if !plain { strip(shown) }
+                Grid(spot: spot, shots: shown, turn: spot.turn, months: sort == .new || sort == .old, columns: Binding(get: { m.prefs.columns }, set: { m.prefs.columns = $0 }), theme: theme, choosing: $choosing, chosen: $chosen, jump: $jump, open: { viewing = Look(index: $0) }, pull: { await spot.refresh() })
                     .ignoresSafeArea(edges: .horizontal)
             }
+        }
+        .task(id: key) {
+            guard !plain else { arranged = nil; return }
+            let k = key, all = shots, (what, how) = (kind, sort)
+            if arranged?.key == k { return }
+            let list = await Task.detached(priority: .userInitiated) { all.arranged(what, how) }.value
+            if !Task.isCancelled { arranged = (k, list) }
         }
         .navigationTitle(title ?? "")
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if choosing { Button(t("완료", "Done")) { stop() }.fontWeight(.semibold).accessibilityIdentifier("doneChoosing") } else if !shots.isEmpty {
                     Menu {
-                        Button { months = true } label: { Label(t("날짜로 가기", "Go to date"), systemImage: "calendar") }
-                        Picker(t("한 줄에", "Columns"), selection: Binding(get: { m.prefs.columns }, set: { m.prefs.columns = $0 })) { ForEach([3, 4, 5], id: \.self) { n in Text(t("한 줄에 \(n)장", "\(n) per row")).tag(n) } }
-                    } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel(t("보기 방식", "View options")).accessibilityIdentifier("viewMenu")
+                        if sort == .new || sort == .old { Button { months = true } label: { Label(t("날짜로 가기", "Go to date"), systemImage: "calendar") } }
+                        Zoomer(columns: Binding(get: { m.prefs.columns }, set: { m.prefs.columns = $0 }))
+                        Picker(t("정렬", "Sort"), selection: $order) { ForEach(ShotOrder.allCases, id: \.rawValue) { Text(ShotList.title($0)).tag($0.rawValue) } }
+                        Picker(t("종류", "Kind"), selection: $kind) { ForEach(ShotKind.allCases, id: \.self) { Text(ShotList.title($0)).tag($0) } }
+                    } label: { Image(systemName: plain ? "ellipsis.circle" : "ellipsis.circle.fill") }.accessibilityLabel(t("보기 방식", "View options")).accessibilityIdentifier("viewMenu")
                     Button(t("선택", "Select")) { choosing = true }.accessibilityIdentifier("choose")
                 }
             }
@@ -118,12 +156,22 @@ struct ShotList: View {
         .toolbar(choosing ? .hidden : .automatic, for: .tabBar)
         .disabled(doing != nil)
         .overlay { if let doing { Doing(text: doing) } }
-        .fullScreenCover(item: $viewing) { Viewer(spot: spot, list: shots, index: $0.index, album: album) }
-        .sheet(isPresented: $months) { MonthPicker(shots: shots) { jump = $0 }.presentationDetents([.medium, .large]).presentationBackground(theme.page) }
+        .fullScreenCover(item: $viewing) { Viewer(spot: spot, list: shown, index: $0.index, album: album) }
+        .sheet(isPresented: $months) { MonthPicker(shots: shown, up: sort == .old) { jump = $0 }.presentationDetents([.medium, .large]).presentationBackground(theme.page) }
         .sheet(item: $share) { ShareSheet(items: $0.items) }
         .sheet(isPresented: $albums) { AlbumPicker(spot: spot, ids: Array(chosen)) { stop() } }
         .sheet(isPresented: $linking) { LinkSheet(spot: spot, title: Say.shots(chosen.count), items: linked()) }
         .onChange(of: choosing) { _, on in if !on { chosen = [] } }
+    }
+
+    /// 무엇을 어떤 순서로 보고 있는지. 누르면 처음대로 돌아간다.
+    private func strip(_ list: [Shot]) -> some View {
+        HStack(spacing: 10) {
+            Text([kind == .all ? nil : ShotList.title(kind), sort == .new ? nil : ShotList.title(sort)].compactMap { $0 }.joined(separator: ", ")).font(.subheadline.weight(.semibold)).foregroundStyle(theme.ink)
+            Text(arranged == nil ? "" : Say.shots(list.count)).font(.subheadline).foregroundStyle(theme.dim)
+            Spacer()
+            Button(t("처음대로", "Reset")) { kind = .all; order = ShotOrder.new.rawValue }.font(.subheadline.weight(.semibold)).foregroundStyle(theme.strong).accessibilityIdentifier("resetOrder")
+        }.padding(.horizontal, 14).padding(.vertical, 8).background(theme.panel).accessibilityElement(children: .contain).accessibilityIdentifier("arranged")
     }
 
     private func stop() { choosing = false; chosen = [] }
@@ -185,8 +233,20 @@ struct TroubleBar: View {
     }
 }
 
+/// 두 손가락을 쓰기 어려울 때 크기를 바꾸는 단추.
+struct Zoomer: View {
+    @Binding var columns: Int
+    var body: some View {
+        ControlGroup {
+            Button { columns = Pinch.next(columns, bigger: false) } label: { Label(t("작게", "Smaller"), systemImage: "minus.magnifyingglass") }.disabled(columns == Pinch.steps.last)
+            Button { columns = Pinch.next(columns, bigger: true) } label: { Label(t("크게", "Larger"), systemImage: "plus.magnifyingglass") }.disabled(columns == Pinch.steps.first)
+        }
+    }
+}
+
 struct MonthPicker: View {
     let shots: [Shot]
+    var up = false // 오래된 것부터
     var go: (Int) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.theme) private var theme
@@ -198,7 +258,7 @@ struct MonthPicker: View {
             let w = Names.wall(s.taken, s.tz), k = w.year! * 12 + w.month!
             if out.last?.id == k { out[out.count - 1].count += 1 } else { out.append(Month(id: k, year: w.year!, month: w.month!, first: i, count: 1)) }
         }
-        return Dictionary(grouping: out, by: \.year).sorted { $0.key > $1.key }.map { ($0.key, $0.value) }
+        return Dictionary(grouping: out, by: \.year).sorted { up ? $0.key < $1.key : $0.key > $1.key }.map { ($0.key, $0.value) }
     }
 
     var body: some View {
@@ -478,7 +538,8 @@ struct LinkSheet: View {
                     struct Ask: Encodable { var title: String; var items: [Piece]; var days: Int }
                     struct Got: Decodable { var path: String }
                     let g: Got = try await spot.store.ask("share", try JSONEncoder().encode(Ask(title: title, items: items, days: days)))
-                    let out = spot.info?.outside ?? spot.place.outside, base = out.isEmpty ? try await spot.store.route.base().absoluteString : out
+                    let out = spot.info?.outside ?? spot.place.outside, home = (spot.info?.at?.first ?? spot.place.at.first).flatMap(Route.url)?.absoluteString // 케이블로 이어져 있어도 남에게는 공유기 안의 주소를 준다
+                    guard let base = out.isEmpty ? home : out else { throw Trouble.away }
                     link = URL(string: base + g.path)
                 } else if let i = items.first { link = try await spot.store.link("GET", i.key, expires: days * 86400).url }
             } catch { m.say(error, spot) }

@@ -120,6 +120,13 @@ final class WalkTests: XCTestCase {
         app.swipeLeft(); sleep(2); app.swipeLeft(); sleep(2); snap("13-넘기기")
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH '즐겨찾기'")).firstMatch.tap(); sleep(2); app.buttons["close"].firstMatch.tap(); sleep(1)
         app.buttons["viewMenu"].firstMatch.tap(); press("날짜로 가기"); sleep(1); snap("14-날짜로 가기"); app.buttons["취소"].firstMatch.tap(); sleep(1)
+        // 두 손가락으로 크기 바꾸기, 종류와 정렬
+        let grid = app.collectionViews["grid"], four = tiles.firstMatch.frame.width
+        grid.pinch(withScale: 2.2, velocity: 2); sleep(2); let wide = tiles.firstMatch.frame.width; snap("14-벌려서 크게"); XCTAssertGreaterThan(wide, four * 1.2, "벌려도 커지지 않음")
+        grid.pinch(withScale: 0.35, velocity: -2); sleep(1); grid.pinch(withScale: 0.35, velocity: -2); sleep(2); snap("14-모아서 작게"); XCTAssertLessThan(tiles.firstMatch.frame.width, wide * 0.7, "모아도 작아지지 않음")
+        for _ in 0..<8 where tiles.firstMatch.frame.width < four * 0.95 { app.buttons["viewMenu"].firstMatch.tap(); press("크게") }
+        app.buttons["viewMenu"].firstMatch.tap(); sleep(1); snap("14-보기 방식"); press("큰 것부터"); wait(app.buttons["resetOrder"], 10, "resetOrder"); sleep(2); snap("14-큰 것부터"); XCTAssertTrue(tiles.firstMatch.label.hasPrefix("동영상"), "가장 큰 것은 동영상이다")
+        app.buttons["resetOrder"].firstMatch.tap(); sleep(1); XCTAssertFalse(app.buttons["resetOrder"].exists)
 
         app.buttons["choose"].firstMatch.tap(); sleep(1)
         for i in 3...5 { tiles.element(boundBy: i).tap() }
@@ -210,11 +217,82 @@ final class WalkTests: XCTestCase {
         snap("77-PC 가 꺼짐"); app.tabBars.buttons["Photos"].tap(); sleep(2); snap("78-꺼졌을 때 사진")
     }
 
+    private var files: XCUIElementQuery { app.descendants(matching: .any).matching(identifier: "file") }
+    private func ctl(_ name: String, _ text: String? = "") { // PC 에서 할 일을 시킨다. nil 이면 거둔다
+        guard let dir = env["MB_CTL"] else { return }
+        let u = URL(fileURLWithPath: dir).appending(path: name)
+        if let text { try? Data(text.utf8).write(to: u, options: .atomic) } else { try? FileManager.default.removeItem(at: u) }
+    }
+    private func pick(_ menu: String, _ item: String) { app.buttons[menu].firstMatch.tap(); press(item); sleep(1) }
+
+    /// 드라이브의 모든 파일: 종류, 두 손가락으로 크기 바꾸기, 크게 보기, 목록, 정렬, 폴더, 찾기, 아이폰에 저장.
+    func test7Drive() throws {
+        continueAfterFailure = false
+        guard env["MB_LINK"] != nil else { throw XCTSkip("PC 서버가 없음") }
+        start(["-mbTab", "1"])
+        let pages = app.segmentedControls["filePages"]; wait(pages, 40, "filePages"); pages.buttons["드라이브"].tap()
+        let sum = app.staticTexts["driveSum"]; wait(sum, 30, "driveSum"); until(60, "드라이브 살피기") { !sum.label.contains("살피는") && files.count > 6 }
+        sleep(3); snap("90-드라이브")
+        app.buttons["kind-photo"].tap(); sleep(3); snap("91-사진만")
+        let grid = app.collectionViews["drive"]; wait(grid, 10, "grid")
+        let first = files.firstMatch.frame.width
+        grid.pinch(withScale: 2.2, velocity: 2); sleep(2); let big = files.firstMatch.frame.width; snap("92-벌려서 크게"); XCTAssertGreaterThan(big, first * 1.2, "벌려도 커지지 않음")
+        grid.pinch(withScale: 0.35, velocity: -2); sleep(1); grid.pinch(withScale: 0.35, velocity: -2); sleep(2); let small = files.firstMatch.frame.width; snap("93-모아서 작게"); XCTAssertLessThan(small, big * 0.7, "모아도 작아지지 않음")
+        grid.pinch(withScale: 2.2, velocity: 2); sleep(1)
+        files.firstMatch.tap(); wait(app.buttons["close"], 10, "driveViewer"); sleep(3); snap("94-드라이브 사진 크게"); app.swipeLeft(); sleep(2); app.swipeLeft(); sleep(2); snap("95-넘기기")
+        app.buttons["saveFile"].firstMatch.tap(); wait(app.alerts.firstMatch, 40, "savedFile"); snap("96-아이폰에 저장"); XCTAssertTrue(app.alerts.firstMatch.staticTexts.matching(NSPredicate(format: "label CONTAINS '사진 앱에 1개'")).firstMatch.exists); app.alerts.buttons["확인"].firstMatch.tap(); sleep(1); app.buttons["close"].firstMatch.tap(); sleep(1)
+
+        app.buttons["kind-audio"].firstMatch.tap(); sleep(1); app.buttons["driveMenu"].firstMatch.tap(); sleep(1); snap("97-보기 방식"); press("목록"); sleep(1)
+        pick("driveMenu", "이름"); until(15, "이름순") { files.count == 3 && files.element(boundBy: 0).label.hasPrefix("노래 2.mp3") && files.element(boundBy: 1).label.hasPrefix("노래 10.mp3") }
+        snap("98-이름순 목록")
+        app.buttons["kind-all"].firstMatch.tap(); pick("driveMenu", "폴더별로")
+        let folders = app.descendants(matching: .any).matching(identifier: "folder"); until(15, "폴더") { folders.count >= 3 }
+        snap("99-폴더별로"); folders.matching(NSPredicate(format: "label BEGINSWITH '여행'")).firstMatch.tap(); sleep(1); folders.matching(NSPredicate(format: "label BEGINSWITH '제주'")).firstMatch.tap(); until(15, "폴더 속") { files.count >= 6 }; sleep(2); snap("99-폴더 속")
+        pick("driveMenu", "폴더별로"); pick("driveMenu", "바둑판")
+
+        let search = app.searchFields.firstMatch; if !search.exists { app.swipeDown() }; wait(search, 10, "search"); search.tap(); search.typeText("노래"); until(15, "찾기") { files.count == 2 }
+        snap("99-찾기"); files.firstMatch.tap(); sleep(4); snap("99-음악 열기")
+    }
+
+    /// PC 에서 보낸 것 받기. 사진은 사진 앱에, 나머지는 '파일' 앱의 무브박스 폴더에 들어가고, 받은 사진은 PC 로 다시 가지 않는다.
+    func test8Receive() throws {
+        continueAfterFailure = false
+        guard env["MB_LINK"] != nil, let dir = env["MB_GIFTS"], env["MB_CTL"] != nil else { throw XCTSkip("PC 서버가 없음") }
+        let count = { self.app.staticTexts["keptCount"].firstMatch.label }
+        start(["-mbTab", "2"]); wait(app.staticTexts["keptCount"], 40, "keep"); until(60, "앞의 것 보관") { count() == "모두 보관했습니다" }
+        ctl("send", dir + "\n")
+        let strip = app.descendants(matching: .any).matching(identifier: "inbox").firstMatch
+        wait(strip, 30, "inbox"); snap("a0-받는 중")
+        let done = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '사진 앱에'")).firstMatch
+        wait(done, 90, "received"); snap("a1-받음"); XCTAssertEqual(done.label, "사진 앱에 4개, '파일' 앱의 무브박스 폴더에 2개를 넣었습니다. 사진 앱이 받지 않는 형식 1개는 파일로 넣었습니다.")
+        app.buttons["closeInbox"].firstMatch.tap(); sleep(8); XCTAssertEqual(count(), "모두 보관했습니다"); snap("a2-받은 뒤")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'PC에서 받은'")).firstMatch.exists, "받은 사진을 PC 로 다시 보냄")
+
+        // 셀룰러뿐이면 묻기 전에는 받지도 보내지도 않는다
+        start(["-mbTab", "2", "-mbCell", "YES"]); wait(app.staticTexts["keptCount"], 40, "keep")
+        ctl("send", dir + "/가격표.txt\n"); wait(app.buttons["receiveNow"], 40, "receiveNow"); snap("a3-셀룰러라 기다림"); app.buttons["receiveNow"].firstMatch.tap(); wait(app.buttons["closeInbox"], 30, "receivedCell"); snap("a4-셀룰러로 받음")
+    }
+
+    /// 케이블로 보관하기, PC 가 옮기는 동안 기다리기, 케이블을 뺀 뒤 Wi-Fi 로 이어 가기.
+    func test9Cable() throws {
+        continueAfterFailure = false
+        guard let link = env["MB_LINK"], env["MB_CTL"] != nil else { throw XCTSkip("PC 서버가 없음") }
+        ctl("plug"); ctl("hold")
+        start(["-mbFresh", "YES"]); wait(app.buttons["begin"], 40, "begin"); scan(link, "연결")
+        let count = app.staticTexts["keptCount"], busy = app.staticTexts["keepTrouble"]
+        wait(count, 40, "keptCount"); wait(app.staticTexts["케이블"], 30, "cable")
+        wait(busy, 30, "busy"); XCTAssertTrue(busy.label.hasPrefix("PC가 사진을 옮기는 중입니다")); XCTAssertNotEqual(count.label, "모두 보관했습니다"); snap("b0-옮기는 동안 기다림")
+        ctl("hold", nil); until(240, "케이블로 모두 보관") { count.label == "모두 보관했습니다" }
+        snap("b1-케이블로 보관"); XCTAssertTrue(app.staticTexts["케이블"].exists)
+        ctl("plug", nil); wait(app.staticTexts["같은 Wi-Fi"], 30, "wifi"); snap("b2-케이블을 뺌")
+        ctl("plug"); wait(app.staticTexts["케이블"], 30, "again"); ctl("plug", nil)
+    }
+
     /// 어두운 화면, 가로 화면, 큰 글자. ci.sh 가 아이폰의 설정을 바꿔 놓고 부른다.
     func test6Around() throws {
         guard env["MB_LINK"] != nil, let kind = env["MB_KIND"] else { throw XCTSkip("따로 부른다") }
         start(["-mbTab", "2"]); wait(app.buttons["people"], 40, "keep"); sleep(3); snap("80-\(kind)-보관")
-        tab("사진"); sleep(3); snap("81-\(kind)-사진"); tab("파일"); sleep(3); snap("82-\(kind)-파일"); tab("설정"); sleep(2); snap("83-\(kind)-설정")
+        tab("사진"); sleep(3); snap("81-\(kind)-사진"); tab("파일"); sleep(3); snap("82-\(kind)-파일"); app.segmentedControls["filePages"].buttons["드라이브"].tap(); sleep(3); snap("82-\(kind)-드라이브"); app.segmentedControls["filePages"].buttons["보관함"].tap(); tab("설정"); sleep(2); snap("83-\(kind)-설정")
         if kind == "어두움" {
             XCUIDevice.shared.orientation = .landscapeLeft; sleep(2); tab("사진"); sleep(2); snap("84-가로-사진")
             tiles.element(boundBy: 0).tap(); sleep(3); snap("85-가로-크게"); app.buttons["close"].firstMatch.tap(); sleep(1); tab("보관"); sleep(1); snap("86-가로-보관")

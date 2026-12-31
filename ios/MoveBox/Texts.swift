@@ -21,15 +21,30 @@ enum Say {
         return (i < 2 || v >= 100 ? String(Int(v.rounded())) : String(format: "%.1f", v)) + u[i]
     }
 
+    /// 무엇을 아이폰의 어디에 넣었는지. odd 는 사진 앱이 받지 않아 파일로 넣은 것이다.
+    static func put(photos: Int, files: Int, odd: Int) -> String {
+        let l = [photos > 0 ? t("사진 앱에 \(count(photos))개", "\(count(photos)) in Photos") : nil, files > 0 ? t("'파일' 앱의 무브박스 폴더에 \(count(files))개", "\(count(files)) in the MoveBox folder of the Files app") : nil].compactMap { $0 }
+        if l.isEmpty { return t("넣은 것이 없습니다.", "Nothing was added.") }
+        return l.joined(separator: ", ") + t("를 넣었습니다.", ".") + (odd > 0 ? t(" 사진 앱이 받지 않는 형식 \(count(odd))개는 파일로 넣었습니다.", " \(count(odd)) in a format Photos does not accept went to Files.") : "")
+    }
+
     static func long(_ secs: Double) -> String {
         let s = Int(secs.rounded())
         return s >= 3600 ? "\(s / 3600):\(Names.two(s / 60 % 60)):\(Names.two(s % 60))" : "\(s / 60):\(Names.two(s % 60))"
     }
 
-    private static func form(_ template: String) -> DateFormatter {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var made: [String: DateFormatter] = [:]
+    /// 만드는 데 시간이 드는 것이라 한 번 만든 것을 다시 쓴다. zone 은 찍은 곳의 시차(초)이고, 없으면 아이폰의 시간대다.
+    private static func form(_ template: String, _ zone: Int? = nil) -> DateFormatter {
+        let key = "\(template)|\(Lang.korean)|\(zone.map(String.init) ?? "")"
+        lock.lock(); defer { lock.unlock() }
+        if let f = made[key] { return f }
         let f = DateFormatter()
         f.locale = Lang.locale
+        f.timeZone = zone.flatMap { TimeZone(secondsFromGMT: $0) } ?? .autoupdatingCurrent
         f.setLocalizedDateFormatFromTemplate(template)
+        made[key] = f
         return f
     }
 
@@ -38,9 +53,8 @@ enum Say {
 
     /// 찍은 곳의 시각으로 적는다.
     static func taken(_ ms: Int64, _ zone: Int) -> (day: String, time: String) {
-        let d = Date(timeIntervalSince1970: Double(ms) / 1000), a = form("yMMMMdEEEE"), b = form("jmm")
-        a.timeZone = TimeZone(secondsFromGMT: zone); b.timeZone = a.timeZone
-        return (a.string(from: d), b.string(from: d))
+        let d = Date(timeIntervalSince1970: Double(ms) / 1000)
+        return (form("yMMMMdEEEE", zone).string(from: d), form("jmm", zone).string(from: d))
     }
 
     static func month(_ year: Int, _ month: Int) -> String {
@@ -64,6 +78,7 @@ enum Say {
         case .away where pc: return (t("PC에 연결할 수 없습니다", "Can’t reach your PC"), t("PC가 켜져 있고 무브박스의 '아이폰 앱'이 켜져 있는지 확인해 주세요. 밖에 있을 때는 PC에서 '밖에서 사용'을 켜 두어야 합니다.", "Check that the PC is on and that iPhone app is turned on in MoveBox. Away from home, Use away from home has to be on as well."))
         case .away: return (t("인터넷에 연결할 수 없습니다", "No internet connection"), t("연결되면 저절로 이어집니다.", "It continues by itself once you are connected."))
         case .local: return (t("'로컬 네트워크'가 꺼져 있습니다", "Local Network is off"), t("아이폰의 설정 > 앱 > 무브박스에서 '로컬 네트워크'를 켜야 PC에 연결할 수 있습니다.", "Turn on Settings > Apps > MoveBox > Local Network to reach your PC."))
+        case .busy: return (t("PC가 사진을 옮기는 중입니다", "The PC is moving photos"), t("같은 사진이 두 벌이 되지 않게 기다립니다. 다 옮기면 남은 것만 저절로 이어서 보관합니다.", "Waiting, so nothing is kept twice. When it is finished, only what is left continues by itself."))
         case .unplugged: return (t("PC에 드라이브가 없습니다", "The drive is not connected"), t("보관하던 드라이브를 PC에 꽂으면 저절로 이어집니다.", "Plug the drive into the PC and it continues by itself."))
         case .denied where pc: return (t("PC가 이 아이폰을 모릅니다", "The PC no longer knows this iPhone"), t("PC의 무브박스에서 '아이폰 추가'를 눌러 QR 코드를 다시 찍어 주세요.", "In MoveBox on the PC, choose Add an iPhone and scan the code again."))
         case .denied: return (t("열쇠가 맞지 않습니다", "The key was not accepted"), t("설정에서 이 보관할 곳을 열고 열쇠를 다시 넣어 주세요.", "Open this place in Settings and enter the key again."))

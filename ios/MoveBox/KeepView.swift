@@ -91,8 +91,11 @@ private struct Limited: View {
 /// 보관할 곳 하나의 진행. 막대의 왼쪽은 보관한 것, 오른쪽은 아직 아이폰에만 있는 것이다.
 struct SpotPanel: View {
     let spot: Spot
+    @State private var asking = false
     @Environment(\.theme) private var theme
     private var m: Model { Model.shared }
+    /// PC 와 이어지지 않은 까닭이 셀룰러뿐이어서인지. 고장이 아니므로 오류로 보이지 않는다.
+    private var outdoors: Bool { spot.place.isPC && spot.reach == .bad(.away) && m.network.on && m.network.cellular }
 
     var body: some View {
         let s = spot.status, on = spot.place.photos || spot.place.videos
@@ -103,7 +106,7 @@ struct SpotPanel: View {
                 Spacer()
                 Text(way).font(.subheadline).foregroundStyle(theme.deepDim)
             }
-            if case .bad(let x) = spot.reach { trouble(x) } else if m.photos == .notDetermined, on { ask } else if on { count(s) } else { Text(t("사진은 여기에 보관하지 않습니다. 설정에서 바꿀 수 있습니다.", "Photos are not kept here. You can change this in Settings.")).font(.subheadline).foregroundStyle(theme.deepDim).padding(.top, 14) }
+            if case .bad(let x) = spot.reach, !(outdoors && on && s.looked) { trouble(x) } else if m.photos == .notDetermined, on { ask } else if on { count(s) } else { Text(t("사진은 여기에 보관하지 않습니다. 설정에서 바꿀 수 있습니다.", "Photos are not kept here. You can change this in Settings.")).font(.subheadline).foregroundStyle(theme.deepDim).padding(.top, 14) }
             if let i = spot.info, i.total > 0 {
                 Text(t("드라이브에 \(Say.size(i.free)) 남음", "\(Say.size(i.free)) free on the drive")).font(.caption).foregroundStyle(theme.deepDim).padding(.top, 12)
             } else if !spot.place.isPC, spot.bytes > 0 { Text(t("보관한 사진 \(Say.size(spot.bytes))", "\(Say.size(spot.bytes)) of photos kept")).font(.caption).foregroundStyle(theme.deepDim).padding(.top, 12) }
@@ -119,10 +122,11 @@ struct SpotPanel: View {
     private var way: String {
         switch spot.reach {
         case .asking: return t("찾는 중", "Looking")
+        case .cable: return t("케이블", "Cable")
         case .near: return t("같은 Wi-Fi", "Same Wi-Fi")
         case .far: return t("밖에서 연결", "From outside")
         case .web: return t("연결됨", "Connected")
-        case .bad: return t("연결 안 됨", "Not connected")
+        case .bad: return outdoors ? t("Wi-Fi 기다리는 중", "Waiting for Wi-Fi") : t("연결 안 됨", "Not connected")
         }
     }
 
@@ -150,16 +154,25 @@ struct SpotPanel: View {
             Text(line(s)).font(.subheadline).foregroundStyle(theme.deepDim).monospacedDigit()
         }
         Tank(parts: [(done, theme.done), (Double(s.left) / Double(total), theme.todo)], back: theme.deepLine).padding(.top, 14)
-        if let x = s.trouble {
+        if let x = spot.held ? Trouble.busy : s.trouble, !waits(s) {
             let w = Say.trouble(x, pc: spot.place.isPC)
-            Text(w.title + ". " + w.text).font(.subheadline).padding(.top, 10)
+            Text(w.title + ". " + w.text).font(.subheadline).padding(.top, 10).accessibilityIdentifier("keepTrouble")
         }
-        if s.left > 0 {
-            Button(s.running && s.trouble == nil ? t("멈추기", "Pause") : t("지금 모두 보관", "Keep everything now")) {
-                if s.running, s.trouble == nil { m.prefs.auto = false; Task { await spot.keeper.stop() } } else { m.prefs.auto = true; Night.carryOn(); Task { await m.scan(now: true) } }
-            }.buttonStyle(Bright(quiet: s.running && s.trouble == nil)).padding(.top, 14).accessibilityIdentifier("keepNow")
+        if s.left > 0, !spot.held, !outdoors {
+            let going = s.running && s.trouble == nil
+            Button(going ? t("멈추기", "Pause") : t("지금 모두 보관", "Keep everything now")) {
+                if going { m.prefs.auto = false; Task { await spot.keeper.stop() } } else if waits(s) { asking = true } else { begin() }
+            }.buttonStyle(Bright(quiet: going)).padding(.top, 14).accessibilityIdentifier("keepNow")
+                .confirmationDialog(t("셀룰러 데이터로 보관할까요?", "Keep over cellular data?"), isPresented: $asking, titleVisibility: .visible) {
+                    Button(t("셀룰러로 보관", "Use cellular")) { m.spend(); begin() }
+                    Button(t("Wi-Fi 기다리기", "Wait for Wi-Fi"), role: .cancel) { m.prefs.auto = true }
+                } message: { Text(t("\(Say.count(s.left))장이 남았습니다. 기다리면 Wi-Fi나 케이블에 연결될 때 저절로 이어집니다.", "\(Say.count(s.left)) left. If you wait, it continues by itself on Wi-Fi or a cable.")) }
         }
     }
+
+    private func begin() { m.prefs.auto = true; Night.carryOn(); Task { await m.scan(now: true) } }
+    /// 셀룰러뿐이라 Wi-Fi 나 케이블을 기다리는지.
+    private func waits(_ s: Keeper.Status) -> Bool { s.left > 0 && m.network.on && (outdoors || !m.ready(spot)) }
 
     private func headline(_ s: Keeper.Status) -> String {
         if !s.looked { return t("사진을 살피는 중", "Looking at your photos") }
@@ -170,8 +183,9 @@ struct SpotPanel: View {
     private func line(_ s: Keeper.Status) -> String {
         if !s.looked || s.total == 0 { return " " }
         var out = t("이 아이폰의 \(Say.count(s.total))장 가운데 \(Say.count(s.kept))장이 여기에 있습니다", "\(Say.count(s.kept)) of the \(Say.count(s.total)) on this iPhone are here")
+        if spot.given > 0 { out += t(". PC에서 받은 \(Say.count(spot.given))장은 PC에 이미 있어 다시 보내지 않습니다", ". \(Say.count(spot.given)) that came from the PC are already there and are not sent back") }
         if s.skipped > 0 { out += t(". \(Say.count(s.skipped))장은 아이폰이 내주지 않아 건너뛰었습니다", ". \(Say.count(s.skipped)) could not be read") }
-        if s.left > 0, !s.running, s.trouble == nil, m.network.cellular, !m.prefs.cellular { out += t(". Wi-Fi에 연결되면 이어집니다", ". Continues on Wi-Fi") }
+        if waits(s) { out += t(". Wi-Fi나 케이블에 연결되면 이어집니다", ". Continues on Wi-Fi or a cable") }
         return out
     }
 }

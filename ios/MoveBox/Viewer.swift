@@ -24,7 +24,7 @@ struct Viewer: View {
     var body: some View {
         ZStack {
             (bars ? theme.page : Color.black).ignoresSafeArea()
-            if !list.isEmpty { Pager(store: spot.store, book: spot.library.book, list: list, index: $index, bars: $bars).ignoresSafeArea() }
+            if !list.isEmpty { Pager(store: spot.store, list: list, big: { [store = spot.store, book = spot.library.book] in $0.big(store, book) }, index: $index, bars: $bars).ignoresSafeArea() }
             if bars, let s = shot { VStack(spacing: 0) { top(s); Spacer(); bottom(s) } }
         }
         .statusBarHidden(!bars)
@@ -154,10 +154,32 @@ enum Take {
     }
 }
 
+/// 크게 볼 것 하나. 보관한 사진도 드라이브의 파일도 이것으로 보인다.
+struct Big {
+    var id: String
+    var kind: Int                            // 1 이면 동영상
+    var ready: UIImage?                      // 이미 있는 작은 사진
+    var small: @Sendable () async -> UIImage?
+    var files: () -> [FileNote]
+}
+
+extension Shot {
+    func big(_ store: Store, _ book: Book) -> Big {
+        Big(id: id, kind: kind, ready: tile.flatMap { Tiles.shared.cached(store.id, $0) }, small: { [tile] in if let tile { return await Tiles.shared.image(store, tile) }; return nil }, files: { book.files(store.id, id) })
+    }
+}
+
+extension DriveFile {
+    func big(_ store: Store) -> Big {
+        Big(id: id, kind: k == "video" ? 1 : 0, ready: Tiles.shared.cached(store.id, self), small: { await Tiles.shared.image(store, self) }, files: { [note] })
+    }
+}
+
 /// 옆으로 넘기기.
-struct Pager: UIViewControllerRepresentable {
-    let store: Store, book: Book
-    var list: [Shot]
+struct Pager<T: Identifiable>: UIViewControllerRepresentable where T.ID == String {
+    let store: Store
+    var list: [T]
+    var big: (T) -> Big
     @Binding var index: Int
     @Binding var bars: Bool
 
@@ -172,7 +194,7 @@ struct Pager: UIViewControllerRepresentable {
     func updateUIViewController(_ p: UIPageViewController, context: Context) {
         context.coordinator.me = self
         if let now = p.viewControllers?.first as? Page {
-            if list.indices.contains(index), now.shot.id != list[index].id { p.setViewControllers([context.coordinator.page(index)], direction: .forward, animated: false) } // 보던 것을 지웠다
+            if list.indices.contains(index), now.big.id != list[index].id { p.setViewControllers([context.coordinator.page(index)], direction: .forward, animated: false) } // 보던 것을 지웠다
             now.bars(bars)
         }
     }
@@ -181,33 +203,33 @@ struct Pager: UIViewControllerRepresentable {
         var me: Pager
         init(_ m: Pager) { me = m }
         func page(_ i: Int) -> Page {
-            let p = Page(me.list[i], me.store, me.book)
+            let p = Page(me.big(me.list[i]), me.store)
             p.tapped = { [weak self] in self?.me.bars.toggle() }
             return p
         }
         private func near(_ v: UIViewController, _ d: Int) -> UIViewController? {
-            guard let p = v as? Page, let i = me.list.firstIndex(where: { $0.id == p.shot.id }), me.list.indices.contains(i + d) else { return nil }
+            guard let p = v as? Page, let i = me.list.firstIndex(where: { $0.id == p.big.id }), me.list.indices.contains(i + d) else { return nil }
             return page(i + d)
         }
         func pageViewController(_ c: UIPageViewController, viewControllerBefore v: UIViewController) -> UIViewController? { near(v, -1) }
         func pageViewController(_ c: UIPageViewController, viewControllerAfter v: UIViewController) -> UIViewController? { near(v, 1) }
         func pageViewController(_ c: UIPageViewController, didFinishAnimating finished: Bool, previousViewControllers: [UIViewController], transitionCompleted: Bool) {
-            guard transitionCompleted, let p = c.viewControllers?.first as? Page, let i = me.list.firstIndex(where: { $0.id == p.shot.id }) else { return }
+            guard transitionCompleted, let p = c.viewControllers?.first as? Page, let i = me.list.firstIndex(where: { $0.id == p.big.id }) else { return }
             me.index = i
         }
     }
 }
 
 final class Page: UIViewController, UIScrollViewDelegate {
-    let shot: Shot
+    let big: Big
     var tapped: (() -> Void)?
-    private let store: Store, book: Book
+    private let store: Store
     private let scroll = UIScrollView(), picture = UIImageView(), wait = UIActivityIndicatorView(style: .medium), words = UILabel()
     private var player: AVPlayerViewController?
     private var live: PHLivePhotoView?
     private var jobs: [Task<Void, Never>] = []
 
-    init(_ s: Shot, _ store: Store, _ book: Book) { shot = s; self.store = store; self.book = book; super.init(nibName: nil, bundle: nil) }
+    init(_ b: Big, _ store: Store) { big = b; self.store = store; super.init(nibName: nil, bundle: nil) }
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
     override func viewDidLoad() {
@@ -231,22 +253,20 @@ final class Page: UIViewController, UIScrollViewDelegate {
         two.numberOfTapsRequired = 2
         one.require(toFail: two)
         view.addGestureRecognizer(one)
-        if shot.kind != 1 { scroll.addGestureRecognizer(two) }
-        if let n = shot.tile {
-            picture.image = Tiles.shared.cached(store.id, n)
-            if picture.image == nil { jobs.append(Task { [weak self] in if let s = self?.store, let i = await Tiles.shared.image(s, n), self?.picture.image == nil { self?.picture.image = i } }) }
-        }
+        if big.kind != 1 { scroll.addGestureRecognizer(two) }
+        picture.image = big.ready
+        if picture.image == nil { jobs.append(Task { [weak self, small = big.small] in if let i = await small(), self?.picture.image == nil { self?.picture.image = i } }) }
         load()
     }
 
     private func load() {
-        let files = book.files(store.id, shot.id)
+        let files = big.files()
         guard let f = Take.shown(files) else { return tell(Trouble.missing) }
         wait.startAnimating()
         jobs.append(Task { [weak self] in
             guard let self else { return }
             do {
-                if shot.kind == 1 {
+                if big.kind == 1 {
                     let item = try await Movie.item(store, f)
                     wait.stopAnimating()
                     show(item)
@@ -281,7 +301,11 @@ final class Page: UIViewController, UIScrollViewDelegate {
         p.didMove(toParent: self)
         player = p
         if seen { p.player?.play() }
+        watch = item.observe(\.status) { [weak self] i, _ in
+            if i.status == .failed { DispatchQueue.main.async { self?.words.text = t("아이폰에서 재생할 수 없는 동영상입니다. 공유를 눌러 다른 앱으로 열 수 있습니다.", "This iPhone can’t play this video. Use Share to open it in another app."); self?.words.isHidden = false; self?.view.bringSubviewToFront(self!.words) } }
+        }
     }
+    private var watch: NSKeyValueObservation?
 
     /// 라이브 포토는 길게 누르면 움직인다.
     private func move(_ a: URL, _ b: URL) {
@@ -311,7 +335,7 @@ final class Page: UIViewController, UIScrollViewDelegate {
         if scroll.zoomScale == 1 { picture.frame = scroll.bounds; scroll.contentSize = scroll.bounds.size }
     }
 
-    func viewForZooming(in scrollView: UIScrollView) -> UIView? { shot.kind == 1 ? nil : picture }
+    func viewForZooming(in scrollView: UIScrollView) -> UIView? { big.kind == 1 ? nil : picture }
 
     @objc private func tap() { tapped?() }
     @objc private func zoom(_ g: UITapGestureRecognizer) {

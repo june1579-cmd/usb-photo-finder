@@ -1,4 +1,4 @@
-# 시험용 사진과 동영상을 만든다. 사용: python3 media.py <폴더>
+# 시험용 사진과 동영상을 만든다. 사용: python3 media.py <폴더> [PC 에서 보낼 것을 만들 폴더]
 # 바다와 하늘을 닮은 그림이고, 찍은 때와 찍은 곳의 시차를 진짜 아이폰처럼 적어 넣는다.
 import datetime, math, os, random, subprocess, sys
 from PIL import Image, ImageDraw, ImageFilter
@@ -69,3 +69,17 @@ movie("IMG_2202.MOV", day - datetime.timedelta(days=33), 3, [*pan, "-crf", "26"]
 movie("IMG_2203.MOV", day - datetime.timedelta(days=60), 20, ["-vf", "scale=1600:-2,crop=1280:720:x='160+160*sin(t)':y=60,noise=alls=60:allf=t", "-c:v", "libx264", "-b:v", "40M", "-minrate", "40M", "-maxrate", "40M", "-bufsize", "40M", "-preset", "ultrafast"])
 for f in sorted(os.listdir(out)):
     print(f, os.path.getsize(f"{out}/{f}"))
+
+if len(sys.argv) > 2: # PC 에서 아이폰으로 보낼 것: 찍은 때가 적힌 사진, 적히지 않은 사진, 케이블로 옮긴 이름의 사진, 동영상, 사진 앱이 받지 않는 동영상, 문서
+    out = sys.argv[2]
+    os.makedirs(out, exist_ok=True)
+    shot("여름 바다.JPG", datetime.datetime(2019, 7, 14, 15, 30, 10), "+09:00", 71)
+    shot("20250503_101500_IMG_9001.JPG", datetime.datetime(2025, 5, 3, 10, 15, 0), "+09:00", 72)
+    scene(900, 700, 73).save(f"{out}/안내 그림.png")
+    os.utime(f"{out}/안내 그림.png", (1_700_000_000, 1_700_000_000))
+    movie("강습 영상.mp4", datetime.datetime(2024, 8, 2, 1, 0, 0), 3, [*pan, "-crf", "26"])
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-loop", "1", "-t", "1", "-r", "10", "-i", "/tmp/still.png", "-c:v", "mpeg4", f"{out}/옛 영상.avi"], check=True)
+    with open(f"{out}/가격표.txt", "w") as f:
+        f.write("강습 두 시간\n보드 빌리기 한 시간\n")
+    for f in sorted(os.listdir(out)):
+        print(f, os.path.getsize(f"{out}/{f}"))

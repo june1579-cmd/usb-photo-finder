@@ -8,6 +8,7 @@ final class Net: @unchecked Sendable {
     var changed: (@Sendable (Now) -> Void)?
 
     func start() {
+        if Trial.cellular { changed?(Now(on: true, cellular: true)); return }
         monitor.pathUpdateHandler = { p in self.changed?(Now(on: p.status == .satisfied, cellular: p.usesInterfaceType(.cellular) && !p.usesInterfaceType(.wifi) && !p.usesInterfaceType(.wiredEthernet))) }
         monitor.start(queue: .global(qos: .utility))
     }

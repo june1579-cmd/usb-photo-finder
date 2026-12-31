@@ -99,6 +99,100 @@ final class PhoneTests: XCTestCase {
         try await r.library.erase(all.compactMap { r.library.book.kept(r.library.id, $0.id)?.photo })
     }
 
+    private func ctl(_ name: String, _ on: Bool) throws {
+        guard let dir = ProcessInfo.processInfo.environment["MB_CTL"] else { throw XCTSkip("PC 에 일을 시킬 수 없음") }
+        let u = URL(fileURLWithPath: dir).appending(path: name)
+        if on { try Data().write(to: u) } else { try? FileManager.default.removeItem(at: u) }
+    }
+
+    /// 케이블을 꽂으면 케이블로, 빼면 Wi-Fi 로 간다. 보내는 중에 빼도 잃는 것이 없다.
+    func testCable() async throws {
+        let p = try await place(), pins = Pins(); pins.set([p.mark])
+        try ctl("plug", false)
+        let cable = Cable(); cable.start()
+        defer { cable.stop(); try? ctl("plug", false) }
+        let s = Store(p, wire: PhoneWire(pins), device: "unittest", model: "iPhone14,2", cable: { cable.door })
+        _ = try await s.info(); var way = await s.route.way; XCTAssertEqual(way, .near); XCTAssertNil(cable.door)
+        try ctl("plug", true)
+        for _ in 0..<80 where cable.door == nil { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertNotNil(cable.door, "PC 가 케이블로 이어 오지 않음")
+        _ = try await s.info(); way = await s.route.way; XCTAssertEqual(way, .cable)
+
+        let file = FileManager.default.temporaryDirectory.appending(path: "cable.bin"), n = 160 << 20
+        var x = UInt64(7), data = Data(count: n)
+        data.withUnsafeMutableBytes { b in let w = b.bindMemory(to: UInt64.self); for i in w.indices { x ^= x << 13; x ^= x >> 7; x ^= x << 17; w[i] = x } }
+        try data.write(to: file)
+        let sum = Signer.sha256(data), began = Date()
+        try await s.send(file, to: "files/케이블.bin")
+        let secs = Date().timeIntervalSince(began); print("[측정] 케이블 길로 160MB \(String(format: "%.1f", secs))초, 초당 \(Int(168 / secs))MB")
+        way = await s.route.way; XCTAssertEqual(way, .cable)
+        var got = try await s.sums(["files/케이블.bin"]); XCTAssertEqual(got["files/케이블.bin"]?.h, sum)
+
+        let cut = Task { try await Task.sleep(for: .milliseconds(Int(secs * 400))); try ctl("plug", false) } // 보내는 중에 뺀다
+        try await s.send(file, to: "files/케이블 2.bin"); _ = try? await cut.value
+        for _ in 0..<40 where cable.door != nil { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertNil(cable.door)
+        _ = try await s.info(); way = await s.route.way; XCTAssertEqual(way, .near)
+        got = try await s.sums(["files/케이블 2.bin"]); XCTAssertEqual(got["files/케이블 2.bin"]?.h, sum, "보내는 중에 뺐더니 파일이 달라짐")
+
+        cable.stop(); XCTAssertNil(cable.door); cable.start(); try ctl("plug", true) // 화면을 나갔다가 돌아왔을 때
+        for _ in 0..<80 where cable.door == nil { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertNotNil(cable.door, "닫았다 다시 열면 이어지지 않음")
+        try await s.remove(["files/케이블.bin", "files/케이블 2.bin"])
+    }
+
+    /// 셀룰러를 쓰지 않기로 하면 iOS 에 맡긴 것까지 모두 그렇게 표시되고, 쓰기로 바꾸면 모두 바뀐다.
+    func testCellular() async throws {
+        let pins = Pins(), car = PhoneCarrier(pins, name: "app.movebox.test." + Names.random(4)), file = FileManager.default.temporaryDirectory.appending(path: Names.random(4))
+        try Data(count: 4 << 20).write(to: file)
+        car.sleep(true); car.cellular(false)
+        for i in 0..<3 { var r = URLRequest(url: URL(string: "https://192.0.2.7:9/\(i)")!); r.httpMethod = "PUT"; r.timeoutInterval = 600; car.start(r, file, "t\(i)") } // 대답이 없는 자리
+        var all = await car.requests(); XCTAssertEqual(all.count, 3); XCTAssertTrue(all.allSatisfy { !$0.allowsCellularAccess })
+        car.cellular(true)
+        for _ in 0..<30 { all = await car.requests(); if all.count == 3, all.allSatisfy(\.allowsCellularAccess) { break }; try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertEqual(all.count, 3); XCTAssertTrue(all.allSatisfy(\.allowsCellularAccess)); let t = await car.flying(); XCTAssertEqual(t, ["t0", "t1", "t2"])
+        // 케이블의 문으로 가는 것은 iOS 에 맡기지 않는다
+        final class Box: @unchecked Sendable { var l: Landed? }
+        let b = Box(); car.landed = { b.l = $0 }
+        car.start(URLRequest(url: URL(string: "https://127.0.0.1:5001/x")!), file, "wired")
+        for _ in 0..<20 where b.l == nil { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertEqual(b.l?.ticket, "wired"); XCTAssertEqual(b.l?.status, 0)
+        await car.quit()
+    }
+
+    /// PC 에서 온 파일을 사진 앱에 넣는다. 찍은 때는 파일에 적힌 것을, 없으면 파일의 날짜를 쓴다.
+    func testPut() async throws {
+        guard PhotoSource.allowed == .authorized, let dir = ProcessInfo.processInfo.environment["MB_GIFTS"] else { throw XCTSkip("사진 접근이나 보낼 것이 없음") }
+        func piece(_ n: String, video: Bool = false) throws -> Put.Piece {
+            let from = URL(fileURLWithPath: dir).appending(path: n), to = FileManager.default.temporaryDirectory.appending(path: Names.random(4) + Names.split(n).ext)
+            try FileManager.default.copyItem(at: from, to: to)
+            return .init(name: n, video: video, at: 1_700_000_000_000, file: to)
+        }
+        let a = try await Put.photo([try piece("여름 바다.JPG")]).first; XCTAssertEqual(a?.creationDate?.ms, 1_563_085_810_000) // 2019-07-14 15:30:10 +09:00
+        let b = try await Put.photo([try piece("안내 그림.png")]).first; XCTAssertEqual(b?.creationDate?.ms, 1_700_000_000_000)
+        let c = try await Put.photo([try piece("강습 영상.mp4", video: true)]).first; XCTAssertEqual(c?.mediaType, .video); XCTAssertEqual(c?.creationDate?.ms, 1_722_560_400_000) // 2024-08-02 01:00 UTC
+        let d = try await Put.photo([try piece("20250503_101500_IMG_9001.JPG")]).first; XCTAssertEqual(d.map { PHAssetResource.assetResources(for: $0).first?.originalFilename }, "IMG_9001.JPG")
+        do { _ = try await Put.photo([try piece("옛 영상.avi", video: true)]); XCTFail("사진 앱이 받을 수 없는 것") } catch {}
+        // 짝이 맞는 것은 라이브 포토로, 짝이 아닌 것은 따로
+        let live = try await LiveMaker.make(in: FileManager.default.temporaryDirectory, name: "IMG_3100", when: Date(timeIntervalSince1970: 1_798_200_000))
+        let pair = try await Put.photo([.init(name: "IMG_3100.JPG", video: false, at: 0, file: live.photo), .init(name: "IMG_3100.MOV", video: true, at: 0, file: live.video)])
+        XCTAssertEqual(pair.count, 1); XCTAssertEqual(pair.first?.mediaSubtypes.contains(.photoLive), true)
+        let apart = try await Put.photo([try piece("여름 바다.JPG"), try piece("강습 영상.mp4", video: true)]); XCTAssertEqual(apart.count, 2)
+
+        let u = FileManager.default.temporaryDirectory.appending(path: Names.random(4)); try Data("x".utf8).write(to: u)
+        let one = try Put.file(u, "가격표.txt", at: 1_700_000_000_000); try Data("y".utf8).write(to: u); let two = try Put.file(u, "가격표.txt", at: 0)
+        XCTAssertEqual(two.lastPathComponent, "가격표 (2).txt"); for x in [one, two] { try FileManager.default.removeItem(at: x) }
+    }
+
+    /// 다른 앱이 제자리에서 연 파일은 베껴 쓰고 원본은 그대로 둔다.
+    func testHanded() async throws {
+        let mine = URL.documentsDirectory.appending(path: "원본 \(Names.random(3)).txt"); try Data("원본".utf8).write(to: mine)
+        defer { try? FileManager.default.removeItem(at: mine) }
+        let copy = try await Handed.take(mine); XCTAssertNotEqual(copy, mine); XCTAssertEqual(try Data(contentsOf: copy), Data("원본".utf8)); XCTAssertEqual(copy.lastPathComponent, mine.lastPathComponent)
+        try FileManager.default.removeItem(at: copy); XCTAssertTrue(FileManager.default.fileExists(atPath: mine.path))
+        let temp = FileManager.default.temporaryDirectory.appending(path: Names.random(4)); try Data().write(to: temp); let same = try await Handed.take(temp); XCTAssertEqual(same, temp)
+    }
+
     func testContacts() throws {
         let store = CNContactStore()
         guard CNContactStore.authorizationStatus(for: .contacts) == .authorized else { throw XCTSkip("연락처 접근이 없음") }

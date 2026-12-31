@@ -3,7 +3,7 @@ name: 아이폰 앱
 on:
   push:
     branches: [movebox, cloud]
-    paths: ["ios/**", "cmd/cloudserver/**", "internal/cloud/**", ".github/workflows/iphone.yml"]
+    paths: ["ios/**", "cmd/cloudserver/**", "internal/cloud/**", "internal/shelf/**", "internal/apple/cable.go", ".github/workflows/iphone.yml"]
 permissions: # 만들고 시험하는 동안에는 저장소에 아무것도 쓰지 못한다. 올리는 일은 맨 아래의 release 만 한다
   contents: read
 concurrency:
@@ -27,7 +27,7 @@ jobs:
           done
           sudo apt-get install -y -qq ffmpeg > /dev/null
           pip install --break-system-packages -q pillow pillow-heif
-          python3 ios/Trial/media.py tools/media
+          python3 ios/Trial/media.py tools/media tools/gifts
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with: { name: tools, path: tools, retention-days: 1 }
   build:

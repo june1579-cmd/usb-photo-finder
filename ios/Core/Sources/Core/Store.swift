@@ -225,15 +225,25 @@ final class Store: @unchecked Sendable {
     let model: String            // 아이폰의 모델
     private let signer: Signer
     private let place: Place
+    private let cellular: @Sendable () -> Bool // 셀룰러 데이터를 써도 되는지
     private let lock = NSLock()
     private var skew: TimeInterval = 0 // 서버 시계와의 차이
 
     init(_ place: Place, wire: Wire, device: String, model: String, neighbors: (@Sendable (Int) async -> [String])? = nil, cable: (@Sendable () -> URL?)? = nil, changed: (@Sendable (Place) -> Void)? = nil) {
         id = place.id
         self.place = place; self.wire = wire; self.device = device; self.model = model
+        cellular = { true }
         signer = Signer(id: place.key, secret: place.secret, region: place.region)
         route = Route(place, wire: wire, neighbors: neighbors, cable: cable, changed: changed)
     }
+
+    private init(_ s: Store, _ cellular: @escaping @Sendable () -> Bool) {
+        id = s.id; route = s.route; wire = s.wire; device = s.device; model = s.model; signer = s.signer; place = s.place; skew = s.skew
+        self.cellular = cellular
+    }
+
+    /// 저절로 하는 일에 쓰는 같은 곳. 셀룰러 데이터를 써도 되는지 그때그때 물어, 안 되면 Wi-Fi 나 케이블로만 부른다.
+    func automatic(_ cellular: @escaping @Sendable () -> Bool) -> Store { Store(self, cellular) }
 
     var isPC: Bool { place.isPC }
 
@@ -279,6 +289,7 @@ final class Store: @unchecked Sendable {
     }
 
     private func named(_ r: inout URLRequest) {
+        r.allowsCellularAccess = cellular()
         guard isPC else { return }
         r.setValue(device, forHTTPHeaderField: "X-Movebox-Device")
         r.setValue(Signer.escape(model, slash: true), forHTTPHeaderField: "X-Movebox-Name")

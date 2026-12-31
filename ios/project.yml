@@ -44,11 +44,12 @@ targets:
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         CFBundleURLTypes:
           - { CFBundleURLName: app.movebox, CFBundleURLSchemes: [movebox] }
-        LSSupportsOpeningDocumentsInPlace: false
+        LSSupportsOpeningDocumentsInPlace: true # 이 둘이 함께 있어야 PC 에서 받은 파일이 '파일' 앱의 무브박스 폴더에 보인다
+        UIFileSharingEnabled: true
         CFBundleDocumentTypes: # 다른 앱의 공유 단추에서 무브박스로 파일을 보낼 수 있게 한다
           - { CFBundleTypeName: 파일, LSHandlerRank: Alternate, LSItemContentTypes: [public.data, public.content, public.archive] }
-        NSPhotoLibraryUsageDescription: 사진과 동영상을 고르신 PC나 웹하드에 원본 그대로 보관하고, 보관을 확인한 사진을 아이폰에서 지웁니다.
-        NSPhotoLibraryAddUsageDescription: 보관한 사진을 사진 앱에 다시 넣습니다.
+        NSPhotoLibraryUsageDescription: 사진과 동영상을 고르신 PC나 웹하드에 원본 그대로 보관하고, PC에서 보낸 사진을 넣고, 보관을 확인한 사진을 아이폰에서 지웁니다.
+        NSPhotoLibraryAddUsageDescription: 보관한 사진과 PC에서 보낸 사진을 사진 앱에 넣습니다.
         NSCameraUsageDescription: PC 화면의 QR 코드를 찍어 연결합니다.
         NSLocalNetworkUsageDescription: 같은 Wi-Fi에 있는 내 PC의 무브박스에 연결합니다.
         NSContactsUsageDescription: 연락처를 보관하고, 지워진 연락처를 되살립니다.

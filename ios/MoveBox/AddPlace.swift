@@ -64,7 +64,7 @@ struct ScanView: View {
                     Text(t("1. 무브박스를 열고 위쪽의 '아이폰 앱'을 누릅니다.", "1. Open MoveBox and choose iPhone app at the top."))
                     Text(t("2. 보관할 드라이브를 고르고 '켜기'를 누릅니다.", "2. Pick the drive and choose Turn on."))
                     Text(t("3. 나오는 QR 코드를 이 화면으로 찍습니다.", "3. Point this screen at the code."))
-                    Text(t("아이폰과 PC가 같은 공유기에 연결되어 있어야 합니다. '로컬 네트워크'를 허용할지 물으면 '허용'을 누르세요.", "The iPhone and the PC have to be on the same router. If asked about the local network, choose Allow.")).font(.footnote).foregroundStyle(theme.dim).padding(.top, 2)
+                    Text(t("아이폰과 PC가 같은 공유기에 연결되어 있거나 케이블로 꽂혀 있어야 합니다. '로컬 네트워크'를 허용할지 물으면 '허용'을 누르세요.", "The iPhone and the PC have to be on the same router, or joined by the cable. If asked about the local network, choose Allow.")).font(.footnote).foregroundStyle(theme.dim).padding(.top, 2)
                 }.foregroundStyle(theme.ink)
                 PasteButton(payloadType: String.self) { s in if let x = s.first { Task { @MainActor in take(x) } } }.labelStyle(.titleAndIcon).tint(theme.main).accessibilityIdentifier("pasteLink")
             }.padding(20)
@@ -72,6 +72,8 @@ struct ScanView: View {
         .background(theme.page.ignoresSafeArea())
         .navigationTitle(t("내 PC", "My PC")).navigationBarTitleDisplayMode(.inline)
         .task { if camera == .notDetermined { _ = await AVCaptureDevice.requestAccess(for: .video); camera = AVCaptureDevice.authorizationStatus(for: .video) } }
+        .onAppear { m.adding += 1 } // 케이블로 꽂힌 PC 와도 바로 이어지게 창구를 열어 둔다
+        .onDisappear { m.adding -= 1 }
     }
 
     private func take(_ text: String) {

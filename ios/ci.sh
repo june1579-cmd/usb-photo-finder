@@ -29,12 +29,14 @@ app) # build-tests 가 만든 가상 아이폰용 앱을 묶는다. 다른 iOS �
 build-tests)
   build build-tests -configuration Debug -sdk iphonesimulator -destination "generic/platform=iOS Simulator" OTHER_SWIFT_FLAGS='$(inherited) -Xfrontend -warn-long-expression-type-checking=1500 -Xfrontend -warn-long-function-bodies=3000' build-for-testing
   ;;
-test) # tools 폴더에 cloudserver, versitygw, media 가 있어야 한다
-  T="$PWD/../tools"; W=/tmp/mb; rm -rf $W; mkdir -p "$W/pc/무브박스/파일/강습 자료" $W/gw/movebox
+test) # tools 폴더에 cloudserver, versitygw, media, gifts 가 있어야 한다
+  T="$PWD/../tools"; W=/tmp/mb; rm -rf $W; mkdir -p "$W/pc/무브박스/파일/강습 자료" "$W/pc/여행/제주 2025" "$W/pc/음악" $W/gw/movebox $W/ctl
+  for N in 2001 2004 2007 2010 2013 2016; do cp "$T/media/IMG_$N.JPG" "$W/pc/여행/제주 2025/바다 $N.jpg"; done; cp "$T/media/IMG_2202.MOV" "$W/pc/여행/제주 2025/파도.mov"
+  printf 'x' > "$W/pc/음악/파도 소리.mp3"; printf 'x' > "$W/pc/음악/노래 10.mp3"; printf 'xx' > "$W/pc/음악/노래 2.mp3"; printf 'x' > "$W/pc/설치 파일.exe"
   printf '송정 서핑 강습 계약서\n\n1. 강습은 두 시간입니다.\n2. 보드와 웨트슈트를 빌려 드립니다.\n' > "$W/pc/무브박스/파일/계약서.txt"; cp "$T/media/IMG_2003.JPG" "$W/pc/무브박스/파일/강습 자료/사진.jpg"; cp "$T/media/IMG_2005.JPG" "$W/pc/무브박스/파일/해변 안내도.jpg"
   printf '다른 앱에서 넘겨받았습니다.\n' > "$W/넘겨받은 파일.txt"
   A=arm64; [ "$(uname -m)" = x86_64 ] && A=amd64; mv "$T/$A"/* "$T/"; chmod +x "$T/cloudserver" "$T/versitygw"
-  "$T/cloudserver" -dir $W/pc -link $W/link.txt > "$OUT/logs/pc.log" 2>&1 & PC=$!
+  "$T/cloudserver" -dir $W/pc -link $W/link.txt -ctl $W/ctl > "$OUT/logs/pc.log" 2>&1 & PC=$!
   "$T/versitygw" --access TESTKEY --secret TESTSECRET --port 127.0.0.1:7070 posix $W/gw > "$OUT/logs/gw.log" 2>&1 & GW=$!
   sleep 3; cat "$OUT/logs/pc.log" | cut -c1-80
   RUNTIME=$(xcrun simctl list runtimes -j | python3 -c "import json,sys; r=[x for x in json.load(sys.stdin)['runtimes'] if x['isAvailable'] and x['platform']=='iOS']; print(sorted(r,key=lambda x:[int(n) for n in x['version'].split('.')])[-1]['identifier'])")
@@ -49,11 +51,11 @@ test) # tools 폴더에 cloudserver, versitygw, media 가 있어야 한다
   xcrun simctl addmedia "$ID" "$T"/media/*; echo "사진 넣음 $(date +%T)"
   # 상태 막대를 보기 좋게
   xcrun simctl status_bar "$ID" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
-  export TEST_RUNNER_MB_S3=http://127.0.0.1:7070 TEST_RUNNER_SHOTS="$OUT/shots" TEST_RUNNER_MB_DROP="$W/넘겨받은 파일.txt" TEST_RUNNER_MB_STOP="$W/stop"
+  export TEST_RUNNER_MB_S3=http://127.0.0.1:7070 TEST_RUNNER_SHOTS="$OUT/shots" TEST_RUNNER_MB_DROP="$W/넘겨받은 파일.txt" TEST_RUNNER_MB_STOP="$W/stop" TEST_RUNNER_MB_CTL="$W/ctl" TEST_RUNNER_MB_GIFTS="$T/gifts"
   FAILED=0
   fresh() { # 빈 드라이브와 새 열쇠로 PC 를 다시 켠다
-    kill $PC 2>/dev/null || true; sleep 1; rm -rf "$W/pc/아이폰 사진" "$W/pc/무브박스/.movebox" "$W/pc/무브박스/연락처와 캘린더"
-    "$T/cloudserver" -dir $W/pc -link $W/link.txt >> "$OUT/logs/pc.log" 2>&1 & PC=$!
+    kill $PC 2>/dev/null || true; sleep 1; rm -rf "$W/pc/아이폰 사진" "$W/pc/무브박스/.movebox" "$W/pc/무브박스/연락처와 캘린더" "$W/pc/home/outbox.json" $W/ctl/*
+    "$T/cloudserver" -dir $W/pc -link $W/link.txt -ctl $W/ctl >> "$OUT/logs/pc.log" 2>&1 & PC=$!
     sleep 2; export TEST_RUNNER_MB_LINK="$(cat $W/link.txt)"
     ( while kill -0 $PC 2>/dev/null; do if [ -f "$W/stop" ]; then rm -f "$W/stop"; kill $PC; echo "시험이 PC 를 끔 $(date +%T)" >> "$OUT/logs/pc.log"; fi; sleep 1; done ) > /dev/null 2>&1 & # 시험이 끄라고 하면 끈다
   }
@@ -69,7 +71,7 @@ test) # tools 폴더에 cloudserver, versitygw, media 가 있어야 한다
     rm -rf "$APP"; tar -xf "$GIVEN" -C "$(dirname "$APP")"; xcrun simctl install "$ID" "$APP"
     echo "넘겨받은 앱: Xcode $(/usr/libexec/PlistBuddy -c "Print DTXcode" "$APP/Info.plist") · $(/usr/libexec/PlistBuddy -c "Print DTSDKName" "$APP/Info.plist")"
   fi
-  fresh; run ui $W1/test1Everything $W1/test2Photos $W1/test3Files $W1/test4Keep
+  fresh; run ui $W1/test1Everything $W1/test2Photos $W1/test3Files $W1/test7Drive $W1/test8Receive $W1/test4Keep
   xcrun simctl ui "$ID" appearance dark; TEST_RUNNER_MB_KIND=어두움 run dark $W1/test6Around
   xcrun simctl ui "$ID" appearance light; xcrun simctl ui "$ID" content_size extra-extra-extra-large; TEST_RUNNER_MB_KIND=큰글자 run large $W1/test6Around
   xcrun simctl ui "$ID" content_size large; run looks $W1/test5Looks
@@ -90,7 +92,8 @@ for name, d in (("PC", sys.argv[2]), ("S3", sys.argv[3])):
     for v in sorted(sum(have.values(), []))[:12]: print("   ", v)
 sys.exit(1 if bad else 0)
 P
-  (cd $W && find pc -type f | sort | head -80) > "$OUT/logs/files.txt" || true
+  xcrun simctl ui "$ID" content_size large; fresh; run cable $W1/test9Cable # 처음부터 케이블로 보관하고, 뽑고, 기다린다
+  (cd $W && find pc -type f | sort | head -120) > "$OUT/logs/files.txt" || true
   kill $PC $GW 2>/dev/null || true
   xcrun simctl shutdown "$ID" || true
   exit $FAILED

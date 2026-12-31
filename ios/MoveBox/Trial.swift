@@ -6,6 +6,9 @@ enum Trial {
 
     static var tab: Int? { value("mbTab").flatMap(Int.init) }
 
+    /// -mbCell YES 로 켜면 셀룰러뿐인 것처럼 한다.
+    static var cellular: Bool { value("mbCell") == "YES" }
+
     /// -mbDrop <파일> 로 켜면 다른 앱의 공유 단추에서 넘겨받은 것처럼 한다.
     static var drop: URL? {
         guard let p = value("mbDrop"), !p.isEmpty else { return nil }

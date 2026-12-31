@@ -52,11 +52,14 @@ struct Root: View {
         let theme = Theme.called(m.prefs.theme)
         Group {
             if m.spots.isEmpty { Welcome() } else {
-                TabView(selection: $tab) {
-                    PhotosView().tabItem { Label(t("사진", "Photos"), systemImage: "photo.on.rectangle") }.tag(0)
-                    FilesView().tabItem { Label(t("파일", "Files"), systemImage: "folder") }.tag(1)
-                    KeepView().tabItem { Label(t("보관", "Keep"), systemImage: "tray.and.arrow.down") }.tag(2)
-                    SettingsView().tabItem { Label(t("설정", "Settings"), systemImage: "slider.horizontal.3") }.tag(3)
+                VStack(spacing: 0) {
+                    InboxStrip()
+                    TabView(selection: $tab) {
+                        PhotosView().tabItem { Label(t("사진", "Photos"), systemImage: "photo.on.rectangle") }.tag(0)
+                        FilesView().tabItem { Label(t("파일", "Files"), systemImage: "folder") }.tag(1)
+                        KeepView().tabItem { Label(t("보관", "Keep"), systemImage: "tray.and.arrow.down") }.tag(2)
+                        SettingsView().tabItem { Label(t("설정", "Settings"), systemImage: "slider.horizontal.3") }.tag(3)
+                    }
                 }
             }
         }
@@ -73,14 +76,83 @@ struct Root: View {
     private func open(_ u: URL) {
         if u.isFileURL {
             guard !m.spots.isEmpty else { return m.say(t("보관할 곳을 먼저 정해 주세요", "Choose a place first"), "") }
-            tab = 1
-            m.arrived.append(u)
+            Task { do { let mine = try await Handed.take(u); tab = 1; m.arrived.append(mine) } catch { m.say(error, m.spot) } }
         } else if let p = Place.read(link: u.absoluteString) {
             Task { // 카메라로 찍은 QR 만 이리로 오는 것이 아니다. 웹사이트나 문자의 링크일 수도 있으므로, 사진이 남의 PC 로 가지 않게 먼저 묻는다
                 guard await Ask.over(t("이 PC에 연결할까요?", "Connect to this PC?"), t("'\(p.name)'\n\n연결하면 이 아이폰의 사진, 동영상과 연락처가 그 PC로 갑니다. 내 PC 화면의 코드를 방금 직접 찍은 것이 아니면 취소하세요.", "“\(p.name)”\n\nPhotos, videos and contacts on this iPhone will go to that PC. Cancel unless you have just scanned the code on your own PC."), yes: t("연결", "Connect")) else { return }
                 do { try await m.add(p); tab = 2 } catch { let x = Say.joining(error); m.say(x.title, x.text) }
             }
         }
+    }
+}
+
+/// 다른 앱이 건넨 파일을 앱 안으로 베껴 온다. 올린 뒤에 지우는 것은 언제나 이 베낀 것이고, 제자리에서 열린 남의 원본은 건드리지 않는다.
+enum Handed {
+    static func take(_ u: URL) async throws -> URL {
+        func real(_ x: URL) -> String { x.resolvingSymlinksInPath().path }
+        let at = real(u)
+        if at.hasPrefix(real(URL.documentsDirectory.appending(path: "Inbox")) + "/") || at.hasPrefix(real(FileManager.default.temporaryDirectory) + "/") { return u } // iOS 가 이미 베껴 준 것
+        return try await Task.detached {
+            let open = u.startAccessingSecurityScopedResource()
+            defer { if open { u.stopAccessingSecurityScopedResource() } }
+            let dir = FileManager.default.temporaryDirectory.appending(path: "in-" + Names.random(4)), to = dir.appending(path: u.lastPathComponent)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            var first: NSError?, second: Error?
+            NSFileCoordinator().coordinate(readingItemAt: u, options: [], error: &first) { x in do { try FileManager.default.copyItem(at: x, to: to) } catch { second = error } }
+            if let e = second ?? first { throw e }
+            return to
+        }.value
+    }
+}
+
+/// PC 에서 받는 모습. 어느 화면에서나 맨 위에 띠로 보인다.
+struct InboxStrip: View {
+    @Environment(\.theme) private var theme
+    private var m: Model { Model.shared }
+
+    var body: some View {
+        if let n = m.inbox.now {
+            strip {
+                VStack(alignment: .leading, spacing: 7) {
+                    HStack { Text(t("PC에서 받는 중 \(Say.count(min(n.all, n.done + 1)))/\(Say.count(n.all))", "Receiving \(Say.count(min(n.all, n.done + 1))) of \(Say.count(n.all)) from your PC")).fontWeight(.semibold); Spacer(minLength: 8); Text(Say.size(min(n.size, n.got)) + " / " + Say.size(n.size)).foregroundStyle(theme.deepDim) }.monospacedDigit()
+                    Tank(parts: [(Double(n.got) / Double(max(1, n.size)), theme.done)], back: theme.deepLine, height: 6)
+                }
+            }
+        } else if let h = m.inbox.held, let s = m.spots.first(where: { $0.id == h.spot }) {
+            strip {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) { Text(t("PC에서 보낸 것 \(Say.count(h.count))개, \(Say.size(h.size))", "\(Say.count(h.count)) from your PC, \(Say.size(h.size))")).fontWeight(.semibold); Text(t("Wi-Fi나 케이블에 연결되면 받습니다", "Received on Wi-Fi or a cable")).font(.caption).foregroundStyle(theme.deepDim) }
+                    Spacer(minLength: 0)
+                    Button(t("셀룰러로 받기", "Use cellular")) { m.spend(); m.inbox.open(s) }.fontWeight(.semibold).accessibilityIdentifier("receiveNow")
+                }
+            }
+        } else if let e = m.inbox.end {
+            strip {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        if e.photos + e.files > 0 { Text(Say.put(photos: e.photos, files: e.files, odd: e.odd)).fontWeight(.semibold) }
+                        ForEach(e.failed.sorted { $0.key < $1.key }, id: \.key) { k, n in Text(InboxStrip.why(k, n)) }
+                    }
+                    Spacer(minLength: 0)
+                    Button(t("닫기", "Close")) { m.inbox.close() }.fontWeight(.semibold).accessibilityIdentifier("closeInbox")
+                }
+            }
+            .task(id: e) { if e.failed.isEmpty { try? await Task.sleep(for: .seconds(12)); if !Task.isCancelled { m.inbox.close() } } }
+        }
+    }
+
+    static func why(_ k: String, _ n: Int) -> String {
+        switch k {
+        case "full": return t("\(Say.count(n))개는 아이폰에 자리가 모자라 넣지 못했습니다.", "\(Say.count(n)) did not fit on this iPhone.")
+        case "denied": return t("\(Say.count(n))개는 사진 접근이 꺼져 있어 넣지 못했습니다. 설정 > 앱 > 무브박스에서 사진을 허용한 뒤 다시 보내 주세요.", "\(Say.count(n)) could not be added because Photos is not allowed. Allow it in Settings > Apps > MoveBox and send them again.")
+        default: return t("\(Say.count(n))개를 넣지 못했습니다. PC에서 다시 보내 보세요.", "\(Say.count(n)) could not be added. Try sending them again from the PC.")
+        }
+    }
+
+    private func strip<V: View>(@ViewBuilder _ inside: () -> V) -> some View {
+        inside().font(.subheadline).foregroundStyle(.white).padding(.horizontal, 18).padding(.vertical, 11).frame(maxWidth: .infinity, alignment: .leading)
+            .background(theme.deep.ignoresSafeArea(edges: .top))
+            .accessibilityElement(children: .contain).accessibilityIdentifier("inbox")
     }
 }
 
@@ -149,4 +221,15 @@ struct KeepNow: AppIntent {
 
 struct Shortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] { AppShortcut(intent: KeepNow(), phrases: ["\(.applicationName)에 지금 보관", "Keep now with \(.applicationName)"], shortTitle: "지금 보관", systemImageName: "tray.and.arrow.down") }
+}
+
+/// 화면을 나가도 iOS 가 주는 잠깐 동안 하던 일을 이어서 한다. 시간이 다 되면 스스로 놓는다.
+@MainActor final class Rest {
+    private var id = UIBackgroundTaskIdentifier.invalid
+    init() { id = UIApplication.shared.beginBackgroundTask { [weak self] in MainActor.assumeIsolated { self?.end() } } }
+    func end() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
+    }
 }

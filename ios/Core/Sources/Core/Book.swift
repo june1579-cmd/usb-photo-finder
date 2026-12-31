@@ -204,6 +204,11 @@ final class Book: @unchecked Sendable {
     // MARK: 작은 기록
 
     func note(_ k: String) -> String? { ((try? base.rows("SELECT v FROM note WHERE k=?", [k]) { $0.text(0) }) ?? []).first }
+    /// head 로 시작하는 것들. 돌려주는 이름에서는 head 를 뺀다.
+    func notes(_ head: String) -> [String: String] {
+        let n = head.count, all = (try? base.rows("SELECT k, v FROM note WHERE k>=? AND k<?", [head, head + "\u{10FFFF}"]) { (String($0.text(0).dropFirst(n)), $0.text(1)) }) ?? []
+        return Dictionary(all, uniquingKeysWith: { a, _ in a })
+    }
     func note(_ k: String, _ v: String?) {
         if let v { try? base.run("INSERT OR REPLACE INTO note VALUES(?,?)", [k, v]) } else { try? base.run("DELETE FROM note WHERE k=?", [k]) }
     }

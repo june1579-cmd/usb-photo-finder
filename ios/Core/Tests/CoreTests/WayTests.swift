@@ -140,6 +140,28 @@ final class WayTests: XCTestCase {
         try await s.drop("files/\(name)/")
     }
 
+    /// 저절로 하는 일은 셀룰러를 쓰지 않게 표시해 부른다. 손으로 누른 일은 그대로다.
+    func testThrift() async throws {
+        actor Ear: Wire {
+            var heard: [Bool] = []
+            func send(_ r: URLRequest, body: Data?) async throws -> (Data, HTTPURLResponse) { heard.append(r.allowsCellularAccess); return (Data(), HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!) }
+            func save(_ r: URLRequest, to file: URL, moved: (@Sendable (Int64) -> Void)?) async throws -> HTTPURLResponse { heard.append(r.allowsCellularAccess); return HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)! }
+            func load(_ r: URLRequest, from file: URL, moved: (@Sendable (Int64) -> Void)?) async throws -> (Data, HTTPURLResponse) { throw URLError(.timedOut) }
+        }
+        final class Flag: @unchecked Sendable { var on = false }
+        var p = Place(id: "s3:x/y", kind: .s3, name: "NAS"); p.at = ["https://nas.example.com"]; p.key = "k"; p.secret = "s"
+        let e = Ear(), f = Flag(), hand = Store(p, wire: e, device: "d", model: "m"), own = hand.automatic { f.on }, to = FileManager.default.temporaryDirectory.appendingPathComponent(Names.random(4))
+        try await hand.write("a", Data()); try await own.write("a", Data()); try await own.fetch("a", to: to); f.on = true; try await own.write("a", Data())
+        let h = await e.heard; XCTAssertEqual(h, [true, false, false, true])
+    }
+
+    func testNotes() throws {
+        let b = try Book(Base(":memory:"))
+        b.note("p|gift|A/L0/001", "1"); b.note("p|gift|가", "2"); b.note("p|got|x", "3"); b.note("q|gift|z", "4")
+        XCTAssertEqual(b.notes("p|gift|"), ["A/L0/001": "1", "가": "2"])
+        try b.forget("p"); XCTAssertEqual(b.notes("p|gift|"), [:]); XCTAssertEqual(b.notes("q|gift|"), ["z": "4"])
+    }
+
     func testArranged() {
         func shot(_ id: String, _ name: String, _ kind: Int, _ size: Int64, _ fav: Bool = false) -> Shot { Shot(id: id, at: 0, name: name, taken: 0, tz: 0, kind: kind, w: 0, h: 0, secs: 0, tile: nil, fav: fav, trashed: 0, size: size) }
         let l = [shot("a", "IMG_10.HEIC", 0, 5), shot("b", "img_2.MOV", 1, 90, true), shot("c", "IMG_1.HEIC", 2, 5), shot("d", "바다.JPG", 0, 1)]

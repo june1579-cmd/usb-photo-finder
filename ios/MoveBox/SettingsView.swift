@@ -26,7 +26,7 @@ struct SettingsView: View {
                     Toggle(t("셀룰러 데이터도 쓰기", "Use cellular data"), isOn: $m.prefs.cellular)
                     Toggle(t("가린 사진도 보관", "Include hidden photos"), isOn: $m.prefs.hidden)
                     Toggle(t("앨범도 그대로 만들기", "Create the same albums"), isOn: $m.prefs.albums)
-                } header: { Text(t("사진", "Photos")) } footer: { Text(t("앱을 열면 바로 보관하고, 닫은 뒤에도 iOS가 틈을 줄 때마다 이어서 합니다. 충전하며 Wi-Fi에 연결해 두면 가장 잘 됩니다. 아이폰에서 사진을 지워도 보관한 사진은 그대로 있습니다.", "Keeping starts when you open the app and continues whenever iOS allows it afterwards. It works best while charging on Wi-Fi. Deleting a photo on the iPhone does not touch the kept copy.")) }.tint(theme.main)
+                } header: { Text(t("사진", "Photos")) } footer: { Text(t("앱을 열면 바로 보관하고, 닫은 뒤에도 iOS가 틈을 줄 때마다 이어서 합니다. 충전하며 Wi-Fi에 연결해 두면 가장 잘 됩니다. PC에 케이블로 꽂고 앱을 열어 두면 케이블로 보냅니다.\n\n셀룰러 데이터를 꺼 두면 사진, 연락처와 일정은 Wi-Fi나 케이블로만 갑니다. 사진을 열어 보거나 파일을 올리는 것처럼 직접 누른 일은 셀룰러로도 합니다.\n\n아이폰에서 사진을 지워도 보관한 사진은 그대로 있습니다.", "Keeping starts when you open the app and continues whenever iOS allows it afterwards. It works best while charging on Wi-Fi. With the cable in your PC and the app open, the cable is used.\n\nWith cellular data off, photos, contacts and calendars only go over Wi-Fi or the cable. Things you tap yourself, such as opening a photo or adding a file, also work over cellular.\n\nDeleting a photo on the iPhone does not touch the kept copy.")) }.tint(theme.main)
                 if let s = m.spot { Section { NavigationLink(t("지운 파일", "Deleted files")) { FileTrashView(spot: s) } } }
                 Section(t("모양", "Appearance")) {
                     HStack(spacing: 0) {
@@ -115,6 +115,7 @@ struct PlaceView: View {
     private var state: String {
         switch spot.reach {
         case .asking: return t("찾는 중", "Looking")
+        case .cable: return t("케이블로 연결", "On the cable")
         case .near: return t("같은 Wi-Fi로 연결", "On the same Wi-Fi")
         case .far: return t("밖에서 연결", "From outside")
         case .web: return t("연결됨", "Connected")

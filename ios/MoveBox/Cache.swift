@@ -5,9 +5,45 @@ import UniformTypeIdentifiers
 /// 작은 사진. 여러 장이 이어진 묶음을 통째로 받아 두고 한 장씩 꺼낸다.
 actor Tiles {
     static let shared = Tiles()
-    private nonisolated(unsafe) let memory: NSCache<NSString, UIImage> = { let c = NSCache<NSString, UIImage>(); c.countLimit = 1500; return c }()
+    private nonisolated(unsafe) let memory: NSCache<NSString, UIImage> = { let c = NSCache<NSString, UIImage>(); c.totalCostLimit = 280 << 20; return c }()
+    private nonisolated(unsafe) let blank = NSCache<NSString, NSNull>() // 작은 사진을 만들 수 없는 파일
     private let dir = URL.cachesDirectory.appending(path: "tiles")
     private var asking: [String: Task<URL, Error>] = [:]
+
+    private static func cost(_ i: UIImage) -> Int { Int(i.size.width * i.scale * i.size.height * i.scale) * 4 }
+
+    // MARK: 드라이브의 파일. 작은 사진은 PC 가 만들어 준다
+
+    private nonisolated func name(_ s: String, _ f: DriveFile) -> NSString { "\(s)|\(f.p)|\(f.n)|\(f.t)" as NSString }
+    nonisolated func cached(_ s: String, _ f: DriveFile) -> UIImage? { memory.object(forKey: name(s, f)) }
+    nonisolated func plain(_ s: String, _ f: DriveFile) -> Bool { blank.object(forKey: name(s, f)) != nil }
+
+    nonisolated func image(_ store: Store, _ f: DriveFile) async -> UIImage? {
+        let key = name(store.id, f)
+        if let i = memory.object(forKey: key) { return i }
+        let u = dir.appending(path: "d" + Signer.sha256(Data((key as String).utf8)).prefix(32) + ".jpg")
+        var d = try? Data(contentsOf: u)
+        if d == nil {
+            do { d = try await store.call("GET", path: "/x/thumb", query: ["key": f.key], tries: 2).0 } catch Trouble.missing { blank.setObject(NSNull(), forKey: key); return nil } catch { return nil }
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try? d?.write(to: u, options: .atomic)
+        }
+        guard let d, let i = UIImage(data: d) else { return nil }
+        let ready = await i.byPreparingForDisplay() ?? i
+        memory.setObject(ready, forKey: key, cost: Tiles.cost(ready))
+        return ready
+    }
+
+    // MARK: 한 줄에 한두 장으로 크게 볼 때
+
+    /// 원본을 받아 칸에 맞는 크기로 줄인다. 가까운 길로 이어져 있을 때만 부른다.
+    nonisolated func sharp(_ store: Store, _ f: FileNote, _ side: CGFloat) async -> UIImage? {
+        let key = "\(store.id)|\(f.k)|\(f.n)|\(Int(side))" as NSString
+        if let i = memory.object(forKey: key) { return i }
+        guard f.n < 60 << 20, let u = try? await Originals.shared.get(store, f), !Task.isCancelled, let i = await Originals.picture(u, side) else { return nil }
+        memory.setObject(i, forKey: key, cost: Tiles.cost(i))
+        return i
+    }
 
     private nonisolated func name(_ s: String, _ n: TileNote) -> NSString { "\(s)|\(n.k)|\(n.a)" as NSString }
     nonisolated func cached(_ s: String, _ n: TileNote) -> UIImage? { memory.object(forKey: name(s, n)) }
@@ -31,7 +67,7 @@ actor Tiles {
             defer { try? f.close() }
             guard (try? f.seek(toOffset: UInt64(n.a))) != nil, let d = try? f.read(upToCount: Int(n.n)), let i = UIImage(data: d) else { return nil }
             let ready = i.preparingForDisplay() ?? i
-            memory.setObject(ready, forKey: key)
+            memory.setObject(ready, forKey: key, cost: Tiles.cost(ready))
             return ready
         }.value
     }
