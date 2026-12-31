@@ -1,6 +1,6 @@
-"""소트박스를 시작한다. SortBox.exe 가 이 파일을 실행한다.
+"""sort 를 시작한다. sort.exe 가 이 파일을 실행한다.
 
-  run.py                 엔진과 화면 서버를 연다(창은 SortBox.exe 가 띄운다)
+  run.py                 엔진과 화면 서버를 연다(창은 sort.exe 가 띄운다)
   run.py --worker N F    분석 일꾼(엔진이 스스로 부른다)
 """
 import os

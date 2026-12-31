@@ -1,4 +1,4 @@
-"""알아낸 것을 적어 두는 곳(PC 의 %LOCALAPPDATA%\\SortBox). 사진 파일에는 아무것도 적지 않는다."""
+"""알아낸 것을 적어 두는 곳(PC 의 %LOCALAPPDATA%\\sort). 사진 파일에는 아무것도 적지 않는다."""
 from __future__ import annotations
 
 import json

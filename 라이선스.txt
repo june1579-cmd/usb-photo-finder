@@ -1,4 +1,4 @@
-소트박스에 함께 쓴 공개 소프트웨어와 자료
+sort 에 함께 쓴 공개 소프트웨어와 자료
 
 프로그램을 여는 데 쓰는 것
   Python 3.13                 Python Software Foundation License      runtime\LICENSE.txt
@@ -26,5 +26,5 @@ AI 모델
   지역 이름                   GeoNames, CC BY 4.0          geonames.org
 
 GPL 과 LGPL 부품의 소스는 각 프로젝트(videolan.org/developers/x264, x265.org, ffmpeg.org, github.com/strukturag/libheif, github.com/LibRaw/LibRaw)에서 받을 수 있습니다.
-소트박스의 소스는 github.com/june1579-cmd/usb-photo-finder 의 sortbox 갈래에 있습니다.
+sort 의 소스는 github.com/june1579-cmd/usb-photo-finder 의 sortbox 갈래에 있습니다.
 있는 그대로 제공하며 아무것도 보증하지 않습니다.

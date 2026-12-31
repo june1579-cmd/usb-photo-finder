@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-// app 은 소트박스의 프로그램 글(Python 과 화면). runtime.id 는 함께 써야 하는 실행 파일 묶음의 이름표다.
+// app 은 sort 의 프로그램 글(Python 과 화면). runtime.id 는 함께 써야 하는 실행 파일 묶음의 이름표다.
 //
 //go:embed all:app
 var app embed.FS
@@ -24,7 +24,7 @@ var app embed.FS
 //go:embed runtime.id
 var runtimeID string
 
-const gone = "프로그램 파일이 모자랍니다. sortbox 폴더에 든 것을 모두 함께 두셔야 합니다."
+const gone = "프로그램 파일이 모자랍니다. sort 폴더에 든 것을 모두 함께 두셔야 합니다."
 
 // prepare 는 실행에 필요한 파일이 없거나 판이 다르면 parts 폴더의 조각을 이어 붙여 푼다.
 func prepare(home string, tell func(done, total int64)) error {

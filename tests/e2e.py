@@ -1,7 +1,7 @@
 """화면을 실제로 눌러 가며 처음부터 끝까지 해 본다.
 
   리눅스: python e2e.py <시험 드라이브 폴더> <그림 넣을 폴더>            서버를 직접 켜고 크롬으로 연다
-  윈도우: python e2e.py --exe SortBox.exe D: E: <그림 넣을 폴더>        SortBox.exe 창에 붙는다
+  윈도우: python e2e.py --exe sort.exe D: E: <그림 넣을 폴더>           sort.exe 창에 붙는다
 
 가장 중요한 약속은 '어떤 일을 시켜도 파일이 사라지지 않는다'라서, 일을 하나 마칠 때마다 모든 파일의 내용을 다시 세어 본다.
 """
@@ -273,7 +273,7 @@ def run(s: Screen):
     s.shot("모음")
     ok("6개를 한 폴더로 모았다", "6개를 모았습니다" in r, r)
     ok("모으기만 하고 지우지 않았다", content(D) + content(E) == all0)
-    box = "지울 것 모음 (소트박스)"
+    box = "지울 것 모음 (sort)"
     ok("모은 폴더에 들어 있다", sum(1 for x in names(D) if x.startswith(box + "/")) >= 6, sorted(x for x in names(D) if x.startswith(box))[:3])
     s.tap("[data-do=jobEnd]", 1500)
     s.go("cut/exact")
@@ -482,7 +482,7 @@ def windows_only(s: Screen, proc):
     g.click("[data-do=jobSpot]")
     time.sleep(4)
     shot("모은폴더")
-    got = picked(os.path.join(D, "지울 것 모음 (소트박스)"))
+    got = picked(os.path.join(D, "지울 것 모음 (sort)"))
     ok("모은 파일이 모두 골라져 있어 Delete 만 누르면 된다", len(got) == 1 and len(got[0]) == n > 0, [n, got])
     s.go("cut/exact")
     s.tap("[data-do=undo][data-kind=gather]")
@@ -490,10 +490,10 @@ def windows_only(s: Screen, proc):
     s.job()
     s.tap("[data-do=jobEnd]", 1200)
 
-    log = open(os.path.join(os.environ["LOCALAPPDATA"], "SortBox", "log.txt"), encoding="utf-8").read()
+    log = open(os.path.join(os.environ["LOCALAPPDATA"], "sort", "log.txt"), encoding="utf-8").read()
     ok("기록에 오류 없음", "Traceback" not in log, log[-1500:] if "Traceback" in log else "")
     ok("엔진이 켜져 있다", len(engines()) >= 1, engines())
-    u.PostMessageW(window("소트박스", 5), 0x0010, 0, 0)
+    u.PostMessageW(window("sort", 5), 0x0010, 0, 0)
     try:
         code = proc.wait(20)
     except subprocess.TimeoutExpired:
@@ -506,7 +506,7 @@ def windows_only(s: Screen, proc):
 def main() -> int:
     with sync_playwright() as p:
         if WIN:
-            shutil.rmtree(os.path.join(os.environ["LOCALAPPDATA"], "SortBox"), ignore_errors=True)
+            shutil.rmtree(os.path.join(os.environ["LOCALAPPDATA"], "sort"), ignore_errors=True)
             env = {**os.environ, "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": "--remote-debugging-port=9334"}
             t = time.time()
             proc = subprocess.Popen([EXE], env=env)

@@ -75,7 +75,7 @@ class Ops:
             job = self.job = Job(kind, title)
 
         def run():
-            shell.host.tell(busy=True)                       # 이동안 창을 닫으려 하면 SortBox.exe 가 한 번 묻는다
+            shell.host.tell(busy=True)                       # 이동안 창을 닫으려 하면 sort.exe 가 한 번 묻는다
             try:
                 with self.engine.rest():
                     fn(job, *args)

@@ -17,7 +17,7 @@ const THEMES = [['sea', '바다'], ['night', '밤하늘'], ['forest', '숲'], ['
 async function call(path, body, raw) {
   const o = body === undefined ? {} : { method: 'POST', headers: { 'X-SortBox': '1', 'Content-Type': raw ? 'application/octet-stream' : 'application/json' }, body: raw ? body : JSON.stringify(body) };
   let r;
-  try { r = await fetch('/api/' + path, o); } catch { throw new Error('프로그램과 연결이 끊겼습니다. 소트박스를 닫았다가 다시 열어 주세요.'); }
+  try { r = await fetch('/api/' + path, o); } catch { throw new Error('프로그램과 연결이 끊겼습니다. sort를 닫았다가 다시 열어 주세요.'); }
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || `요청이 되지 않았습니다 (${r.status})`);
   return j;

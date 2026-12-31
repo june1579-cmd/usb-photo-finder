@@ -16,10 +16,11 @@ from .kinds import kind_of
 from .places import place_name
 
 HEAD_VER = 1
-GATHER_DIR = "지울 것 모음 (소트박스)"
+GATHER_DIR = "지울 것 모음 (sort)"
+OLD_GATHER_DIR = "지울 것 모음 (소트박스)"            # 이름을 바꾸기 전에 모아 둔 것도 사진 목록에 넣지 않는다
 SIDE_EXT = {".aae", ".xmp", ".thm", ".xml", ".lrf", ".lrv", ".srt", ".cpi", ".dop", ".pp3"}
 SKIP_DIRS = {"$recycle.bin", "system volume information", "recycler", "found.000", "windows", "program files", "program files (x86)",
-             "programdata", "appdata", "node_modules", "site-packages", "__pycache__", GATHER_DIR.lower()}
+             "programdata", "appdata", "node_modules", "site-packages", "__pycache__", GATHER_DIR.lower(), OLD_GATHER_DIR}
 CLOUD = 0x00400000 | 0x00040000 | 0x1000          # 원드라이브에만 있고 PC 에는 없는 파일
 CHUNK = 64 * 1024
 

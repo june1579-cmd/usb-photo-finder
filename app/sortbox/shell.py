@@ -62,7 +62,7 @@ def open_with_default(path: str) -> bool:
 
 
 def cutbox() -> str | None:
-    here = os.environ.get("SORTBOX_DIR") or os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))      # program\sortbox
+    here = os.environ.get("SORTBOX_DIR") or os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))      # program\sort
     desk = os.path.join(os.path.expanduser("~"), "Desktop")
     for p in (os.environ.get("SORTBOX_CUTBOX", ""), os.path.join(here, "..", "cutbox", "CutBox.exe"), os.path.join(desk, "program", "cutbox", "CutBox.exe"),
               os.path.join(os.path.expanduser("~"), "OneDrive", "Desktop", "program", "cutbox", "CutBox.exe"), os.path.join(desk, "cutbox", "CutBox.exe")):
@@ -96,9 +96,9 @@ def desktop() -> str:
     return p if os.path.isdir(p) else os.path.expanduser("~")
 
 
-# ---------------------------------------------------------------- 폴더 고르기 창 (창은 SortBox.exe 가 띄운다)
+# ---------------------------------------------------------------- 폴더 고르기 창 (창은 sort.exe 가 띄운다)
 class Host:
-    """SortBox.exe 와 표준 입출력으로 한 줄씩 주고받는다."""
+    """sort.exe 와 표준 입출력으로 한 줄씩 주고받는다."""
 
     def __init__(self):
         self.lock, self.cv, self.answer = threading.Lock(), threading.Condition(), {}
@@ -143,7 +143,7 @@ class Host:
             return self.answer.pop(n, None)
 
     def front(self):
-        """다음에 여는 창(탐색기, 사진 보기)이 소트박스 뒤에 숨지 않게, 앞에 있는 SortBox.exe 가 자리를 내준다."""
+        """다음에 여는 창(탐색기, 사진 보기)이 sort 뒤에 숨지 않게, 앞에 있는 sort.exe 가 자리를 내준다."""
         if self.on:
             self.ask("front", wait=1.0)
 

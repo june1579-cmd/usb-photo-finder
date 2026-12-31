@@ -1,6 +1,6 @@
 //go:build windows
 
-// 소트박스 창. 처음 한 번 실행에 필요한 파일을 풀고, 엔진(Python)을 켠 뒤 그 화면을 보여 준다.
+// sort 의 창. 처음 한 번 실행에 필요한 파일을 풀고, 엔진(Python)을 켠 뒤 그 화면을 보여 준다.
 package main
 
 import (
@@ -28,10 +28,15 @@ import (
 //go:embed all:frontend
 var page embed.FS
 
-const windowClass = "SortBoxWindow"
+const (
+	title       = "sort"
+	windowClass = "sortWindow"
+)
 
 type desk struct {
-	home  string // SortBox.exe 가 있는 폴더
+	exe   string // sort.exe
+	home  string // 그것이 있는 폴더
+	data  string // 알아낸 것을 적어 두는 폴더
 	ready chan struct{}
 	ctx   context.Context
 
@@ -46,12 +51,12 @@ func main() {
 	if err != nil {
 		exe = "."
 	}
-	data := ""
-	if base, err := os.UserCacheDir(); err == nil {
-		data = filepath.Join(base, "SortBox")
+	if !closeOld() {
+		return
 	}
-	d := &desk{home: filepath.Dir(exe), ready: make(chan struct{})}
-	theme := themeOf(data)
+	base, _ := os.UserCacheDir()
+	d := &desk{exe: exe, home: filepath.Dir(exe), data: moveData(base, 32), ready: make(chan struct{})}
+	theme := themeOf(d.data)
 	r, g, b := deep(theme)
 	w, h, big := room()
 	state := options.Normal
@@ -60,38 +65,67 @@ func main() {
 	}
 	front, _ := fs.Sub(page, "frontend")
 	err = wails.Run(&options.App{
-		Title: "소트박스", Width: w, Height: h, MinWidth: 1000, MinHeight: 640, WindowStartState: state,
+		Title: title, Width: w, Height: h, MinWidth: 1000, MinHeight: 640, WindowStartState: state,
 		BackgroundColour:   options.NewRGB(r, g, b),
 		AssetServer:        &assetserver.Options{Assets: front},
-		SingleInstanceLock: &options.SingleInstanceLock{UniqueId: "sortbox-7c0d52ae", OnSecondInstanceLaunch: func(options.SecondInstanceData) { d.front() }},
+		SingleInstanceLock: &options.SingleInstanceLock{UniqueId: "sort-7c0d52ae", OnSecondInstanceLaunch: func(options.SecondInstanceData) { d.front() }},
 		OnStartup:          func(ctx context.Context) { d.ctx = ctx; close(d.ready) },
 		OnDomReady:         func(context.Context) { d.once(theme) },
 		OnBeforeClose: func(ctx context.Context) bool {
 			if !d.busy.Load() {
 				return false
 			}
-			answer, err := runtime.MessageDialog(ctx, runtime.MessageDialogOptions{Type: runtime.QuestionDialog, Title: "소트박스", DefaultButton: "No",
+			answer, err := runtime.MessageDialog(ctx, runtime.MessageDialogOptions{Type: runtime.QuestionDialog, Title: title, DefaultButton: "No",
 				Message: "파일을 옮기거나 복사하는 중입니다.\n닫으면 하던 파일까지만 마치고 멈춥니다. 닫을까요?"})
 			return err == nil && answer != "Yes"
 		},
 		OnShutdown: func(context.Context) { d.stop() },
-		Windows:    &wopt.Options{WindowClassName: windowClass, WebviewUserDataPath: filepath.Join(data, "WebView"), Theme: wopt.SystemDefault, DisablePinchZoom: true},
+		Windows:    &wopt.Options{WindowClassName: windowClass, WebviewUserDataPath: filepath.Join(d.data, "WebView"), Theme: wopt.SystemDefault, DisablePinchZoom: true},
 	})
 	if err != nil {
-		text, _ := windows.UTF16PtrFromString("창을 열지 못했습니다. Microsoft Edge WebView2 가 필요합니다.\n" + err.Error())
-		head, _ := windows.UTF16PtrFromString("소트박스")
-		_, _ = windows.MessageBox(0, text, head, windows.MB_ICONERROR)
+		say("창을 열지 못했습니다. Microsoft Edge WebView2 가 필요합니다.\n"+err.Error(), windows.MB_ICONERROR)
 		os.Exit(1)
 	}
 }
 
-var started sync.Once
+var started, settled sync.Once
 
 func (d *desk) once(theme string) {
 	started.Do(func() {
 		d.js("theme", theme)
 		go d.open()
 	})
+}
+
+func say(text string, flags uint32) int32 {
+	t, _ := windows.UTF16PtrFromString(text)
+	h, _ := windows.UTF16PtrFromString(title)
+	r, _ := windows.MessageBox(0, t, h, flags|windows.MB_SETFOREGROUND|windows.MB_TOPMOST)
+	return r
+}
+
+// closeOld 는 이름을 바꾸기 전의 창이 열려 있으면 물어보고 닫는다. 둘이 한 기록을 함께 쓰면 안 된다.
+func closeOld() bool {
+	class, _ := windows.UTF16PtrFromString("SortBoxWindow")
+	for {
+		h, _, _ := find.Call(uintptr(unsafe.Pointer(class)), 0)
+		if h == 0 {
+			return true
+		}
+		if say("이름을 바꾸기 전의 소트박스가 열려 있습니다.\n확인을 누르면 그 창을 닫고 sort 를 엽니다. 하던 분석은 이어서 합니다.", windows.MB_OKCANCEL|windows.MB_ICONINFORMATION) != 1 {
+			return false
+		}
+		var pid uint32
+		_, _ = windows.GetWindowThreadProcessId(windows.HWND(h), &pid)
+		p, err := windows.OpenProcess(windows.SYNCHRONIZE, false, pid)
+		_, _, _ = post.Call(h, 0x0010, 0, 0) // WM_CLOSE
+		if err != nil {
+			time.Sleep(3 * time.Second)
+			continue
+		}
+		_, _ = windows.WaitForSingleObject(p, 120_000)
+		_ = windows.CloseHandle(p)
+	}
 }
 
 // js 는 첫 화면(frontend/index.html)의 함수를 부른다.
@@ -101,6 +135,7 @@ func (d *desk) js(fn string, args ...any) {
 }
 
 func (d *desk) open() {
+	adopt(d.home, 24)
 	if err := prepare(d.home, func(done, total int64) { d.js("progress", done, total) }); err != nil {
 		d.js("trouble", err.Error())
 		return
@@ -109,7 +144,7 @@ func (d *desk) open() {
 	quick := 0
 	for !d.ending.Load() {
 		began := time.Now()
-		e, err := startEngine(d.home, d.heard)
+		e, err := startEngine(d.home, d.data, d.heard)
 		if err != nil {
 			d.js("trouble", "엔진을 켜지 못했습니다. 백신 프로그램이 막았을 수 있습니다.\n"+err.Error())
 			return
@@ -130,7 +165,7 @@ func (d *desk) open() {
 			if quick++; quick > 2 {
 				runtime.WindowExecJS(d.ctx, "location.replace('http://wails.localhost/')")
 				time.Sleep(time.Second)
-				d.js("theme", themeOf(dataDir()))
+				d.js("theme", themeOf(d.data))
 				d.js("trouble", "엔진이 자꾸 멈춥니다.\n"+tail)
 				return
 			}
@@ -143,6 +178,12 @@ func (d *desk) heard(m map[string]any, say func(map[string]any)) {
 	if url, ok := m["ready"].(string); ok && strings.HasPrefix(url, "http://127.0.0.1:") {
 		b, _ := json.Marshal(url)
 		runtime.WindowExecJS(d.ctx, "location.replace("+string(b)+")")
+		settled.Do(func() { // 엔진까지 제대로 열린 뒤에 한다
+			go func() {
+				tidy(d.home)
+				_ = addIcon(d.exe, d.data)
+			}()
+		})
 	}
 	if b, ok := m["busy"].(bool); ok {
 		if was := d.busy.Swap(b); was && !b {
@@ -187,6 +228,7 @@ var (
 	flash  = user32.NewProc("FlashWindowEx")
 	top    = user32.NewProc("GetForegroundWindow")
 	allow  = user32.NewProc("AllowSetForegroundWindow")
+	post   = user32.NewProc("PostMessageW")
 	params = user32.NewProc("SystemParametersInfoW")
 	dpi    = user32.NewProc("GetDpiForSystem")
 )
@@ -222,11 +264,6 @@ func room() (int, int, bool) {
 		return 1280, 820, false
 	}
 	return min(1360, max(1000, w*9/10)), min(900, max(640, h*9/10)), w < 1320 || h < 760
-}
-
-func dataDir() string {
-	base, _ := os.UserCacheDir()
-	return filepath.Join(base, "SortBox")
 }
 
 func themeOf(data string) string {

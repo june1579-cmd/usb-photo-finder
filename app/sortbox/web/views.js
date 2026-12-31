@@ -301,7 +301,7 @@ Object.assign(Do, {
       on: box => $$('[data-k]', box).forEach(b => b.onclick = tryDo(async () => { await post('reveal', { ids: f[b.dataset.k].ids, whole: true }); b.textContent = '열었음'; })),
     }).then(tryDo(async x => { if (x?.value === 'gather') { await post('gather'); App.poll(); } }));
   },
-  async gather() { const m = App.s.marks, r = await ask({ title: `지울 것 ${n0(m.n)}개를 한 폴더로 모을까요`, ok: '모으기', body: `<p>드라이브마다 <b>지울 것 모음 (소트박스)</b> 폴더를 만들어 옮깁니다. 지우지 않고 옮기기만 하며, 되돌릴 수 있습니다.</p><p class="dim">다 모으면 탐색기를 열어 드립니다. 확인하신 뒤 직접 지우시면 됩니다.</p>` }); if (r) { await post('gather'); App.poll(); } },
+  async gather() { const m = App.s.marks, r = await ask({ title: `지울 것 ${n0(m.n)}개를 한 폴더로 모을까요`, ok: '모으기', body: `<p>드라이브마다 <b>지울 것 모음 (sort)</b> 폴더를 만들어 옮깁니다. 지우지 않고 옮기기만 하며, 되돌릴 수 있습니다.</p><p class="dim">다 모으면 탐색기를 열어 드립니다. 확인하신 뒤 직접 지우시면 됩니다.</p>` }); if (r) { await post('gather'); App.poll(); } },
 });
 function relabel(g) { let kept = false; $$('.card', g).forEach(c => { const del = c.classList.contains('del'), keep = !del && !kept; kept ||= keep; c.classList.toggle('keep', keep); $('.shot > .chip', c).textContent = del ? '지울 것' : keep ? '남길 것' : '후보'; }); }
 

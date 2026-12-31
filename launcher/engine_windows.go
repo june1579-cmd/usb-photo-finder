@@ -57,7 +57,7 @@ var cage = sync.OnceValue(func() windows.Handle {
 	return job
 })
 
-func startEngine(home string, heard func(map[string]any, func(map[string]any))) (*engine, error) {
+func startEngine(home, data string, heard func(map[string]any, func(map[string]any))) (*engine, error) {
 	run := filepath.Join(home, "runtime")
 	app, err := putApp(run)
 	if err != nil {
@@ -66,7 +66,7 @@ func startEngine(home string, heard func(map[string]any, func(map[string]any))) 
 	e := &engine{done: make(chan struct{})}
 	e.cmd = exec.Command(filepath.Join(run, "pythonw.exe"), "-X", "utf8", filepath.Join(app, "run.py"), "--host")
 	e.cmd.Dir = run
-	e.cmd.Env = append(os.Environ(), "SORTBOX_DIR="+home, "PYTHONIOENCODING=utf-8")
+	e.cmd.Env = append(os.Environ(), "SORTBOX_DIR="+home, "SORTBOX_DATA="+data, "PYTHONIOENCODING=utf-8")
 	e.cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
 	e.cmd.Stderr = &e.err
 	out, err := e.cmd.StdoutPipe()

@@ -28,7 +28,7 @@ const App = {
   },
   async poll() {
     let s;
-    try { s = await get('state'); this.lost = 0; } catch { if (++this.lost === 3) toast('프로그램과 연결이 끊겼습니다. 소트박스를 닫았다가 다시 열어 주세요'); return; }
+    try { s = await get('state'); this.lost = 0; } catch { if (++this.lost === 3) toast('프로그램과 연결이 끊겼습니다. sort를 닫았다가 다시 열어 주세요'); return; }
     const old = this.s; this.s = s;
     this.head(); this.tabs(); Job.draw(s.job);
     if (s.version !== old?.version) location.reload();
@@ -246,4 +246,4 @@ document.addEventListener('paste', e => { const f = [...(e.clipboardData?.files 
 document.addEventListener('dragover', e => e.preventDefault());
 document.addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer?.files?.[0]; if (f && !e.target.closest('#drop')) App.find(f); });
 Views.list.dirty = () => true;
-App.start().catch(e => { main().innerHTML = `<div class="empty"><h1>소트박스를 열지 못했습니다</h1><p class="dim">${esc(e.message)}</p></div>`; });
+App.start().catch(e => { main().innerHTML = `<div class="empty"><h1>sort를 열지 못했습니다</h1><p class="dim">${esc(e.message)}</p></div>`; });

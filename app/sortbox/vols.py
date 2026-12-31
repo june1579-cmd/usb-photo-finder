@@ -47,7 +47,7 @@ def app_data_dir() -> str:
     d = os.environ.get("SORTBOX_DATA")
     if not d:
         base = os.environ.get("LOCALAPPDATA") if WIN else os.environ.get("XDG_CACHE_HOME")
-        d = os.path.join(base or os.path.expanduser("~/.cache"), "SortBox")
+        d = os.path.join(base or os.path.expanduser("~/.cache"), "sort")
     os.makedirs(d, exist_ok=True)
     return d
 

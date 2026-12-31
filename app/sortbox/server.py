@@ -616,7 +616,7 @@ class App:
         for k in ("theme", "faces", "old_years"):
             if k in a:
                 self.db.set(k, a[k])
-        if "theme" in a:                                     # 다음에 열 때 SortBox.exe 가 첫 화면부터 이 색으로 칠한다
+        if "theme" in a:                                     # 다음에 열 때 sort.exe 가 첫 화면부터 이 색으로 칠한다
             with open(os.path.join(vols.app_data_dir(), "theme.txt"), "w") as f:
                 f.write(str(a["theme"]))
         if "pause" in a:
@@ -916,7 +916,7 @@ def main(argv: list[str]) -> int:
         os._exit(0)
 
     app.note(f"시작 {VERSION} · Python {sys.version.split()[0]}")
-    if "--host" in argv:                                     # SortBox.exe 가 열었다
+    if "--host" in argv:                                     # sort.exe 가 열었다
         shell.host.start(end)
         shell.host.tell(ready=url)
     else:

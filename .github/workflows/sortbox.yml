@@ -1,4 +1,4 @@
-name: 소트박스 빌드와 시험
+name: sort 빌드와 시험
 
 on:
   push:
@@ -19,6 +19,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0 # 이름을 바꾸기 전 판을 함께 만들어, 이어받는지 시험한다
 
       - name: 러너에 들어 있는 Python 3.13 쓰기
         shell: pwsh
@@ -38,7 +40,7 @@ jobs:
         run: |
           python tools/build_runtime.py out; if ($LASTEXITCODE) { throw "묶음" }
 
-      - name: SortBox.exe 만들기
+      - name: sort.exe 만들기
         shell: pwsh
         working-directory: launcher
         run: |
@@ -46,7 +48,8 @@ jobs:
           go-winres make --in winres/winres.json --arch amd64
           $ld = "-s -w -H windowsgui"
           go vet .; if ($LASTEXITCODE) { throw "vet" }
-          go build -tags "desktop,production" -trimpath -ldflags $ld -o ../out/SortBox.exe .; if ($LASTEXITCODE) { throw "빌드 실패" }
+          go test .; if ($LASTEXITCODE) { throw "시험" }
+          go build -tags "desktop,production" -trimpath -ldflags $ld -o ../out/sort.exe .; if ($LASTEXITCODE) { throw "빌드 실패" }
           # 시험용은 같은 코드에 화면을 눌러 볼 수 있는 창구(9334)만 더한다
           Copy-Item (go list -m -f '{{.Dir}}' github.com/wailsapp/go-webview2) "$env:RUNNER_TEMP/webview2" -Recurse
           $file = "$env:RUNNER_TEMP/webview2/pkg/edge/create_env_go.go"; Set-ItemProperty $file IsReadOnly $false
@@ -56,7 +59,7 @@ jobs:
           Set-Content $file $new -NoNewline
           Copy-Item go.mod "$env:RUNNER_TEMP/test.mod"; Copy-Item go.sum "$env:RUNNER_TEMP/test.sum"
           go mod edit "-replace=github.com/wailsapp/go-webview2=$env:RUNNER_TEMP/webview2" "$env:RUNNER_TEMP/test.mod"
-          go build "-modfile=$env:RUNNER_TEMP/test.mod" -tags "desktop,production" -trimpath -ldflags $ld -o ../out/test/SortBox.exe .; if ($LASTEXITCODE) { throw "빌드 실패" }
+          go build "-modfile=$env:RUNNER_TEMP/test.mod" -tags "desktop,production" -trimpath -ldflags $ld -o ../out/test/sort.exe .; if ($LASTEXITCODE) { throw "빌드 실패" }
 
       - name: 처음부터 끝까지 (조각 풀기부터, exFAT 와 NTFS 드라이브)
         shell: pwsh
@@ -66,51 +69,33 @@ jobs:
           ./tests/disks.ps1
           python tests/library.py --windows X:\ Y:\; if ($LASTEXITCODE) { throw "시험 드라이브" }
           Copy-Item out/parts out/test/parts -Recurse
-          python tests/e2e.py --exe out/test/SortBox.exe X: Y: result; $code = $LASTEXITCODE
-          Copy-Item "$env:LOCALAPPDATA/SortBox/log.txt" result/log.txt -ErrorAction SilentlyContinue
+          python tests/e2e.py --exe out/test/sort.exe X: Y: result; $code = $LASTEXITCODE
+          Copy-Item "$env:LOCALAPPDATA/sort/log.txt" result/log.txt -ErrorAction SilentlyContinue
           ./tests/disks.ps1 -Off
           if ($code) { throw "실행 시험 실패" }
 
-      - name: 내보낼 실행 파일을 그대로 열어 보기
+      - name: 이름을 바꾸기 전 소트박스 만들기 (사용자의 PC 에 있는 것과 같은 판)
         shell: pwsh
         run: |
-          Remove-Item "$env:LOCALAPPDATA/SortBox" -Recurse -Force -ErrorAction SilentlyContinue
-          New-Item out/try -ItemType Directory | Out-Null
-          Copy-Item out/SortBox.exe out/try/; Copy-Item out/parts out/try/parts -Recurse
-          $t = Get-Date
-          $p = Start-Process out/try/SortBox.exe -PassThru
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          function Shot($name) {
-            $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-            $i = New-Object System.Drawing.Bitmap $s.Width, $s.Height
-            [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size)
-            $i.Save("$PWD\result\$name.png")
-          }
-          function Starts { $f = "$env:LOCALAPPDATA/SortBox/log.txt"; if (Test-Path $f) { @(Select-String -Path $f -Pattern "시작").Count } else { 0 } }
-          Start-Sleep 4; Shot "내보낼 파일 1"
-          while (!(Starts)) {
-            if ($p.HasExited) { throw "바로 꺼짐 $($p.ExitCode)" }
-            if (((Get-Date) - $t).TotalSeconds -gt 240) { Shot "내보낼 파일 멈춤"; throw "열리지 않음" }
-            Start-Sleep 1
-          }
-          "첫 실행: $([int]((Get-Date) - $t).TotalSeconds)초"
-          Start-Sleep 5; Shot "내보낼 파일 2"
-          if (Test-Path out/try/parts) { throw "다 푼 조각이 남아 있음" }
-          $doors = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.OwningProcess -in (Get-Process pythonw).Id -and $_.LocalAddress -ne '127.0.0.1' })
-          if ($doors.Count) { throw "밖으로 열린 창구가 있음" }
-          Stop-Process $p -Force; Start-Sleep 3
-          if (Get-Process pythonw -ErrorAction SilentlyContinue) { throw "갑자기 꺼졌을 때 엔진이 남음" }
-          $t = Get-Date; $p = Start-Process out/try/SortBox.exe -PassThru
-          while ((Starts) -lt 2) { if (((Get-Date) - $t).TotalSeconds -gt 90) { throw "두 번째가 열리지 않음" }; Start-Sleep -Milliseconds 200 }
-          "두 번째 실행: $(((Get-Date) - $t).TotalSeconds.ToString('0.0'))초"
-          Stop-Process $p -Force
-          (Get-Item out/SortBox.exe).VersionInfo | Format-List FileVersion, ProductName, FileDescription
+          git worktree add out/before 9122b06f8afdab331c6b265d7acdfe72328adfc9 2>$null; if ($LASTEXITCODE) { throw "예전 판" }
+          Copy-Item out/before/app out/before/launcher/app -Recurse
+          Copy-Item launcher/runtime.id out/before/launcher/runtime.id
+          Push-Location out/before/launcher
+          go-winres make --in winres/winres.json --arch amd64
+          go build -tags "desktop,production" -trimpath -ldflags "-s -w -H windowsgui" -o SortBox.exe .; if ($LASTEXITCODE) { throw "빌드 실패" }
+          Pop-Location
+
+      - name: 내보낼 실행 파일을 그대로 열어 보기 (처음 쓰는 PC, 소트박스를 쓰던 PC)
+        shell: pwsh
+        run: |
+          python tests/upgrade.py out/sort.exe out/parts out/before result; if ($LASTEXITCODE) { throw "열어 보기 실패" }
+          (Get-Item out/sort.exe).VersionInfo | Format-List FileVersion, ProductName, FileDescription
 
       - name: 백신 검사
         shell: pwsh
         run: |
           $mp = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe"
-          if (Test-Path $mp) { & $mp -SignatureUpdate | Select-Object -Last 1; & $mp -Scan -ScanType 3 -File "$PWD\out\try" -DisableRemediation; if ($LASTEXITCODE -eq 2) { throw "백신이 막음" } }
+          if (Test-Path $mp) { & $mp -SignatureUpdate | Select-Object -Last 1; & $mp -Scan -ScanType 3 -File "$PWD\out\new" -DisableRemediation; if ($LASTEXITCODE -eq 2) { throw "백신이 막음" } }
 
       - name: 내보낼 파일
         if: success()
@@ -118,7 +103,7 @@ jobs:
         run: |
           Copy-Item 사용법.txt, 라이선스.txt out/
           New-Item give -ItemType Directory | Out-Null
-          Copy-Item out/SortBox.exe, out/사용법.txt, out/라이선스.txt give/
+          Copy-Item out/sort.exe, out/사용법.txt, out/라이선스.txt give/
           Copy-Item out/parts give/parts -Recurse
           Get-ChildItem give -Recurse -File | Get-FileHash | ForEach-Object { "$($_.Hash.ToLower())  $([IO.Path]::GetFileName($_.Path))" } | Tee-Object give/sha256.txt
 
@@ -131,6 +116,6 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: success()
         with:
-          name: SortBox
+          name: sort
           path: give
           compression-level: 0
