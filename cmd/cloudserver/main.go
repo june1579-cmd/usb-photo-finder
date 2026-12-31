@@ -3,21 +3,31 @@
 // 아이폰 앱을 시험할 때 쓰는 서버. 진짜 무브박스와 같은 서버를 폴더 하나에 열고, 앱에 넣을 연결 글을 파일에 적는다.
 // 연결 글은 한 번만 쓸 수 있으므로, 쓰이면 새것을 다시 적어 둔다.
 //
-//	go run ./cmd/cloudserver -dir /tmp/pc -link /tmp/link.txt
+//	go run ./cmd/cloudserver -dir /tmp/pc -link /tmp/link.txt [-ctl /tmp/ctl]
+//
+// ctl 폴더에 넣는 파일로 PC 에서 할 일을 시킨다.
+//
+//	plug  있는 동안 케이블이 꽂혀 있는 것으로 한다(가상 아이폰은 맥과 창구를 함께 쓴다)
+//	hold  있는 동안 PC 가 케이블로 옮기는 중인 것으로 한다
+//	send  한 줄에 하나씩 적은 파일을 아이폰으로 보낸다. 읽고 나면 지운다
 package main
 
 import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
 
+	"movebox/internal/apple"
 	"movebox/internal/cloud"
+	"movebox/internal/shelf"
 )
 
 type host struct {
@@ -79,6 +89,7 @@ func main() {
 	port := flag.Int("port", 0, "")
 	lang := flag.String("lang", "ko", "")
 	plain := flag.String("plain", "", "서명을 시험할 때 쓰는, 암호화하지 않는 자리")
+	ctl := flag.String("ctl", "", "PC 에서 할 일을 시키는 폴더")
 	flag.Parse()
 	h := &host{dir: *dir, lang: *lang, used: make(chan struct{}, 100)}
 	_ = os.MkdirAll(*dir, 0o755)
@@ -109,8 +120,49 @@ func main() {
 			offer()
 		}
 	}()
+	s.Shelve(shelf.Open(*dir, []string{"아이폰 사진"}, []string{"home"}), shelf.NewPictures(filepath.Join(*dir, "home", "tiles")))
+	if *ctl != "" {
+		_ = os.MkdirAll(*ctl, 0o755)
+		go obey(s, *ctl)
+	}
 	if *plain != "" {
 		log.Fatal(http.ListenAndServe(*plain, s))
 	}
 	select {}
+}
+
+// obey 는 ctl 폴더를 살피며 시키는 일을 한다.
+func obey(s *cloud.Server, dir string) {
+	has := func(name string) bool { _, err := os.Stat(filepath.Join(dir, name)); return err == nil }
+	s.Cable(apple.CableWith(func() ([]apple.Device, error) {
+		if has("plug") {
+			return []apple.Device{{ID: 1, UDID: "SIMULATOR"}}, nil
+		}
+		return nil, nil
+	}, func(_ apple.Device, port int) (net.Conn, error) {
+		return net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", fmt.Sprint(port)), time.Second)
+	}, log.Printf))
+	for {
+		time.Sleep(200 * time.Millisecond)
+		s.Hold(has("hold"))
+		text, err := os.ReadFile(filepath.Join(dir, "send"))
+		if err != nil {
+			continue
+		}
+		_ = os.Remove(filepath.Join(dir, "send"))
+		to, last := "", int64(-1)
+		for _, k := range s.Keys() {
+			if k.Seen > last {
+				to, last = k.Device, k.Seen
+			}
+		}
+		paths := []string{}
+		for line := range strings.Lines(string(text)) {
+			if line = strings.TrimSpace(line); line != "" {
+				paths = append(paths, line)
+			}
+		}
+		n, err := s.Send(to, paths)
+		log.Printf("보내기 %d개 → %s %v", n, to, err)
+	}
 }

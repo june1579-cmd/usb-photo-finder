@@ -4,6 +4,7 @@ import Foundation
 enum Names {
     static let photos = "photos/", files = "files/", people = "people/", inner = ".movebox/"
     static let log = inner + "log/", base = inner + "base/", tiles = inner + "thumb/", trash = inner + "trash/", mark = inner + "store.json"
+    static let drive = "drive/", inbox = "inbox/" // PC 에만 있다: 드라이브의 모든 파일(읽기만), PC 에서 이 아이폰으로 보낸 것
     static let keep = ".keep"
     static let edited = ["_편집본", "_edited"]
 
@@ -83,6 +84,15 @@ enum Names {
         var n = 2
         while taken.contains("\(stem) (\(n))\(ext)".lowercased()) { n += 1 }
         return "\(stem) (\(n))\(ext)"
+    }
+
+    /// 이름을 줄 세울 때 쓰는 열쇠. 숫자는 수의 크기로 견준다: 2 는 10 보다 앞이다.
+    static func rank(_ name: String) -> String {
+        var out = "", run = ""
+        func end() { if !run.isEmpty { out += String(repeating: "0", count: max(0, 18 - run.count)) + run; run = "" } }
+        for c in name.precomposedStringWithCanonicalMapping.lowercased().unicodeScalars { if (48...57).contains(c.value) { run.unicodeScalars.append(c) } else { end(); out.unicodeScalars.append(c) } }
+        end()
+        return out
     }
 
     private static let types = ["heic": "image/heic", "heif": "image/heif", "jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "gif": "image/gif", "webp": "image/webp", "dng": "image/x-adobe-dng",

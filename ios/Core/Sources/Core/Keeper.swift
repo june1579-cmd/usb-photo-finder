@@ -518,6 +518,7 @@ actor Keeper {
             await met(t.asset, t.load, t.mark)
         case 0:
             await store.route.lost()
+            guard running else { return } // 멈춘 사이에 거둔 것. 다시 시작할 때 이어서 보낸다
             await again(t.asset, t.load, t.piece, .away)
         default:
             let e = Store.trouble(r.status, r.body, pc: store.isPC)
@@ -535,7 +536,7 @@ actor Keeper {
     private func again(_ asset: String, _ i: Int, _ n: Int, _ why: Trouble) async {
         let k = ticket(asset, i, n)
         tries[k, default: 0] += 1
-        guard running, tries[k]! <= 3, why.again || why == .denied, why != .unplugged else { tries[k] = nil; return halt(why) }
+        guard running, tries[k]! <= 3, why.again || why == .denied, !why.waits else { tries[k] = nil; return halt(why) }
         do { try await send(asset, i, n) } catch let t as Trouble { halt(t) } catch {}
     }
 

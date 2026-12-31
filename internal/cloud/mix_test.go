@@ -405,6 +405,21 @@ func TestSendToPhone(t *testing.T) {
 	if s == nil || s.All != 5 || s.Done != 0 || s.Got != s.Bytes || !s.Going {
 		t.Error(s)
 	}
+	news := func() (out struct {
+		Inbox  int
+		Moving bool
+	}) {
+		_ = json.Unmarshal(g.must("GET", "/x/news", nil, me), &out)
+		return out
+	}
+	if x := news(); x.Inbox != 5 || x.Moving {
+		t.Errorf("소식 %+v", x)
+	}
+	g.s.Hold(true)
+	if !news().Moving {
+		t.Error("옮기는 중이라고 알리지 않음")
+	}
+	g.s.Hold(false)
 	// 껐다 켜도 줄은 남는다
 	if again := openOutbox(filepath.Join(dir, "home")); len(again.list) != 5 {
 		t.Error(len(again.list))

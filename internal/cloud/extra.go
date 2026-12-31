@@ -148,6 +148,11 @@ func (s *Server) extras() *http.ServeMux {
 		return nil
 	})
 
+	handle("GET /x/news", func(w http.ResponseWriter, r *http.Request) error { // 앱이 열려 있는 동안 몇 초마다 묻는 짧은 소식
+		ready, waiting := s.index.progress()
+		reply(w, map[string]any{"inbox": s.outbox.left(r.Header.Get("X-Movebox-Device")), "moving": s.held.Load(), "indexed": ready, "waiting": waiting, "away": s.away()})
+		return nil
+	})
 	handle("GET /x/drive", s.drivePage)
 	handle("GET /x/inbox", s.inboxList)
 	handle("POST /x/inbox", s.inboxTold)

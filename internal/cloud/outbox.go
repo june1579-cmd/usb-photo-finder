@@ -251,6 +251,18 @@ func (b *outbox) waiting(device string, most int) []Gift {
 	return out
 }
 
+// left 는 이 아이폰이 받아 갈 것의 수다.
+func (b *outbox) left(device string) (n int) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, g := range b.list {
+		if g.State == "" && g.To == device {
+			n++
+		}
+	}
+	return n
+}
+
 // told 는 앱이 넣은 것과 넣지 못한 것을 적는다.
 func (b *outbox) told(device string, done []string, failed map[string]string) (n int) {
 	b.mu.Lock()

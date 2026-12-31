@@ -8,6 +8,7 @@ enum Trouble: Error, Equatable, Sendable {
     case away                // 부를 수 없다: PC 가 꺼졌거나 다른 네트워크이거나 인터넷이 끊겼다
     case local               // 아이폰의 설정에서 '로컬 네트워크'가 꺼져 있다
     case unplugged           // PC 는 켜져 있는데 드라이브가 빠졌다
+    case busy                // PC 가 케이블로 옮기는 중이라 기다려야 한다
     case denied              // 열쇠가 맞지 않는다
     case full                // 자리가 없다
     case missing             // 그런 파일이 없다
@@ -17,11 +18,14 @@ enum Trouble: Error, Equatable, Sendable {
 
     var again: Bool { // 잠시 뒤에 다시 해 볼 만한지
         switch self {
-        case .away, .local, .unplugged: return true
+        case .away, .local, .unplugged, .busy: return true
         case .odd(let code, _): return code >= 500 || code == 429
         default: return false
         }
     }
+
+    /// 바로 다시 불러도 소용없는 것. PC 쪽이 달라질 때까지 기다린다.
+    var waits: Bool { self == .unplugged || self == .busy }
 }
 
 /// 요청을 실어 나르는 것. 아이폰에서는 PC 의 인증서를 지문으로 확인하는 것을 쓴다.
@@ -63,26 +67,43 @@ struct PCInfo: Codable, Equatable, Sendable {
     var indexed: Int?
     var waiting: Int?
     var backup: Backup?
+    var moving: Bool?        // PC 가 케이블로 이 폴더에 옮기는 중
 }
 
-/// 어느 길로 부를지 고른다. PC 는 같은 Wi-Fi 의 자리 여럿과 밖에서 여는 주소 하나가 있다. 가까운 길을 먼저 쓴다.
+/// 앱이 열려 있는 동안 몇 초마다 PC 에 묻는 짧은 소식.
+struct PCNews: Codable, Equatable, Sendable {
+    var inbox: Int           // 이 아이폰으로 보낼 것
+    var moving: Bool
+    var indexed: Int
+    var waiting: Int
+    var away: Bool
+}
+
+/// 어느 길로 부를지 고른다. PC 는 케이블, 같은 Wi-Fi 의 자리 여럿, 밖에서 여는 주소 하나가 있다. 케이블이 꽂혀 있으면 케이블을, 아니면 가까운 길을 먼저 쓴다.
 actor Route {
+    enum Way: Sendable { case cable, near, far }
+
     private(set) var place: Place
     private let wire: Wire
     private var found: URL?
+    private let cable: (@Sendable () -> URL?)?          // 케이블로 이어져 있으면 그리로 나가는 문. 케이블이 빠지면 nil
+    private var door: URL?                              // 지금 쓰는 케이블의 문
+    private var wrong: (door: URL, until: Date)?        // 케이블 너머가 이 PC 가 아니었다. 한동안 두드리지 않는다
+    private var knocking: Task<Bool, Never>?
     private var finding: Task<URL, Error>?
     private var shut = false     // iOS 가 같은 Wi-Fi 로 나가지 못하게 막았다
     private var scanned = Date.distantPast // 이웃 자리를 마지막으로 훑은 때
     private let neighbors: (@Sendable (Int) async -> [String])? // 같은 Wi-Fi 에 있을 법한 자리들
     private let changed: (@Sendable (Place) -> Void)?
 
-    init(_ place: Place, wire: Wire, neighbors: (@Sendable (Int) async -> [String])? = nil, changed: (@Sendable (Place) -> Void)? = nil) {
-        self.place = place; self.wire = wire; self.neighbors = neighbors; self.changed = changed
+    init(_ place: Place, wire: Wire, neighbors: (@Sendable (Int) async -> [String])? = nil, cable: (@Sendable () -> URL?)? = nil, changed: (@Sendable (Place) -> Void)? = nil) {
+        self.place = place; self.wire = wire; self.neighbors = neighbors; self.cable = cable; self.changed = changed
     }
 
     static func url(_ at: String) -> URL? { URL(string: at.contains("://") ? at : "https://" + at) }
 
     func base() async throws -> URL {
+        if let d = await wired() { return d }
         if let found { return found }
         if !place.isPC {
             guard let u = place.at.first.flatMap(Route.url) else { throw Trouble.away }
@@ -94,19 +115,43 @@ actor Route {
         finding = t
         defer { finding = nil }
         let u = try await t.value
+        if let door, found == door { return door } // 찾는 사이에 케이블이 꽂혔다
         found = u
         return u
     }
 
-    var near: Bool { // 같은 Wi-Fi 로 부르고 있는지
-        guard place.isPC, let found else { return false }
-        return found.absoluteString != place.outside
+    /// 케이블이 꽂혀 있고 그 너머가 이 PC 이면 그 문을 돌려준다. 케이블이 빠졌으면 다른 길을 찾게 한다.
+    private func wired() async -> URL? {
+        guard place.isPC, let cable else { return nil }
+        guard let d = cable() else {
+            if let door, found == door { found = nil }
+            door = nil
+            return nil
+        }
+        if let door, door == d, found == d { return d }
+        if let wrong, wrong.door == d, wrong.until > Date() { return nil }
+        let k = knocking ?? Task { await self.hello(d.absoluteString, 3) != nil }
+        knocking = k
+        let mine = await k.value
+        knocking = nil
+        guard cable() == d else { return nil }
+        if !mine { wrong = (d, Date().addingTimeInterval(45)); return nil }
+        door = d; found = d
+        return d
     }
+
+    /// 지금 부르는 길. 아직 찾지 못했으면 nil.
+    var way: Way? {
+        guard place.isPC, let found else { return nil }
+        return found == door ? .cable : found.absoluteString == place.outside ? .far : .near
+    }
+    var near: Bool { way == .cable || way == .near } // 케이블이나 같은 Wi-Fi 로 부르고 있는지
 
     func lost() { if place.isPC { found = nil } }
 
     /// 붙어 있던 자리가 아직 대답하는지 짧게 본다. 꺼진 PC 를 오래 기다리지 않게 한다.
     func still() async -> Bool {
+        if let door, found == door, cable?() != door { found = nil; self.door = nil; return false } // 케이블이 빠졌다
         guard place.isPC, let f = found else { return true }
         if await hello(f.absoluteString, 4) != nil { return true }
         if found == f { found = nil }
@@ -183,11 +228,11 @@ final class Store: @unchecked Sendable {
     private let lock = NSLock()
     private var skew: TimeInterval = 0 // 서버 시계와의 차이
 
-    init(_ place: Place, wire: Wire, device: String, model: String, neighbors: (@Sendable (Int) async -> [String])? = nil, changed: (@Sendable (Place) -> Void)? = nil) {
+    init(_ place: Place, wire: Wire, device: String, model: String, neighbors: (@Sendable (Int) async -> [String])? = nil, cable: (@Sendable () -> URL?)? = nil, changed: (@Sendable (Place) -> Void)? = nil) {
         id = place.id
         self.place = place; self.wire = wire; self.device = device; self.model = model
         signer = Signer(id: place.key, secret: place.secret, region: place.region)
-        route = Route(place, wire: wire, neighbors: neighbors, changed: changed)
+        route = Route(place, wire: wire, neighbors: neighbors, cable: cable, changed: changed)
     }
 
     var isPC: Bool { place.isPC }
@@ -217,7 +262,7 @@ final class Store: @unchecked Sendable {
                 if (200..<300).contains(h.statusCode) { return (data, h) }
                 if skewed(data, h), !fixed { fixed = true; continue }
                 throw Store.trouble(h.statusCode, data, pc: isPC)
-            } catch let t as Trouble where t.again && t != .unplugged && turn < tries {
+            } catch let t as Trouble where t.again && !t.waits && turn < tries {
                 try await Task.sleep(nanoseconds: wait)
                 wait *= 3
             }
@@ -259,6 +304,7 @@ final class Store: @unchecked Sendable {
         case (412, _), (409, "ConditionalRequestConflict"): return .present
         case (404, _): return .missing
         case (401, _), (403, _): return code.contains("Quota") || text.lowercased().contains("storage limit") ? .full : .denied
+        case (503, "SlowDown") where pc: return .busy
         case (503, _) where pc: return .unplugged
         default: return .odd(status, code.isEmpty ? text : code)
         }
@@ -318,7 +364,7 @@ final class Store: @unchecked Sendable {
                 if h.statusCode == 404 { return nil }
                 if h.statusCode == 403, turn == 1 { _ = try await list("", most: 1); continue } // HEAD 의 답에는 까닭이 없다. 시계가 달랐던 것이면 여기서 맞춰진다
                 throw Store.trouble(h.statusCode, d, pc: isPC)
-            } catch let t as Trouble where t.again && t != .unplugged && turn < 3 { try await Task.sleep(nanoseconds: 400_000_000 * UInt64(turn)) }
+            } catch let t as Trouble where t.again && !t.waits && turn < 3 { try await Task.sleep(nanoseconds: 400_000_000 * UInt64(turn)) }
         }
     }
 
@@ -350,7 +396,7 @@ final class Store: @unchecked Sendable {
                     return data.subdata(in: Int(range.lowerBound)..<min(Int(range.upperBound), data.count))
                 }
                 return data
-            } catch let t as Trouble where t.again && t != .unplugged && turn < 3 {
+            } catch let t as Trouble where t.again && !t.waits && turn < 3 {
                 try await Task.sleep(nanoseconds: 500_000_000 * UInt64(turn))
             }
         }
@@ -373,7 +419,7 @@ final class Store: @unchecked Sendable {
                     throw Store.trouble(res.statusCode, data, pc: isPC)
                 }
                 return
-            } catch let t as Trouble where t.again && t != .unplugged && turn < 3 {
+            } catch let t as Trouble where t.again && !t.waits && turn < 3 {
                 try await Task.sleep(nanoseconds: 700_000_000 * UInt64(turn))
             }
         }
@@ -402,7 +448,7 @@ final class Store: @unchecked Sendable {
                     if skewed(d, res), turn < 3 { continue }
                     guard (200..<300).contains(res.statusCode) else { throw Store.trouble(res.statusCode, d, pc: isPC) }
                     return res.value(forHTTPHeaderField: "ETag") ?? "-"
-                } catch let t as Trouble where t.again && t != .unplugged && turn < 4 { try await Task.sleep(nanoseconds: 1_000_000_000 * UInt64(turn)) }
+                } catch let t as Trouble where t.again && !t.waits && turn < 4 { try await Task.sleep(nanoseconds: 1_000_000_000 * UInt64(turn)) }
             }
         }
         if size <= piece { _ = try await put(file, [:], h, 0); return }
@@ -500,8 +546,8 @@ final class Store: @unchecked Sendable {
     /// QR 에 든 것으로 이 아이폰의 열쇠를 받아 온다. QR 은 이때 한 번만 쓰인다. 옛 판의 PC 는 이 말을 모르고, 그때는 QR 에 든 것이 열쇠다.
     func pair() async throws -> Own? { do { return try await ask("pair", Data("{}".utf8)) } catch Trouble.missing { return nil } }
 
-    func ask<T: Decodable>(_ what: String, _ body: Data? = nil, query: [String: String] = [:], seconds: Double = 60) async throws -> T {
-        let (d, _) = try await call(body == nil ? "GET" : "POST", path: "/x/" + what, query: query, body: body, seconds: seconds)
+    func ask<T: Decodable>(_ what: String, _ body: Data? = nil, query: [String: String] = [:], tries: Int = 3, seconds: Double = 60) async throws -> T {
+        let (d, _) = try await call(body == nil ? "GET" : "POST", path: "/x/" + what, query: query, body: body, tries: tries, seconds: seconds)
         guard let v = try? JSONDecoder().decode(T.self, from: d) else { throw Trouble.odd(200, what) }
         return v
     }
@@ -539,16 +585,16 @@ final class Store: @unchecked Sendable {
 extension Place {
     /// QR 로 읽은 PC 에 처음 연결한다. 이 아이폰의 열쇠를 받고, 그 열쇠로 들어가지는지까지 본 자리를 돌려준다.
     /// 처음에는 iOS 가 '로컬 네트워크'를 묻는 동안 연결이 막힌다. 허용을 누를 때까지 몇 번 더 불러 본다.
-    func joined(wire: Wire, device: String, model: String, patience: TimeInterval = 25) async throws -> Place {
+    func joined(wire: Wire, device: String, model: String, patience: TimeInterval = 25, cable: (@Sendable () -> URL?)? = nil) async throws -> Place {
         var p = self, own = false
         let end = Date().addingTimeInterval(patience)
         while true {
             do {
                 if !own {
-                    if let x = try await Store(p, wire: wire, device: device, model: model).pair() { p.key = x.k; p.secret = x.s }
+                    if let x = try await Store(p, wire: wire, device: device, model: model, cable: cable).pair() { p.key = x.k; p.secret = x.s }
                     own = true
                 }
-                _ = try await Store(p, wire: wire, device: device, model: model).info()
+                _ = try await Store(p, wire: wire, device: device, model: model, cable: cable).info()
                 return p
             } catch let x as Trouble where (x == .away || x == .local) && Date() < end { try await Task.sleep(nanoseconds: 1_000_000_000) }
         }

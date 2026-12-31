@@ -328,6 +328,9 @@ func (s *Server) open(key string) (*os.File, os.FileInfo, error) {
 
 // remove 는 파일 하나를 지운다. 없으면 이미 지운 것으로 본다.
 func (s *Server) remove(key string) error {
+	if strings.HasPrefix(key, Drive) || strings.HasPrefix(key, Inbox) { // 읽기만 하는 자리
+		return errNever
+	}
 	at, err := s.where().path(key)
 	if err != nil {
 		if errors.Is(err, errMissing) {

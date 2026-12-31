@@ -94,7 +94,8 @@ module.exports = async (p, t) => {
   // 드라이브의 모든 파일: PC 화면과 아이폰 앱에서 보고, PC 에서 아이폰으로 보낸다
   const trip = path.join(drive, '가족 여행'), walk = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]);
   fs.mkdirSync(path.join(trip, '아주 깊은 곳'), { recursive: true });
-  const heic = walk(disk).find(f => /\.HEIC$/i.test(f) && !f.includes('7777')), moved = walk(disk).filter(f => !f.includes('.movebox')).length;
+  const real = f => { const b = Buffer.alloc(12), h = fs.openSync(f, 'r'); fs.readSync(h, b, 0, 12, 0); fs.closeSync(h); return b.subarray(4).toString() === 'ftypheic'; }; // 시험용 사진 가운데 진짜 HEIC 는 몇 장뿐이다
+  const heic = walk(disk).find(f => /\.HEIC$/i.test(f) && real(f)), moved = walk(disk).filter(f => !f.includes('.movebox')).length;
   fs.copyFileSync(heic, path.join(trip, '바다.heic')); fs.writeFileSync(path.join(trip, '아주 깊은 곳', '일정표.txt'), '일정');
   fs.writeFileSync(path.join(trip, '숨긴 것.txt'), 'x'); execFileSync('attrib', ['+h', '+s', path.join(trip, '숨긴 것.txt')]);
   const files = q => p.evaluate(async q => (await fetch('/api/files?' + new URLSearchParams(q))).json(), q);
