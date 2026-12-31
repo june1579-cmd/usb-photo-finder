@@ -192,8 +192,9 @@ td > input[type="checkbox"] { display: block; }
 .cols { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 28px 44px; align-items: start; }
 .cols.keep { grid-template-columns: minmax(0, 1fr) minmax(320px, 400px); gap: 28px 48px; }
 .panel { padding: 18px 20px 16px; background: var(--panel); border-radius: 8px; display: flex; flex-direction: column; gap: 8px; }
-.months li { display: grid; grid-template-columns: minmax(84px, auto) minmax(0, 1fr) 62px; align-items: center; gap: 12px; min-height: 38px; border-bottom: 1px solid var(--line); }
-.months li > b:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 150px; }
+.months li { display: grid; grid-template-columns: 84px minmax(0, 1fr) 62px; align-items: center; gap: 12px; min-height: 38px; border-bottom: 1px solid var(--line); }
+.months.wide li { grid-template-columns: 136px minmax(0, 1fr) 50px; }
+.months li > b:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .months span { display: flex; height: 12px; }
 .months i:first-child { background: var(--drive); opacity: .38; }
 .months i:last-child { background: var(--phone); min-width: 3px; }

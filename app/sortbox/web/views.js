@@ -166,7 +166,7 @@ Views.sort = {
   months(d) {
     if (!d.months.length) return '<p class="dim small">옮길 파일이 없습니다.</p>';
     const m = d.months.slice(0, 9), rest = d.months.slice(9), top = Math.max(...m.map(x => x[1] + x[2]));
-    return `<p class="dim small">연한 색은 이미 있는 파일, 주황은 새로 들어갈 파일입니다.</p><ul class="months">${m.map(([k, a, b]) => `<li><b title="${esc(k)}">${esc(k)}</b><span><i style="width:${a / top * 100}%"></i><i style="width:${b / top * 100}%"></i></span><b class="num">+${n0(b)}</b></li>`).join('')}</ul>
+    return `<p class="dim small">연한 색은 이미 있는 파일, 주황은 새로 들어갈 파일입니다.</p><ul class="months${d.by === 'month' ? '' : ' wide'}">${m.map(([k, a, b]) => `<li><b title="${esc(k)}">${esc(k)}</b><span><i style="width:${a / top * 100}%"></i><i style="width:${b / top * 100}%"></i></span><b class="num">+${n0(b)}</b></li>`).join('')}</ul>
       ${rest.length ? `<p style="display:flex;justify-content:space-between"><span>다른 폴더 ${rest.length}개</span><b>+${n0(rest.reduce((a, x) => a + x[2], 0))}</b></p>` : ''}${d.doubt ? `<p class="warn"><b>날짜 모름 ${n0(d.doubt)}개</b><br>옮기지 않고 그대로 둡니다. 날짜를 정해 주시면 함께 옮깁니다. <button class="link" data-go="sort/doubt">날짜 확인</button></p>` : ''}`;
   },
 };

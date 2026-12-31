@@ -86,8 +86,9 @@ jobs:
             [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size)
             $i.Save("$PWD\result\$name.png")
           }
+          function Starts { $f = "$env:LOCALAPPDATA/SortBox/log.txt"; if (Test-Path $f) { @(Select-String -Path $f -Pattern "시작").Count } else { 0 } }
           Start-Sleep 4; Shot "내보낼 파일 1"
-          while (!(Select-String -Path "$env:LOCALAPPDATA/SortBox/log.txt" -Pattern "시작" -Quiet -ErrorAction SilentlyContinue)) {
+          while (!(Starts)) {
             if ($p.HasExited) { throw "바로 꺼짐 $($p.ExitCode)" }
             if (((Get-Date) - $t).TotalSeconds -gt 240) { Shot "내보낼 파일 멈춤"; throw "열리지 않음" }
             Start-Sleep 1
@@ -100,7 +101,7 @@ jobs:
           Stop-Process $p -Force; Start-Sleep 3
           if (Get-Process pythonw -ErrorAction SilentlyContinue) { throw "갑자기 꺼졌을 때 엔진이 남음" }
           $t = Get-Date; $p = Start-Process out/try/SortBox.exe -PassThru
-          while (@(Select-String -Path "$env:LOCALAPPDATA/SortBox/log.txt" -Pattern "시작").Count -lt 2) { if (((Get-Date) - $t).TotalSeconds -gt 90) { throw "두 번째가 열리지 않음" }; Start-Sleep -Milliseconds 200 }
+          while ((Starts) -lt 2) { if (((Get-Date) - $t).TotalSeconds -gt 90) { throw "두 번째가 열리지 않음" }; Start-Sleep -Milliseconds 200 }
           "두 번째 실행: $(((Get-Date) - $t).TotalSeconds.ToString('0.0'))초"
           Stop-Process $p -Force
           (Get-Item out/SortBox.exe).VersionInfo | Format-List FileVersion, ProductName, FileDescription
