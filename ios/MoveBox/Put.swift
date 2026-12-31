@@ -32,7 +32,7 @@ enum Put {
             r.creationDate = Date(timeIntervalSince1970: Double(when) / 1000)
             box.id = r.placeholderForCreatedAsset?.localIdentifier ?? ""
         }
-        guard let a = PHAsset.fetchAssets(withLocalIdentifiers: [box.id], options: nil).firstObject else { throw CocoaError(.fileWriteUnknown) }
+        guard let a = await Aside.photos.get({ PHAsset.fetchAssets(withLocalIdentifiers: [box.id], options: nil).firstObject }) else { throw CocoaError(.fileWriteUnknown) }
         return a
     }
 

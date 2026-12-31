@@ -11,7 +11,7 @@ final class PhotoSource: NSObject, Source, PHPhotoLibraryChangeObserver, @unchec
     func watch() {
         guard !watching, PhotoSource.allowed == .authorized || PhotoSource.allowed == .limited else { return }
         watching = true
-        PHPhotoLibrary.shared().register(self)
+        Aside.lists.add { PHPhotoLibrary.shared().register(self) }
     }
 
     func photoLibraryDidChange(_ changeInstance: PHChange) { changed?() }
@@ -78,8 +78,10 @@ final class PhotoSource: NSObject, Source, PHPhotoLibraryChangeObserver, @unchec
     }
 
     func resources(_ a: Asset) async throws -> [Resource] {
-        guard let p = PhotoSource.find(a.id) else { throw CocoaError(.fileNoSuchFile) }
-        return PhotoSource.parts(p).map { Resource(role: $0.0, name: $0.1.originalFilename, size: ($0.1.value(forKey: "fileSize") as? NSNumber)?.int64Value ?? 0) }
+        try await Aside.photos.ask {
+            guard let p = PhotoSource.find(a.id) else { throw CocoaError(.fileNoSuchFile) }
+            return PhotoSource.parts(p).map { Resource(role: $0.0, name: $0.1.originalFilename, size: ($0.1.value(forKey: "fileSize") as? NSNumber)?.int64Value ?? 0) }
+        }
     }
 
     /// 한 번만 대답하게 한다.
@@ -96,25 +98,32 @@ final class PhotoSource: NSObject, Source, PHPhotoLibraryChangeObserver, @unchec
     }
 
     func read(_ a: Asset, _ role: String, into take: @escaping @Sendable (Data) throws -> Void) async throws {
-        guard let p = PhotoSource.find(a.id), let r = PhotoSource.parts(p).first(where: { $0.0 == role })?.1 else { throw CocoaError(.fileNoSuchFile) }
-        let o = PHAssetResourceRequestOptions()
-        o.isNetworkAccessAllowed = true // iCloud 에만 있는 원본도 받아서 보관한다
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
             let once = Once(c)
-            once.id = PHAssetResourceManager.default().requestData(for: r, options: o, dataReceivedHandler: { d in
-                if once.over { return }
-                do { try take(d) } catch { once.end(error); PHAssetResourceManager.default().cancelDataRequest(once.id) }
-            }, completionHandler: { once.end($0) })
+            Aside.photos.add {
+                guard let p = PhotoSource.find(a.id), let r = PhotoSource.parts(p).first(where: { $0.0 == role })?.1 else { return once.end(CocoaError(.fileNoSuchFile)) }
+                let o = PHAssetResourceRequestOptions()
+                o.isNetworkAccessAllowed = true // iCloud 에만 있는 원본도 받아서 보관한다
+                once.id = PHAssetResourceManager.default().requestData(for: r, options: o, dataReceivedHandler: { d in
+                    if once.over { return }
+                    do { try take(d) } catch { once.end(error); PHAssetResourceManager.default().cancelDataRequest(once.id) }
+                }, completionHandler: { once.end($0) })
+            }
         }
     }
 
     /// 목록에 보일 작은 사진. 짧은 쪽이 300픽셀쯤인 JPEG.
     func tile(_ a: Asset) async -> Data {
-        guard let p = PhotoSource.find(a.id) else { return Data() }
-        return await PhotoSource.look(p, 300)?.jpegData(compressionQuality: 0.72) ?? Data()
+        let i = await withCheckedContinuation { (c: CheckedContinuation<UIImage?, Never>) in
+            Aside.photos.add {
+                guard let p = PhotoSource.find(a.id) else { return c.resume(returning: nil) }
+                PhotoSource.look(p, 300) { c.resume(returning: $0) }
+            }
+        }
+        return i?.jpegData(compressionQuality: 0.72) ?? Data()
     }
 
-    static func look(_ p: PHAsset, _ short: CGFloat) async -> UIImage? {
+    private static func look(_ p: PHAsset, _ short: CGFloat, _ then: @escaping (UIImage?) -> Void) {
         let o = PHImageRequestOptions()
         o.deliveryMode = .highQualityFormat
         o.resizeMode = .exact
@@ -122,13 +131,11 @@ final class PhotoSource: NSObject, Source, PHPhotoLibraryChangeObserver, @unchec
         let w = CGFloat(max(1, p.pixelWidth)), h = CGFloat(max(1, p.pixelHeight)), k = min(1, max(short / min(w, h), 40 / min(w, h)))
         let size = CGSize(width: min((w * k).rounded(.up), 1200), height: min((h * k).rounded(.up), 1200))
         final class Flag: @unchecked Sendable { var done = false }
-        return await withCheckedContinuation { c in
-            let f = Flag()
-            PHImageManager.default().requestImage(for: p, targetSize: size, contentMode: .aspectFit, options: o) { i, _ in
-                if f.done { return }
-                f.done = true
-                c.resume(returning: i.map(flat))
-            }
+        let f = Flag()
+        PHImageManager.default().requestImage(for: p, targetSize: size, contentMode: .aspectFit, options: o) { i, _ in
+            if f.done { return }
+            f.done = true
+            then(i.map(flat))
         }
     }
 
@@ -142,7 +149,7 @@ final class PhotoSource: NSObject, Source, PHPhotoLibraryChangeObserver, @unchec
 
     /// 찍은 곳의 시차. 사진 앱이 적어 둔 것이 있으면 그것을, 없으면 아이폰의 시간대를 쓴다.
     func zone(_ a: Asset) async -> Int {
-        if let p = PhotoSource.find(a.id), let z = PhotoSource.written(p) { return z }
+        if let z = await Aside.photos.get({ PhotoSource.find(a.id).flatMap(PhotoSource.written) }) { return z }
         return TimeZone.current.secondsFromGMT(for: Date(timeIntervalSince1970: Double(a.taken) / 1000))
     }
 
@@ -174,15 +181,17 @@ final class PhotoSource: NSObject, Source, PHPhotoLibraryChangeObserver, @unchec
             r.isFavorite = fav
             box.id = r.placeholderForCreatedAsset?.localIdentifier ?? ""
         }
-        return find(box.id)
+        return await Aside.photos.get { find(box.id) }
     }
 
     /// 아이폰에서 지운다. iOS 가 한 번 더 묻고, 지운 것은 아이폰의 '최근 삭제된 항목'에 30일 동안 있다.
     static func remove(_ ids: [String]) async throws {
-        let o = PHFetchOptions()
-        o.includeHiddenAssets = true
-        o.includeAllBurstAssets = true
-        let found = PHAsset.fetchAssets(withLocalIdentifiers: ids, options: o)
+        let found = await Aside.lists.get {
+            let o = PHFetchOptions()
+            o.includeHiddenAssets = true
+            o.includeAllBurstAssets = true
+            return PHAsset.fetchAssets(withLocalIdentifiers: ids, options: o)
+        }
         try await PHPhotoLibrary.shared().performChanges { PHAssetChangeRequest.deleteAssets(found) }
     }
 }

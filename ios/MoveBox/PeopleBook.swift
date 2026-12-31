@@ -55,8 +55,8 @@ final class People {
     func snapshot() async throws -> Snapshot {
         var s = Snapshot(device: device, at: Date().ms)
         let c = contacts, e = plans
-        if allowed[.cards] == true { s.cards = try await Task.detached { try Cards.all(c) }.value } // 읽지 못한 것을 '하나도 없다'고 적지 않는다
-        if allowed[.events] == true { s.events = await Task.detached { Plans.events(e) }.value }
+        if allowed[.cards] == true { s.cards = try await Aside.people.ask { try Cards.all(c) } } // 읽지 못한 것을 '하나도 없다'고 적지 않는다
+        if allowed[.events] == true { s.events = await Aside.people.get { Plans.events(e) } }
         if allowed[.chores] == true { s.chores = await Plans.chores(e) }
         counts = [.cards: s.cards.count, .events: s.events.count, .chores: s.chores.count]
         return s
@@ -109,9 +109,9 @@ final class People {
     func restore(cards: [Card], events: [Plan], chores: [Plan]) async throws -> Int {
         var n = 0
         let c = contacts, e = plans
-        if !cards.isEmpty { n += try await Task.detached { try Cards.write(c, cards) }.value }
-        if !events.isEmpty { n += try await Task.detached { try Plans.write(e, events, todo: false) }.value }
-        if !chores.isEmpty { n += try await Task.detached { try Plans.write(e, chores, todo: true) }.value }
+        if !cards.isEmpty { n += try await Aside.people.ask { try Cards.write(c, cards) } }
+        if !events.isEmpty { n += try await Aside.people.ask { try Plans.write(e, events, todo: false) } }
+        if !chores.isEmpty { n += try await Aside.people.ask { try Plans.write(e, chores, todo: true) } }
         return n
     }
 }
@@ -248,21 +248,22 @@ enum Plans {
     }
 
     static func chores(_ store: EKEventStore) async -> [Plan] {
-        let list = store.predicateForReminders(in: nil)
-        return await withCheckedContinuation { c in
-            store.fetchReminders(matching: list) { all in
-                c.resume(returning: (all ?? []).map { r in
-                    let due = date(r.dueDateComponents)
-                    var p = Plan(id: r.calendarItemExternalIdentifier ?? r.calendarItemIdentifier, title: r.title ?? "", box: r.calendar?.title ?? "", start: date(r.startDateComponents)?.ms, end: due?.ms)
-                    p.allDay = r.dueDateComponents.map { $0.hour == nil } ?? false
-                    p.zone = (r.timeZone ?? .current).identifier
-                    p.place = r.location ?? ""; p.note = r.notes ?? ""; p.link = r.url?.absoluteString ?? ""
-                    p.alarms = alarms(r, due); p.rules = (r.recurrenceRules ?? []).map(rule)
-                    p.done = r.isCompleted; p.doneAt = r.completionDate?.ms; p.weight = r.priority
-                    return p
-                }.sorted { $0.id < $1.id })
+        await withCheckedContinuation { c in
+            Aside.people.add {
+                store.fetchReminders(matching: store.predicateForReminders(in: nil)) { all in c.resume(returning: (all ?? []).map(chore).sorted { $0.id < $1.id }) }
             }
         }
+    }
+
+    private static func chore(_ r: EKReminder) -> Plan {
+        let due = date(r.dueDateComponents)
+        var p = Plan(id: r.calendarItemExternalIdentifier ?? r.calendarItemIdentifier, title: r.title ?? "", box: r.calendar?.title ?? "", start: date(r.startDateComponents)?.ms, end: due?.ms)
+        p.allDay = r.dueDateComponents.map { $0.hour == nil } ?? false
+        p.zone = (r.timeZone ?? .current).identifier
+        p.place = r.location ?? ""; p.note = r.notes ?? ""; p.link = r.url?.absoluteString ?? ""
+        p.alarms = alarms(r, due); p.rules = (r.recurrenceRules ?? []).map(rule)
+        p.done = r.isCompleted; p.doneAt = r.completionDate?.ms; p.weight = r.priority
+        return p
     }
 
     private static func box(_ store: EKEventStore, _ name: String, _ kind: EKEntityType) -> EKCalendar? {

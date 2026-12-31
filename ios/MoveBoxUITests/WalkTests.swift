@@ -15,7 +15,13 @@ final class WalkTests: XCTestCase {
     private func start(_ more: [String] = []) {
         app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(ko)", "-AppleLocale", "ko_KR"] + more
-        app.launch()
+        app.launch(); clear()
+    }
+
+    /// 붐비는 맥에서는 iOS 의 물음이 늦게 떠서 다음 화면이나 다음 시험까지 남는다. 남아 있으면 허용한다.
+    private func clear() {
+        var n = 0
+        while n < 3, spring.alerts.firstMatch.exists { n += 1; answer(["허용", "전체 접근 허용", "확인", "OK", "Allow"], 2); sleep(1) }
     }
 
     /// iOS 가 묻는 창이 뜨면 고른 단추를 누른다. 창은 홈 화면의 것일 때도 있고 앱 안에 뜰 때도 있다.
@@ -62,6 +68,7 @@ final class WalkTests: XCTestCase {
 
     /// 카메라로 QR 을 찍은 것처럼 연결 글을 연다. 앱은 먼저 물어야 한다.
     private func scan(_ link: String, _ button: String, _ shot: String = "", live: Bool = false) {
+        clear()
         if live { // 켜져 있는 앱에 그대로 건넨다. app.open 은 앱을 새로 켠 뒤에 건넨다
             XCUIDevice.shared.system.open(URL(string: link)!)
             let go = spring.alerts.buttons.matching(NSPredicate(format: "label == '열기' OR label == 'Open'")).firstMatch
@@ -97,7 +104,7 @@ final class WalkTests: XCTestCase {
         start(["-mbFresh", "YES"])
         wait(app.buttons["begin"], 40, "begin"); snap("01-처음")
         app.buttons["begin"].tap(); wait(app.buttons["addPC"]); snap("02-보관할 곳 더하기")
-        app.buttons["addPC"].tap(); answer(["허용", "확인", "OK", "Allow"]); sleep(1); snap("03-내 PC")
+        app.buttons["addPC"].tap(); answer(["허용", "확인", "OK", "Allow"], 20); sleep(1); snap("03-내 PC")
         scan(link, "취소", "03-다른 화면 위에서 묻기", live: true); sleep(1) // 다른 화면이 떠 있어도 그 위에 묻고, 보던 화면은 그대로 둔다
         back()
         wait(app.buttons["addHub"]); app.buttons["addHub"].tap(); wait(app.textFields["hubPath"]); app.textFields["hubPath"].tap(); app.textFields["hubPath"].typeText("hong/movebox"); snap("04-허깅페이스")

@@ -89,7 +89,7 @@ enum Handed {
         func real(_ x: URL) -> String { x.resolvingSymlinksInPath().path }
         let at = real(u)
         if at.hasPrefix(real(URL.documentsDirectory.appending(path: "Inbox")) + "/") || at.hasPrefix(real(FileManager.default.temporaryDirectory) + "/") { return u } // iOS 가 이미 베껴 준 것
-        return try await Task.detached {
+        return try await Aside.files.ask {
             let open = u.startAccessingSecurityScopedResource()
             defer { if open { u.stopAccessingSecurityScopedResource() } }
             let dir = FileManager.default.temporaryDirectory.appending(path: "in-" + Names.random(4)), to = dir.appending(path: u.lastPathComponent)
@@ -98,7 +98,7 @@ enum Handed {
             NSFileCoordinator().coordinate(readingItemAt: u, options: [], error: &first) { x in do { try FileManager.default.copyItem(at: x, to: to) } catch { second = error } }
             if let e = second ?? first { throw e }
             return to
-        }.value
+        }
     }
 }
 

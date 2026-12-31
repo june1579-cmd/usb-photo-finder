@@ -90,14 +90,34 @@ final class PhoneTests: XCTestCase {
         let p = try await place()
         guard PhotoSource.allowed == .authorized else { throw XCTSkip("사진 접근이 없음") }
         let r = try rig(p, asleep: true), all = Array(r.source.assets(hidden: true).filter { $0.kind != 1 }.prefix(8)).map { a in var b = a; b.name = "B" + a.name; return b } // 다른 이름으로 새로 보낸다
+        _ = try await r.source.resources(XCTUnwrap(all.first)) // 막 켠 가상 아이폰은 사진 앱의 첫 대답이 몇 분씩 늦기도 한다
         let began = Date()
         await r.keeper.look(all); await r.keeper.start()
-        let limit = Task { try await Task.sleep(for: .seconds(90)); await r.keeper.stop() }
+        let limit = Task { try await Task.sleep(for: .seconds(240)); await r.keeper.stop() }
         await r.keeper.finish(); limit.cancel()
         let s = await r.keeper.status
         print("[측정] 뒤에서 보관 \(s.kept)장 \(String(format: "%.1f", Date().timeIntervalSince(began)))초 문제 \(String(describing: s.trouble))")
         XCTAssertNil(s.trouble); XCTAssertEqual(s.kept, all.count)
         try await r.library.erase(all.compactMap { r.library.book.kept(r.library.id, $0.id)?.photo })
+    }
+
+    /// 사진 앱의 대답이 늦어도 앱의 다른 일은 멈추지 않고, '멈추기'도 바로 듣는다.
+    func testSlowPhotos() async throws {
+        let p = try await place()
+        guard PhotoSource.allowed == .authorized else { throw XCTSkip("사진 접근이 없음") }
+        let r = try rig(p), all = Array(r.source.assets(hidden: true).prefix(16)).map { a in var b = a; b.name = "C" + a.name; return b }, gate = DispatchSemaphore(value: 0)
+        for _ in 0..<3 { Aside.photos.add { gate.wait() } } // 사진 앱이 대답하지 않는 것과 같다
+        await r.keeper.set(lanes: 16); await r.keeper.look(all); await r.keeper.start()
+        let asks = all.map { a in Task.detached { try await r.source.resources(a).count } }
+        try await Task.sleep(for: .milliseconds(300))
+        let began = Date()
+        let n = await withTaskGroup(of: Int.self) { g in for i in 0..<64 { g.addTask { await Task.yield(); return i } }; return await g.reduce(0, +) }
+        XCTAssertEqual(n, 2016)
+        _ = try await r.store.info()
+        await r.keeper.stop(); await r.keeper.finish()
+        XCTAssertLessThan(Date().timeIntervalSince(began), 5, "사진 앱을 기다리느라 다른 일이 멈춤")
+        for _ in 0..<3 { gate.signal() }
+        for t in asks { let c = try await t.value; XCTAssertGreaterThan(c, 0) }
     }
 
     private func ctl(_ name: String, _ on: Bool) throws {

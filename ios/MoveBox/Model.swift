@@ -256,7 +256,10 @@ final class Model {
         Task.detached {
             var mine = Set<String>()
             for k in keepers { mine.formUnion(await k.files) }
-            for f in (try? FileManager.default.contentsOfDirectory(atPath: box.path)) ?? [] where !mine.contains(f) { try? FileManager.default.removeItem(at: box.appending(path: f)) }
+            let edge = Date().addingTimeInterval(-600) // 지금 꺼내고 있는 것은 아직 적혀 있지 않다
+            for f in (try? FileManager.default.contentsOfDirectory(at: box, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [] where !mine.contains(f.lastPathComponent) {
+                if let at = try? f.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate, at < edge { try? FileManager.default.removeItem(at: f) }
+            }
         }
     }
 
@@ -365,10 +368,10 @@ final class Model {
             rescan = false
             guard photos == .authorized || photos == .limited else { return }
             source.watch()
-            let src = source, hidden = prefs.hidden, all = await Task.detached(priority: .userInitiated) { src.assets(hidden: hidden) }.value
+            let src = source, hidden = prefs.hidden, all = await Aside.lists.get { src.assets(hidden: hidden) }
             assets = all
             looked = true
-            let groups = prefs.albums && !spots.isEmpty ? await Task.detached(priority: .utility) { src.albums() }.value : []
+            let groups = prefs.albums && !spots.isEmpty ? await Aside.lists.get { src.albums() } : []
             for s in spots {
                 let gifts = book.notes(s.id + "|gift|"), mine = all.filter { $0.kind == 1 ? s.place.videos : s.place.photos }
                 let want = gifts.isEmpty ? mine : mine.filter { gifts[$0.id] != String($0.mod) }
