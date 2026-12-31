@@ -99,11 +99,12 @@ type Query struct {
 
 // Page 는 목록의 한 토막이다.
 type Page struct {
-	V       int64          `json:"v"`     // 목록이 바뀌면 달라진다
-	Busy    bool           `json:"busy"`  // 드라이브를 살피는 중
-	Seen    int            `json:"seen"`  // 지금까지 살핀 파일
-	Total   int            `json:"total"` // 조건에 맞는 파일
-	Bytes   int64          `json:"bytes"`
+	V       int64          `json:"v"`      // 목록이 바뀌면 달라진다
+	Busy    bool           `json:"busy"`   // 드라이브를 살피는 중
+	Seen    int            `json:"seen"`   // 지금까지 살핀 파일
+	Total   int            `json:"total"`  // 조건에 맞는 파일
+	Bytes   int64          `json:"bytes"`  // 폴더별로 볼 때는 아래 폴더에 든 것까지
+	Own     int64          `json:"own"`    // 그 가운데 Total 에 드는 것만
 	Counts  map[string]int `json:"counts"` // 종류마다의 수. 종류 말고 다른 조건만 본다
 	Folders []Folder       `json:"folders"`
 	Items   []Item         `json:"items"`
@@ -140,6 +141,7 @@ type answer struct {
 	ids    []int32
 	dirs   []Folder
 	bytes  int64
+	own    int64
 	counts map[string]int
 }
 
@@ -312,7 +314,7 @@ func (s *Shelf) Ask(q Query) Page {
 	defer s.mu.Unlock()
 	s.look()
 	a := s.answer(q)
-	p := Page{V: s.v, Busy: s.busy && !s.ready, Seen: max(s.seen, len(s.list)), Total: len(a.ids), Bytes: a.bytes, Counts: a.counts, Gone: s.gone, Folders: []Folder{}, Items: []Item{}}
+	p := Page{V: s.v, Busy: s.busy && !s.ready, Seen: max(s.seen, len(s.list)), Total: len(a.ids), Bytes: a.bytes, Own: a.own, Counts: a.counts, Gone: s.gone, Folders: []Folder{}, Items: []Item{}}
 	from, most := max(0, q.From), min(max(1, q.Most), 2000)
 	if from == 0 {
 		p.Folders = append(p.Folders, a.dirs...)
@@ -377,6 +379,7 @@ func (s *Shelf) answer(q Query) answer {
 			f.At = max(f.At, l.at)
 			continue
 		}
+		a.own += l.size
 		a.ids = append(a.ids, int32(i))
 	}
 	s.order(a.ids, q)

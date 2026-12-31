@@ -174,21 +174,23 @@ struct DriveView: View {
     /// 폴더별로 볼 때 지금 어디인지. 누르면 그 폴더로 돌아간다.
     private var path: some View {
         let parts = dir.isEmpty ? [] : dir.split(separator: "/").map(String.init)
-        return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(0...parts.count, id: \.self) { i in
-                    if i > 0 { Image(systemName: "chevron.right").font(.caption2).foregroundStyle(theme.dim) }
-                    Button(i == 0 ? spot.place.name : parts[i - 1]) { dir = parts.prefix(i).joined(separator: "/") }.font(.subheadline.weight(i == parts.count ? .semibold : .regular)).foregroundStyle(i == parts.count ? theme.ink : theme.strong).disabled(i == parts.count)
-                }
-            }.padding(.horizontal, 14).padding(.bottom, 8)
-        }.defaultScrollAnchor(.trailing).accessibilityIdentifier("drivePath")
+        let row = HStack(spacing: 6) {
+            ForEach(0...parts.count, id: \.self) { i in
+                if i > 0 { Image(systemName: "chevron.right").font(.caption2).foregroundStyle(theme.dim) }
+                Button(i == 0 ? spot.place.name : parts[i - 1]) { dir = parts.prefix(i).joined(separator: "/") }.lineLimit(1).font(.subheadline.weight(i == parts.count ? .semibold : .regular)).foregroundStyle(i == parts.count ? theme.ink : theme.strong).disabled(i == parts.count)
+            }
+        }.padding(.horizontal, 14).padding(.bottom, 8)
+        return ViewThatFits(in: .horizontal) {
+            row
+            ScrollView(.horizontal, showsIndicators: false) { row }.defaultScrollAnchor(.trailing) // 길면 지금 있는 폴더가 보이는 끝에서 시작한다
+        }.frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier("drivePath")
     }
 
     @ViewBuilder private var files: some View {
         if let p = drive.page {
             if p.gone { note(t("PC에 드라이브가 없습니다", "The drive is not connected"), t("드라이브를 PC에 꽂으면 여기에 모든 파일이 나옵니다.", "Plug it into the PC and every file on it appears here.")) } else if p.total == 0, p.folders.isEmpty, !p.busy { note(said.isEmpty && kind.isEmpty && area.isEmpty ? t("파일이 없습니다", "No files") : t("조건에 맞는 파일이 없습니다", "Nothing matches"), "") } else {
                 HStack {
-                    Text(p.busy ? t("드라이브를 살피는 중, 지금까지 \(DriveView.count(p.seen))", "Looking through the drive, \(DriveView.count(p.seen)) so far") : DriveView.count(p.total) + ", " + Say.size(p.bytes)).monospacedDigit().accessibilityIdentifier("driveSum")
+                    Text(p.busy ? t("드라이브를 살피는 중, 지금까지 \(DriveView.count(p.seen))", "Looking through the drive, \(DriveView.count(p.seen)) so far") : DriveView.count(p.folders.reduce(p.total) { $0 + $1.c }) + ", " + Say.size(p.bytes)).monospacedDigit().accessibilityIdentifier("driveSum")
                     Spacer()
                     if !area.isEmpty { Text(DriveView.areas.first { $0.0 == area }?.1 ?? "") }
                 }.font(.caption).foregroundStyle(theme.dim).padding(.horizontal, 14).padding(.bottom, 6)

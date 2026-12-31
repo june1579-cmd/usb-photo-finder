@@ -54,7 +54,7 @@ const has = p => F.all ? !F.except.has(p) : F.picked.has(p);
 function pickFile(x, on) { const m = F.all ? F.except : F.picked; on !== F.all ? m.set(x.p, x.n) : m.delete(x.p); }
 function pickedNow() {
   const sum = m => [...m.values()].reduce((a, b) => a + b, 0);
-  return F.all ? { n: F.page.total - F.except.size, bytes: F.page.bytes - sum(F.except) } : { n: F.picked.size, bytes: sum(F.picked) };
+  return F.all ? { n: F.page.total - F.except.size, bytes: F.page.own - sum(F.except) } : { n: F.picked.size, bytes: sum(F.picked) };
 }
 
 // ---------------------------------------------------------------- 자리 잡기. 보이는 것만 그린다
@@ -204,7 +204,7 @@ function files() {
   $('fWhere').value = F.where; $('fSort').value = F.sort; $('fTree').checked = F.tree;
   put($('fUp'), L.fUps[F.sort][F.up ? 1 : 0]);
   for (const b of $('fLook').children) b.setAttribute('aria-pressed', b.dataset.look === F.look);
-  put($('fSum'), !d ? '' : p && p.busy ? L.fBusy(some(p.seen)) : p ? L.countSize(some(p.total), size(p.bytes)) : '');
+  put($('fSum'), !d ? '' : p && p.busy ? L.fBusy(some(p.seen)) : p ? L.countSize(some(p.folders.reduce((n, f) => n + f.c, p.total)), size(p.bytes)) : '');
   show($('fPath'), F.tree);
   const crumbs = F.tree ? document.documentElement.lang + '|' + (d ? d.root : '') + '|' + F.dir : '';
   if (F.tree && $('fPath').dataset.key !== crumbs) {

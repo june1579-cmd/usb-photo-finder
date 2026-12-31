@@ -85,7 +85,7 @@ module.exports = async (server, shots) => {
   await p.check('#fTree');
   check('폴더별로 본다', await until(async () => await p.locator('.f-folder').count() === 6), await p.locator('.f-folder').allInnerTexts().then(x => x.join()));
   await p.click('.f-folder:has-text("문서")');
-  check('폴더 안으로 들어간다', await until(async () => await total() === 4 && await p.locator('.f-folder').count() === 1), await text('fSum'));
+  check('폴더 안으로 들어간다', await until(async () => await total() === 8 && await p.locator('.f-folder').count() === 1), await text('fSum'));
   await snap('f3-폴더');
   await p.click('.f-folder:has-text("사업 계획")'); await until(async () => await total() === 4 && await p.locator('.f-folder').count() === 0);
   check('어디인지 보인다', (await p.locator('#fPath button').allInnerTexts()).join() === '내 외장하드 (D:),문서,사업 계획', (await p.locator('#fPath button').allInnerTexts()).join());

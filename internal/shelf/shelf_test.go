@@ -93,7 +93,7 @@ func TestShelf(t *testing.T) {
 	see(Query{Find: "맥에서"}, mac)
 	see(Query{Find: "MOV"}, "아이폰 사진/2026-12/20261201_090000_IMG_10.MOV")
 	p = see(Query{Tree: true, Sort: "name", Up: true}, "무브박스/", "아이폰 사진/", "자료/", "맨위.zip")
-	if p.Folders[2].Count != 4 || p.Folders[2].Size != 40+700+600+60 {
+	if p.Folders[2].Count != 4 || p.Folders[2].Size != 40+700+600+60 || p.Total != 1 || p.Own != 20 || p.Bytes != 300+9000+50+40+700+600+20+60 {
 		t.Error(p.Folders)
 	}
 	see(Query{Tree: true, Dir: "자료", Sort: "name", Up: true}, "자료/깊은/", "자료/노래.mp3", mac)
