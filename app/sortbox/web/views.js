@@ -231,7 +231,7 @@ Object.assign(Do, {
 const CUT = {
   exact: ['내용이 완전히 같은 파일', '날짜 폴더에 있는 쪽을 남기고 나머지를 미리 지울 것으로 표시해 두었습니다. 더 남기고 싶은 것을 누르면 몇 개든 남길 것이 됩니다.'],
   near: ['크기만 다른 같은 사진', '크기가 크고 촬영 정보가 많은 쪽을 미리 남길 것으로 골라 두었습니다. 더 남기고 싶은 사진을 누르면 몇 장이든 남길 것이 됩니다.'],
-  burst: ['연속 촬영', '30초 안에 찍은 거의 같은 사진을 묶었습니다. 남길 사진을 눌러 고르세요. 한 묶음에서 몇 장이든 고를 수 있습니다.'],
+  burst: ['연속 촬영', '30초 안에 찍은 거의 같은 사진을 묶고, 가장 선명한 사진을 미리 남길 것으로 골라 두었습니다. 더 남기고 싶은 사진을 누르면 몇 장이든 남길 것이 됩니다.'],
   dark: ['흐리거나 어두운 사진', '점수가 낮은 것부터 보여 드립니다. 일부러 흐리게 찍은 사진이나 밤 사진도 있을 수 있으니, 지울 것만 눌러서 표시해 주세요.'],
   big: ['1GB 넘는 영상', '지우기 아까운 영상은 컷박스로 보내 필요한 부분만 남기거나 용량을 줄일 수 있습니다.'],
   old: ['오래된 화면 캡처와 문서', '계약서나 보증서처럼 남겨야 하는 것도 있을 수 있으니, 지울 것만 눌러서 표시해 주세요.'],
@@ -319,8 +319,19 @@ Object.assign(Do, {
   rest: inTurn(async b => { await cutSend({ rest: 1, group: +b.closest('.group').dataset.g }); }),
   unrest: inTurn(async b => { await cutSend({ clear: 'del', group: +b.closest('.group').dataset.g }); }),
   restAll: inTurn(async () => {
-    const k = Views.cut.kind, r = await cutSend({ rest: 1 });
-    toast(r.n ? `${n0(r.used)}묶음에서 ${unit(k, r.n)}${k === 'burst' ? '을' : '를'} 지울 것으로 표시했습니다${r.far ? `. 그중 ${n0(r.far)}개는 다른 드라이브에 있어 백업일 수 있습니다` : ''}${r.left ? `. 남길 것을 고르지 않은 ${n0(r.left)}묶음은 그대로입니다` : ''}` : r.left === Views.cut.d.total ? '먼저 남길 사진을 눌러 주세요. 한 묶음에서 몇 장이든 고를 수 있습니다' : `남길 것을 고른 묶음은 이미 모두 표시되어 있습니다${r.left ? `. ${n0(r.left)}묶음은 아직 고르지 않았습니다` : ''}`);
+    const k = Views.cut.kind, it = k === 'exact' ? '것' : '사진', to = k === 'burst' ? '을' : '를', d = await post('mark', { kind: k, rest: 1, dry: 1 });
+    let mine = false;
+    if (d.auto[1]) {                                                          // 직접 보지 않은 묶음까지 표시하게 되면 몇 묶음인지 먼저 보여 준다
+      const r = await ask({
+        title: '남길 것 이외 모두 지울 것으로 표시', ok: `모두 표시 · ${unit(k, d.n)}`, cancel: '닫기', more: d.mine[1] ? `<button class="quiet" value="mine">직접 고른 묶음만 · ${unit(k, d.mine[1])}</button>` : '',
+        body: (d.mine[1] ? `<table><tbody><tr><td><b>남길 것을 직접 고른 묶음</b></td><td class="num" style="width:112px">${n0(d.mine[0])}묶음</td><td class="num" style="width:112px">${unit(k, d.mine[1])}</td></tr><tr><td><b>추천한 ${it}만 골라져 있는 묶음</b></td><td class="num" style="width:112px">${n0(d.auto[0])}묶음</td><td class="num" style="width:112px">${unit(k, d.auto[1])}</td></tr></tbody></table>` : `<p>추천한 ${it}만 골라져 있는 <b>${n0(d.auto[0])}묶음</b>에서 나머지 <b>${unit(k, d.auto[1])}</b>${to} 표시합니다.</p>`)
+          + (d.far ? `<p class="warn">그중 ${n0(d.far)}개는 남길 것과 다른 드라이브에 있어 백업일 수 있습니다.</p>` : '') + '<p class="dim">표시만 하고 지우지 않습니다. [표시 풀기]로 되돌릴 수 있습니다.</p>',
+      });
+      if (!r) return;
+      mine = r.value === 'mine';
+    }
+    const r = await cutSend({ rest: 1, mine });
+    toast(r.n ? `${n0(r.used)}묶음에서 ${unit(k, r.n)}${to} 지울 것으로 표시했습니다${mine ? `. 추천한 ${it}만 골라져 있는 ${n0(d.auto[0])}묶음은 그대로입니다` : ''}${r.left ? `. 남길 것이 없는 ${n0(r.left)}묶음은 그대로입니다` : ''}` : r.left === Views.cut.d.total ? '먼저 남길 사진을 눌러 주세요. 한 묶음에서 몇 장이든 고를 수 있습니다' : `남길 것 이외는 이미 모두 표시되어 있습니다${r.left ? `. 남길 것이 없는 ${n0(r.left)}묶음은 그대로입니다` : ''}`);
   }),
   cutFree: b => menu(b, [['지울 것 표시만 모두 풀기', tryDo(async () => { const r = await cutSend({ clear: 'del' }); toast(r.n ? `${n0(r.n)}개의 표시를 풀었습니다. 남길 것은 그대로입니다` : '풀 표시가 없습니다'); })], ['처음 상태로 되돌리기', tryDo(async () => { await cutSend({ clear: 'all' }); toast('고르기 전으로 되돌렸습니다'); })]]),
   cutMore: b => { const all = on => tryDo(async () => { App.marks((await post('mark', { every: 1, on, kind: Views.cut.kind })).marks); await Views.cut.sync(); }); menu(b, [['모두 지울 것으로 표시', all(true)], ['표시 모두 풀기', all(false)]]); },

@@ -407,6 +407,7 @@ class App:
         kind, every, on      묶음이 없는 종류를 모두 표시하거나 푼다
         kind, set            묶음에서 한 장씩 정한다: [[번호, 'keep' 남길 것 | 'del' 지울 것 | '' 아직 안 정함], …]
         kind, rest[, group]  남길 것 이외 모두 지울 것으로 표시한다. 남길 것이 없는 묶음은 그대로 둔다
+              [, mine, dry]  mine 이면 사람이 남길 것을 직접 고른 묶음만, dry 면 세어 보기만 한다
         kind, clear[, group] 'del' 이면 지울 것 표시만 풀고, 'all' 이면 처음 상태로 되돌린다
         """
         b, kind = self.brain, a.get("kind", "")
@@ -416,19 +417,26 @@ class App:
         todo: dict[int, str] = {}
         out: dict = {}
         if a.get("rest"):
-            left = used = far = 0
+            left = far = 0
+            count = {"mine": [0, 0], "auto": [0, 0]}         # 직접 고른 묶음, 추천한 것만 골라져 있는 묶음: [묶음, 파일]
             for g in gs:
                 keep = b.chosen(kind, g)
+                more = [f for f in g if f.id not in keep and b.state(f.id) != "del"]
                 if not keep:
                     left += 1
                     continue
-                more = [f for f in g if f.id not in keep and b.state(f.id) != "del"]
+                who = "mine" if any(f.id in b.picks[kind] for f in g) else "auto"
+                if not more or (who == "auto" and a.get("mine")):
+                    continue
+                count[who][0] += 1
+                count[who][1] += len(more)
                 todo.update((f.id, "del") for f in more)
-                used += bool(more)
                 if kind == "exact":                          # 남길 것과 다른 드라이브에 있는 것은 백업일 수 있어 알려 준다
                     at = {f.vol for f in g if f.id in keep}
                     far += sum(f.vol not in at for f in more)
-            out = {"n": len(todo), "used": used, "left": left, "far": far}
+            out = {"n": len(todo), "used": count["mine"][0] + count["auto"][0], "left": left, "far": far, **count}
+            if a.get("dry"):
+                return out
         elif a.get("clear"):
             todo = {f.id: "" for g in gs for f in g if a["clear"] == "all" or b.state(f.id) == "del"}
             out = {"n": len(todo)}
@@ -445,7 +453,7 @@ class App:
                     if not other:
                         raise Bad("적어도 하나는 남겨야 합니다")
                     todo[other.id], swapped = "keep", other.id
-        self._write(kind, todo, {g[0].id for g in gs} if kind in ("exact", "near") else set(), a.get("clear") == "all")
+        self._write(kind, todo, {g[0].id for g in gs}, a.get("clear") == "all")
         seen = [g for g in gs if any(f.id in todo for f in g)]
         if len(seen) <= 40:
             out["states"] = [x for g in seen for x in self.states(kind, g)] if seen else [[i, b.state(i)] for i in todo]

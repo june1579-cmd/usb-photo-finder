@@ -432,9 +432,9 @@ class Brain:
         return "" if s == "off" else s or ("del" if f_id in self._auto else "")
 
     def chosen(self, kind: str, g: list[F]) -> set[int]:
-        """묶음에서 남길 것들. 같은 사진이면 첫 번째를 미리 골라 두고, 연속 촬영은 서로 다른 사진이라 사람이 고른 것만 친다."""
+        """묶음에서 남길 것들. 추천하는 첫 번째는 미리 골라 두고, 사람이 몇 개든 더하거나 푼다."""
         p = self.picks[kind]
-        return {f.id for k, f in enumerate(g) if p.get(f.id, k == 0 and kind != "burst") and self.state(f.id) != "del"}
+        return {f.id for k, f in enumerate(g) if p.get(f.id, k == 0) and self.state(f.id) != "del"}
 
     def _light(self):
         """빨리 끝나는 후보들: 연속 촬영을 뺀 나머지"""

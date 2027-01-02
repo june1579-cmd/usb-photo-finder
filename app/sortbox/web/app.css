@@ -236,7 +236,8 @@ td > input[type="checkbox"] { display: block; }
 .card.keep .shot { box-shadow: 0 0 0 3px var(--drive); }
 .card.del .shot { box-shadow: 0 0 0 3px var(--phone); }
 .group .card:not(.keep, .del) .shot:hover { box-shadow: 0 0 0 3px color-mix(in srgb, var(--drive) 45%, transparent); }
-.group .card.keep .chip, .group .card.del .chip { display: none; }
+.card.keep .chip { background: var(--drive-strong); color: var(--page); }
+.group .card.del .shot > .chip { background: var(--shade); color: #fff; }
 .pick { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
 .pick button { min-height: 34px; padding: 4px 2px; text-align: center; font-size: 14px; font-weight: 600; color: var(--dim); white-space: nowrap; }
 .pick button + button { border-left: 1px solid var(--line); }
@@ -290,6 +291,7 @@ td > input[type="checkbox"] { display: block; }
 .strip .del { border-color: #f0a43a; }
 .strip .now, .strip button:hover { opacity: 1; outline: 2px solid #fff; outline-offset: 1px; }
 .pair .good .chip { background: #2fbcac; color: #04282b; font-size: 15px; } .pair .poor .chip { background: #f0a43a; color: #2c1a00; font-size: 15px; }
+.pair figure .chip.best { background: none; color: #fff; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .55); }
 #view footer { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; padding: 14px 28px 18px; border-top: 1px solid rgba(255, 255, 255, .16); }
 .keyb { flex: 1 1 auto; max-width: 330px; min-height: 54px; display: inline-flex; align-items: center; justify-content: center; gap: 10px; padding: 8px 14px; border: 1.5px solid #5d8f90; border-radius: 8px; font-size: 16px; font-weight: 700; white-space: nowrap; }
 .keyb.go { background: #f0a43a; color: #2c1a00; border-color: #f0a43a; }
