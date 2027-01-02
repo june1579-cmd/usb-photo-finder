@@ -297,6 +297,13 @@ def run(s: Screen):
     s.tap("#menu button >> nth=1", 700)
 
     print("제거: 나머지")
+    s.go("cut/near")
+    ok("똑같은 파일에서 남긴 쪽이 여기에도 남길 것으로 나온다", keep.count() == 1 and keep.locator(".txt b").inner_text() == "IMG_2231 (1).HEIC", keep.locator(".txt b").all_inner_texts())
+    keep.locator(".shot").click()
+    s.wait(400)
+    ok("미리 골라 둔 것을 누르면 풀리기만 한다", (keep.count(), dele.count(), marks()) == (0, 0, 3), [keep.count(), dele.count(), marks()])
+    cards.nth(0).locator(".shot").click()
+    s.wait(400)
     for k in ("near", "dark", "big", "old"):
         s.go("cut/" + k)
         s.shot("제거_" + k)

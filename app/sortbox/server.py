@@ -109,7 +109,8 @@ class App:
     def marked(self) -> dict:
         b = self.brain
         fs = [b.by[i] for i in {*b._auto, *b.marks} if i in b.by and b.state(i) == "del"]
-        return {"n": len(fs), "size": sum(f.bytes for f in fs), "nobin": sum(1 for f in fs if (v := vols.by_id(f.vol)) and v.kind in vols.SKIP_BIN)}
+        skip = {v.id for v in vols.volumes() if v.kind in vols.SKIP_BIN}
+        return {"n": len(fs), "size": sum(f.bytes for f in fs), "nobin": sum(f.vol in skip for f in fs)}
 
     def get_state(self, q):
         self.ping = time.time()
@@ -382,7 +383,7 @@ class App:
         items = []
         for f in g:
             c = self.card(f)
-            c.update(keep=f.id in keep, best=f is g[0], pre=f.id in b._auto)
+            c.update(keep=f.id in keep, best=f is g[0], pre=kind == "exact" and f.id in b._auto)
             if kind == "burst":
                 p = round((f.sharp or 0) / top * 100)
                 c.update(title=ko_time(f.taken, True), sharp=p, line="가장 선명합니다" if f is g[0] else "흔들렸습니다" if p < 35 else "")
@@ -460,7 +461,7 @@ class App:
         marks, picks, none, dele = [], [], [], []
         for i, s in todo.items():
             was, auto = b.state(i), i in b._auto
-            m = None if fresh else "del" if s == "del" and not auto else "off" if s != "del" and auto else None
+            m = None if fresh and kind == "exact" else "del" if s == "del" and not auto else "off" if s != "del" and auto else None      # 미리 한 표시를 되살리는 것은 똑같은 파일에서만
             b.marks.pop(i, None) if m is None else b.marks.__setitem__(i, m)
             if m:
                 marks.append((i, m, now))

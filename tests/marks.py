@@ -113,6 +113,9 @@ c.post_mark({"kind": "exact", "set": [[2, "keep"], [1, "del"]]})
 ok("똑같은 파일에서 다른 것을 남기면 다른 종류에도 그것이 나온다", [f.id for f in c.brain.groups("near")[0]] == [2, 40, 41] and look(c, "near")[0] == ([2], []) and [f.id for f in c.brain.groups("burst")[0]] == [2, 50], look(c, "near"))
 c.post_mark({"kind": "near", "rest": 1})
 ok("그때도 남길 것 이외만 표시한다", look(c, "near")[0] == ([2], [40, 41]) and look(c, "exact")[0] == ([2], [1, 3]), [look(c, "near"), look(c, "exact")])
+for k in ("near", "burst"):
+    c.post_mark({"kind": k, "clear": "all"})
+ok("다른 종류에서 처음 상태로 되돌려도 똑같은 파일에서 남긴 것은 남는다", look(c, "near")[0] == ([2], []) and look(c, "exact")[0] == ([2], [1, 3]), [look(c, "near"), look(c, "exact")])
 
 print("적어 둔 것과 풀기")
 was = {k: look(a, k) for k in SETS}
