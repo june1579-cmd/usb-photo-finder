@@ -54,6 +54,9 @@ def in_month_dir(rel_dir: str, t: int) -> bool:
     return bool(m) and any((d.year, d.month) == m[:2] for d in (ymd(t), ymd(t - 86400), ymd(t + 86400)))
 
 
+PAIRED = ("exact", "near", "burst")      # 묶음으로 보여 주는 지울 후보
+
+
 class Brain:
     PARTS = ("base", "sort", "exact", "keep", "cats", "people", "near")          # 첫 화면에 보이는 것부터, 오래 걸리는 것은 뒤로
 
@@ -70,6 +73,9 @@ class Brain:
         self.wake = threading.Event()
         self.busy = False                 # 분석이 도는 동안에는 무거운 셈을 드물게 한다
         self.marks: dict[int, str] = dict(db.q("SELECT file_id, state FROM marks"))
+        self.picks: dict[str, dict[int, int]] = {k: {} for k in PAIRED}
+        for k, i, yes in db.q("SELECT kind, file_id, yes FROM picks"):
+            self.picks.setdefault(k, {})[i] = yes
         self.sort: dict = {"items": [], "doubt": [], "dirs": [], "months": []}
         self.exact: list[list[F]] = []
         self.near: list[list[F]] = []
@@ -423,7 +429,12 @@ class Brain:
     def state(self, f_id: int) -> str:
         """'del' 이면 지울 것으로 표시됨"""
         s = self.marks.get(f_id)
-        return s if s else "del" if f_id in self._auto else ""
+        return "" if s == "off" else s or ("del" if f_id in self._auto else "")
+
+    def chosen(self, kind: str, g: list[F]) -> set[int]:
+        """묶음에서 남길 것들. 같은 사진이면 첫 번째를 미리 골라 두고, 연속 촬영은 서로 다른 사진이라 사람이 고른 것만 친다."""
+        p = self.picks[kind]
+        return {f.id for k, f in enumerate(g) if p.get(f.id, k == 0 and kind != "burst") and self.state(f.id) != "del"}
 
     def _light(self):
         """빨리 끝나는 후보들: 연속 촬영을 뺀 나머지"""
@@ -533,9 +544,18 @@ class Brain:
             out.append(cur)
         self.bursts = [sorted(v, key=lambda f: (-(f.sharp or 0), f.taken)) for v in reversed(out)]
 
+    def groups(self, kind: str) -> list[list[F]]:
+        """묶음들. 묶음마다 첫 번째가 추천하는 것이다."""
+        if kind == "exact":
+            return self.exact
+        out = self.near if kind == "near" else self.bursts
+        # 똑같은 파일 가운데 하나만 여기에 나온다. 그것을 지울 것으로 정하고 다른 것을 남겼으면, 남긴 것이 대신 나온다
+        swap = {g[0].id: f for g in self.exact if self.state(g[0].id) == "del" and (f := next((f for f in g if self.state(f.id) != "del"), None))}
+        return [[swap.get(f.id, f) for f in g] for g in out] if swap else out
+
     def candidates(self) -> dict[str, list]:
-        """종류 → 후보. 묶음이 있는 종류는 [남길 것, 후보, …] 들, 아니면 파일들"""
-        return {"exact": self.exact, "near": self.near, "burst": self.bursts, "dark": self.singles("dark"), "big": self.singles("big"), "old": self.singles("old")}
+        """종류 → 후보. 묶음이 있는 종류는 묶음들, 아니면 파일들"""
+        return {k: self.groups(k) if k in PAIRED else self.singles(k) for k in (*PAIRED, "dark", "big", "old")}
 
     # ------------------------------------------------------------ 상황
     def _cats(self):

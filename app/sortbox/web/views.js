@@ -229,67 +229,102 @@ Object.assign(Do, {
 
 // ---------------------------------------------------------------- 제거
 const CUT = {
-  exact: ['내용이 완전히 같은 파일', '이름이 달라도 내용이 처음부터 끝까지 같은 파일입니다. 날짜 폴더에 있는 쪽을 남기고 나머지를 미리 체크해 두었습니다.'],
-  near: ['크기만 다른 같은 사진', '크기가 크고 촬영 정보가 많은 쪽을 남길 것으로 추천합니다. 사진을 누르면 지울 것으로 표시하거나 풉니다.'],
-  burst: ['연속 촬영', '30초 안에 찍은 거의 같은 사진을 묶고, 가장 선명한 한 장을 추천합니다. 나머지는 직접 고르시면 됩니다.'],
+  exact: ['내용이 완전히 같은 파일', '날짜 폴더에 있는 쪽을 남기고 나머지를 미리 지울 것으로 표시해 두었습니다. 더 남기고 싶은 것을 누르면 몇 개든 남길 것이 됩니다.'],
+  near: ['크기만 다른 같은 사진', '크기가 크고 촬영 정보가 많은 쪽을 미리 남길 것으로 골라 두었습니다. 더 남기고 싶은 사진을 누르면 몇 장이든 남길 것이 됩니다.'],
+  burst: ['연속 촬영', '30초 안에 찍은 거의 같은 사진을 묶었습니다. 남길 사진을 눌러 고르세요. 한 묶음에서 몇 장이든 고를 수 있습니다.'],
   dark: ['흐리거나 어두운 사진', '점수가 낮은 것부터 보여 드립니다. 일부러 흐리게 찍은 사진이나 밤 사진일 수 있어 체크해 두지 않았습니다.'],
   big: ['1GB 넘는 영상', '지우기 아까운 영상은 컷박스로 보내 필요한 부분만 남기거나 용량을 줄일 수 있습니다.'],
   old: ['오래된 화면 캡처와 문서', '계약서나 보증서처럼 남겨야 하는 것이 있을 수 있어 체크해 두지 않았습니다.'],
 };
+const paired = k => k === 'exact' || k === 'near' || k === 'burst', unit = (k, n) => n0(n) + (k === 'burst' ? '장' : '개');
 Views.cut = {
-  parts: ['base', 'exact', 'near', 'cats'], order: 'size',
+  parts: ['base', 'exact', 'near', 'cats'], order: 'size', used: 0,
+  dirty() { return Date.now() - this.used < 12000; },                  // 고르고 있는 동안에는 저절로 다시 그리지 않는다. 사진이 움직이면 엉뚱한 것을 누르게 된다
   async show(el, arg) {
-    const kind = this.kind = CUT[arg] ? arg : this.kind || 'exact', d = this.d = await get('cut', { kind, order: this.order });
+    const kind = CUT[arg] ? arg : this.kind || 'exact', same = kind === this.kind && !!$('#list', el);
+    const d = this.d = await get('cut', { kind, order: this.order, n: Math.max(30, same ? this.n : 0) });
+    this.kind = kind;
     tools('');
-    const paired = 'exact near burst'.includes(kind), me = d.kinds.find(k => k.key === kind), t = CUT[kind];
-    const acts = me.n ? (paired ? `<button class="soft" data-go="review/${kind}">한 장씩 크게 보기</button>` : kind === 'big' ? `<div class="seg" role="group" aria-label="순서">${[['size', '큰 순서'], ['long', '긴 순서'], ['date', '오래된 순서']].map(([k, n]) => `<button data-do="order" data-v="${k}" aria-pressed="${this.order === k}">${n}</button>`).join('')}</div>` : kind === 'old' ? `<select id="years" aria-label="얼마나 오래된 것">${[1, 2, 3, 5].map(y => `<option value="${y}"${d.years === y ? ' selected' : ''}>${y}년 넘은 것</option>`).join('')}</select>` : '') + `<button class="soft ink" data-do="cutMore">모두 표시하거나 풀기</button>` : '';
+    const two = paired(kind), me = d.kinds.find(k => k.key === kind), t = CUT[kind];
+    const acts = !me.n ? '' : two ? `<button class="soft" data-go="review/${kind}">한 장씩 크게 보기</button><button class="soft ink" data-do="cutFree">표시 풀기</button>`
+      : (kind === 'big' ? `<div class="seg" role="group" aria-label="순서">${[['size', '큰 순서'], ['long', '긴 순서'], ['date', '오래된 순서']].map(([k, n]) => `<button data-do="order" data-v="${k}" aria-pressed="${this.order === k}">${n}</button>`).join('')}</div>` : kind === 'old' ? `<select id="years" aria-label="얼마나 오래된 것">${[1, 2, 3, 5].map(y => `<option value="${y}"${d.years === y ? ' selected' : ''}>${y}년 넘은 것</option>`).join('')}</select>` : '') + '<button class="soft ink" data-do="cutMore">모두 표시하거나 풀기</button>';
     const wait = !me.n && (working() || App.s.scan.phase) && kind !== 'big';
-    el.innerHTML = `<div class="cut"><nav class="kinds" aria-label="지울 후보 종류">${d.kinds.map(k => `<button data-go="cut/${k.key}"${k.key === kind ? ' aria-current="true"' : ''}><span><b>${k.name}</b><small>${sz(k.size)}${k.pre && k.n ? ' · 미리 체크됨' : ''}</small></span><strong>${n0(k.n)}</strong></button>`).join('')}</nav>
+    el.innerHTML = `<div class="cut"><nav class="kinds" aria-label="지울 후보 종류">${d.kinds.map(k => `<button data-go="cut/${k.key}"${k.key === kind ? ' aria-current="true"' : ''}><span><b>${k.name}</b><small>${sz(k.size)}${k.pre && k.n ? ' · 미리 표시됨' : ''}</small></span><strong>${n0(k.n)}</strong></button>`).join('')}</nav>
       <section style="min-width:0"><div class="lead" style="margin-bottom:18px"><div><h1>${t[0]} ${n0(me.n)}개</h1><p>${me.n ? t[1] : wait ? '아직 살펴보는 중입니다. 찾는 대로 여기에 나타납니다.' : '찾은 것이 없습니다.'}</p></div><div class="acts">${acts}</div></div>
-      <div id="list">${paired ? '' : kind === 'big' && me.n ? '<table><thead><tr><th style="width:46%">영상</th><th style="width:26%">용량</th><th class="num" style="width:28%">할 일</th></tr></thead><tbody id="rows"></tbody></table>' : me.n ? '<div class="cards" id="rows"></div>' : ''}</div><div id="edge" style="height:1px"></div></section></div>`;
+      <div id="list">${two ? '' : kind === 'big' && me.n ? '<table><thead><tr><th style="width:46%">영상</th><th style="width:26%">용량</th><th class="num" style="width:28%">할 일</th></tr></thead><tbody id="rows"></tbody></table>' : me.n ? '<div class="cards" id="rows"></div>' : ''}</div><div id="edge" style="height:1px"></div></section></div>`;
     this.n = 0; this.add(d);
     this.eye = new IntersectionObserver(async e => { if (e[0].isIntersecting && !this.wait && this.n < this.d.total) { this.wait = true; try { this.add(await get('cut', { kind, order: this.order, from: this.n })); } finally { this.wait = false; } } }, { root: main(), rootMargin: '900px' });
     this.eye.observe($('#edge'));
     this.bar();
   },
   add(d) {
-    const g = d.groups || d.rows;
+    const g = d.groups || d.rows, list = $('#list');
     this.n += g.length;
-    if (d.groups) $('#list').insertAdjacentHTML('beforeend', g.map(x => this.group(x)).join(''));
+    if (d.groups) { const k = list.children.length; list.insertAdjacentHTML('beforeend', g.map(x => this.group(x)).join('')); [...list.children].slice(k).forEach(nextStep); }
     else $('#rows')?.insertAdjacentHTML('beforeend', g.map(x => this.kind === 'big' ? this.video(x) : this.single(x)).join(''));
   },
   group(g) {
-    return `<div class="group" data-g="${g.key}"><div><h3>${g.title}</h3><span class="dim small">${g.note}</span><button class="soft" data-do="rest" data-g="${g.key}">나머지는 지울 것으로</button></div><div class="cards${this.kind === 'burst' ? ' little' : ''}">${g.items.map(x => this.card(x)).join('')}</div></div>`;
+    return `<div class="group" data-g="${g.key}"><div><h3>${g.title}</h3><span class="dim small">${g.note}</span><span class="act"></span></div><div class="cards${this.kind === 'burst' ? ' little' : ''}">${g.items.map(x => this.choice(x)).join('')}</div></div>`;
   },
-  card(x) {
-    const tag = x.del ? '지울 것' : x.keep ? '남길 것' : '후보';
-    const txt = x.sharp !== undefined ? `<b>${x.title}</b><span class="sharp">선명도 ${x.sharp}<span><i class="${x.sharp < 60 ? 'low' : ''}" style="width:${x.sharp}%"></i></span></span>${x.line}` : `<button data-do="see" data-id="${x.id}"><b>${esc(x.name)}</b></button>${x.line || [x.dim, x.size, x.date].filter(Boolean).join(' · ')}<br>${x.drive !== 'D:' || this.kind === 'exact' ? x.drive + '\\' : ''}${esc(x.dir)}`;
-    return `<div class="card ${x.del ? 'del' : x.keep ? 'keep' : ''}" data-id="${x.id}"><button class="shot" data-do="mark" data-id="${x.id}" aria-pressed="${x.del}">${pic(x.id, x.name, x.line?.includes('화면 캡처') ? 'whole' : '')}<span class="chip">${tag}</span><span class="dot">${TICK}</span></button><span class="txt">${txt}</span></div>`;
+  // 묶음 안의 사진: 누르면 남길 것이 되고, 아래 단추로 지울 것으로도 정한다
+  choice(x) {
+    const name = `<button data-do="see" data-id="${x.id}" data-k="${+x.video}"><b>${x.title || esc(x.name)}</b></button>`;
+    const txt = x.sharp !== undefined ? `${name}<span class="sharp">선명도 ${x.sharp}<span><i class="${x.sharp < 60 ? 'low' : ''}" style="width:${x.sharp}%"></i></span></span>${x.line}` : `${name}${x.line}<br>${x.drive !== 'D:' || this.kind === 'exact' ? x.drive + '\\' : ''}${esc(x.dir)}`;
+    return `<div class="card ${x.keep ? 'keep' : x.del ? 'del' : ''}" data-id="${x.id}" data-was="${x.pre ? 'del' : ''}"><button class="shot" data-do="pick" aria-pressed="${x.keep}" aria-label="남길 것으로 고르기: ${esc(x.name)}">${pic(x.id, x.name, x.line?.includes('화면 캡처') ? 'whole' : '')}${x.best ? '<span class="chip">추천</span>' : ''}</button><span class="pick" role="group" aria-label="${esc(x.name)}"><button data-do="pick" data-v="keep" aria-pressed="${x.keep}">남길 것</button><button data-do="pick" data-v="del" aria-pressed="${x.del}">지울 것</button></span><span class="txt">${txt}</span></div>`;
   },
-  single(x) { return this.card({ ...x, line: [x.tag, x.date, x.size].filter(Boolean).join(' · ') }); },
+  // 묶음이 없는 사진: 누르면 지울 것으로 표시하거나 푼다
+  single(x) {
+    return `<div class="card ${x.del ? 'del' : ''}" data-id="${x.id}"><button class="shot" data-do="mark" data-id="${x.id}" aria-pressed="${x.del}">${pic(x.id, x.name)}<span class="chip">${x.del ? '지울 것' : '후보'}</span><span class="dot">${TICK}</span></button><span class="txt"><button data-do="see" data-id="${x.id}" data-k="0"><b>${esc(x.name)}</b></button>${[x.tag, x.date, x.size].filter(Boolean).join(' · ')}<br>${x.drive !== 'D:' ? x.drive + '\\' : ''}${esc(x.dir)}</span></div>`;
+  },
   video(x) {
-    return `<tr class="card-row" data-id="${x.id}"><td><div class="file"><button class="pic wide" data-do="see" data-id="${x.id}" aria-label="보기">${pic(x.id, x.name)}${x.len ? `<span class="chip">${x.len}</span>` : ''}</button><span><b>${esc(x.name)}</b><small>${[x.date, x.place].filter(Boolean).join(' · ')}</small><small>${x.drive}\\${esc(x.dir)}</small></span></div></td><td style="padding-right:20px"><div class="bar"><i style="width:${x.part}%"></i><b>${x.size}</b></div></td><td><div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end"><button class="soft" data-do="cutbox" data-id="${x.id}">컷박스로 열기</button><button class="soft ink" data-do="mark" data-id="${x.id}" aria-pressed="${x.del}">${x.del ? '표시 풀기' : '지울 것으로'}</button></div></td></tr>`;
+    return `<tr class="card-row" data-id="${x.id}"><td><div class="file"><button class="pic wide" data-do="see" data-id="${x.id}" data-k="1" aria-label="보기">${pic(x.id, x.name)}${x.len ? `<span class="chip">${x.len}</span>` : ''}</button><span><b>${esc(x.name)}</b><small>${[x.date, x.place].filter(Boolean).join(' · ')}</small><small>${x.drive}\\${esc(x.dir)}</small></span></div></td><td style="padding-right:20px"><div class="bar"><i style="width:${x.part}%"></i><b>${x.size}</b></div></td><td><div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end"><button class="soft" data-do="cutbox" data-id="${x.id}">컷박스로 열기</button><button class="soft ink" data-do="mark" data-id="${x.id}" aria-pressed="${x.del}">${x.del ? '표시 풀기' : '지울 것으로'}</button></div></td></tr>`;
   },
+  // 정한 것을 이미 그려 둔 화면에 옮긴다. states 는 [[번호, 'keep' | 'del' | ''], …]
+  paint(states) {
+    const at = new Map($$('#list [data-id].card, #list tr[data-id]').map(c => [+c.dataset.id, c])), gs = new Set();
+    for (const [i, s] of states) {
+      const c = at.get(+i), on = s === 'del'; if (!c) continue;
+      if (c.tagName === 'TR') { const b = $('[data-do=mark]', c); b.setAttribute('aria-pressed', on); b.textContent = on ? '표시 풀기' : '지울 것으로'; continue; }
+      c.classList.toggle('keep', s === 'keep'); c.classList.toggle('del', on);
+      const g = c.closest('.group'), shot = $('.shot', c);
+      shot.setAttribute('aria-pressed', g ? s === 'keep' : on);
+      if (g) { $$('.pick button', c).forEach(b => b.setAttribute('aria-pressed', b.dataset.v === s)); gs.add(g); } else $('.chip', shot).textContent = on ? '지울 것' : '후보';
+    }
+    gs.forEach(nextStep);
+  },
+  async sync() { const d = await get('cut', { kind: this.kind, order: this.order, n: Math.max(30, this.n) }); this.paint((d.groups ? d.groups.flatMap(g => g.items) : d.rows).map(x => [x.id, x.keep ? 'keep' : x.del ? 'del' : ''])); },
   bar() {
-    const m = App.s.marks;
-    foot(`<p><b>지울 것 ${n0(m.n)}개 · ${sz(m.size)}</b>이 프로그램은 파일을 지우지 않습니다. 탐색기에서 직접 지우시면 됩니다.${m.nobin ? ` <span class="chip wash">휴지통에 들어가지 않는 파일 ${n0(m.nobin)}개</span>` : ''}</p>${this.d?.last ? '<button class="quiet" data-do="undo" data-kind="gather">모으기 되돌리기</button>' : ''}${m.n ? '<button class="quiet" data-do="csv" data-what="cut">목록 저장</button><button class="quiet" data-do="gather">한 폴더로 모으기</button>' : ''}<button class="main" data-do="folders"${m.n ? '' : ' disabled'}>탐색기에서 열기</button>`);
+    const m = App.s.marks, rest = paired(this.kind) && this.d?.total;          // 목록을 어디까지 내렸든 늘 누를 수 있게 아래에 둔다
+    foot(`<p style="flex-basis:250px"><b>지울 것 ${n0(m.n)}개 · ${sz(m.size)}</b>지우는 일은 탐색기에서 직접 하시면 됩니다.${m.nobin ? ` <span class="chip wash">휴지통에 들어가지 않는 파일 ${n0(m.nobin)}개</span>` : ''}</p>${rest ? '<button class="quiet todo" data-do="restAll">남길 것 이외 모두 지울 것으로 표시</button>' : ''}${this.d?.last ? '<button class="quiet" data-do="undo" data-kind="gather">모으기 되돌리기</button>' : ''}${m.n ? '<button class="quiet" data-do="csv" data-what="cut">목록 저장</button><button class="quiet" data-do="gather">한 폴더로 모으기</button>' : ''}<button class="main" data-do="folders"${m.n ? '' : ' disabled'}>탐색기에서 열기</button>`);
   },
   end() { this.eye?.disconnect(); },
 };
+// 묶음마다 다음에 할 일 하나: 고르기, 나머지 표시하기, 표시 풀기
+function nextStep(g) {
+  const all = $$('.card', g).length, keep = $$('.card.keep', g).length, del = $$('.card.del', g).length, left = all - keep - del, k = Views.cut.kind;
+  $('.act', g).innerHTML = keep && left ? `<button class="soft" data-do="rest">나머지 ${unit(k, left)}${k === 'burst' ? '은' : '는'} 지울 것으로</button>` : del && !left ? '<button class="soft ink" data-do="unrest">지울 것 표시 풀기</button>' : keep ? '' : `<span class="dim small">남길 ${k === 'burst' ? '사진' : '것'}을 누르세요</span>`;
+}
+// 누른 차례대로 하나씩 보낸다. 빨리 눌러도 화면과 기록이 어긋나지 않는다
+const inTurn = f => { let last = Promise.resolve(); return (...a) => { const run = () => f(...a); return last = last.then(run, run); }; };
+const cutSend = async a => { const V = Views.cut; V.used = Date.now(); const r = await post('mark', { kind: V.kind, ...a }); App.marks(r.marks); if (App.view === V) { if (r.states) V.paint(r.states); else await V.sync(); } if (r.swapped) toast('하나는 남아야 해서 다른 것을 남길 것으로 바꿨습니다'); return r; };
 Object.assign(Do, {
   order: b => { Views.cut.order = b.dataset.v; App.draw(true); },
-  async mark(b) {
-    const V = Views.cut, id = +b.dataset.id, on = b.getAttribute('aria-pressed') !== 'true', r = await post('mark', { ids: [id], on, kind: V.kind });
-    App.marks(r.marks);
-    const row = b.closest('tr');
-    if (row) { b.setAttribute('aria-pressed', on); b.textContent = on ? '표시 풀기' : '지울 것으로'; }
-    else for (const [i, del] of Object.entries(r.states)) { const c = $(`.card[data-id="${i}"]`); if (c) { c.classList.toggle('del', del); $('.shot', c).setAttribute('aria-pressed', del); } }
-    const g = b.closest('.group'); if (g) relabel(g); else if (!row) $('.shot > .chip', b.closest('.card')).textContent = on ? '지울 것' : '후보';
-    if (r.swapped) toast('남길 것을 다른 사진으로 바꿨습니다. 하나는 남아야 합니다');
-  },
-  async rest(b) { const r = await post('mark', { group: +b.dataset.g, on: true, kind: Views.cut.kind }), g = b.closest('.group'); App.marks(r.marks); $$('.card', g).forEach((c, i) => { c.classList.toggle('del', i > 0); $('.shot', c).setAttribute('aria-pressed', i > 0); }); relabel(g); },
-  cutMore: b => { const k = Views.cut.kind, all = on => tryDo(async () => { App.marks((await post('mark', { every: 1, on, kind: k })).marks); App.draw(true); }); menu(b, [[k === 'burst' ? '추천한 한 장만 남기고 모두 표시' : 'exact near'.includes(k) ? '남길 것만 빼고 모두 표시' : '모두 지울 것으로 표시', all(true)], ['표시 모두 풀기', all(false)]]); },
-  see: b => { const ids = $$('#list [data-do=see], #list .cards.little .card').map(x => +x.dataset.id), u = [...new Set(ids)]; Viewer.open({ ids: u, d: u.map(() => 1), m: u.map(() => 0), n: u.length }, u.indexOf(+b.dataset.id)); },
+  mark: inTurn(async b => { await cutSend({ ids: [+b.dataset.id], on: b.getAttribute('aria-pressed') !== 'true' }); }),
+  pick: inTurn(async b => {
+    const c = b.closest('.card'), now = c.classList.contains('keep') ? 'keep' : c.classList.contains('del') ? 'del' : '', want = b.dataset.v || 'keep';
+    const to = now !== want ? want : want === 'keep' ? c.dataset.was : '';                     // 남길 것을 다시 누르면 누르기 전으로 돌아간다
+    if (to === 'keep') c.dataset.was = now;
+    await cutSend({ set: [[+c.dataset.id, to]] });
+  }),
+  rest: inTurn(async b => { await cutSend({ rest: 1, group: +b.closest('.group').dataset.g }); }),
+  unrest: inTurn(async b => { await cutSend({ clear: 'del', group: +b.closest('.group').dataset.g }); }),
+  restAll: inTurn(async () => {
+    const k = Views.cut.kind, r = await cutSend({ rest: 1 });
+    toast(r.n ? `${n0(r.used)}묶음에서 ${unit(k, r.n)}${k === 'burst' ? '을' : '를'} 지울 것으로 표시했습니다${r.far ? `. 그중 ${n0(r.far)}개는 다른 드라이브에 있어 백업일 수 있습니다` : ''}${r.left ? `. 남길 것을 고르지 않은 ${n0(r.left)}묶음은 그대로입니다` : ''}` : r.left === Views.cut.d.total ? '먼저 남길 사진을 눌러 주세요. 한 묶음에서 몇 장이든 고를 수 있습니다' : `남길 것을 고른 묶음은 이미 모두 표시되어 있습니다${r.left ? `. ${n0(r.left)}묶음은 아직 고르지 않았습니다` : ''}`);
+  }),
+  cutFree: b => menu(b, [['지울 것 표시만 모두 풀기', tryDo(async () => { const r = await cutSend({ clear: 'del' }); toast(r.n ? `${n0(r.n)}개의 표시를 풀었습니다. 남길 것은 그대로입니다` : '풀 표시가 없습니다'); })], ['처음 상태로 되돌리기', tryDo(async () => { await cutSend({ clear: 'all' }); toast('고르기 전으로 되돌렸습니다'); })]]),
+  cutMore: b => { const all = on => tryDo(async () => { App.marks((await post('mark', { every: 1, on, kind: Views.cut.kind })).marks); await Views.cut.sync(); }); menu(b, [['모두 지울 것으로 표시', all(true)], ['표시 모두 풀기', all(false)]]); },
+  see: b => { const v = $$('#list [data-do=see]'), ids = v.map(x => +x.dataset.id); Viewer.open({ ids, d: v.map(x => +x.dataset.k), m: ids.map(() => 0), n: ids.length }, v.indexOf(b), null, Views.cut.kind); },
   cutbox: async b => { await post('cutbox', { ids: [+b.dataset.id] }); toast('컷박스를 열었습니다'); },
   async folders() {
     const r = await get('folders'), f = r.folders;
@@ -303,7 +338,6 @@ Object.assign(Do, {
   },
   async gather() { const m = App.s.marks, r = await ask({ title: `지울 것 ${n0(m.n)}개를 한 폴더로 모을까요`, ok: '모으기', body: `<p>드라이브마다 <b>지울 것 모음 (sort)</b> 폴더를 만들어 옮깁니다. 지우지 않고 옮기기만 하며, 되돌릴 수 있습니다.</p><p class="dim">다 모으면 탐색기를 열어 드립니다. 확인하신 뒤 직접 지우시면 됩니다.</p>` }); if (r) { await post('gather'); App.poll(); } },
 });
-function relabel(g) { let kept = false; $$('.card', g).forEach(c => { const del = c.classList.contains('del'), keep = !del && !kept; kept ||= keep; c.classList.toggle('keep', keep); $('.shot > .chip', c).textContent = del ? '지울 것' : keep ? '남길 것' : '후보'; }); }
 
 // ---------------------------------------------------------------- 사진 한 장으로 찾기
 Views.search = {

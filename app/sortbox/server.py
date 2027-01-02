@@ -197,7 +197,9 @@ class App:
         names = {p["key"]: p["name"] for p in b.people}
         faces = [{"id": i, "key": b.face_who.get(i, ""), "name": names.get(b.face_who.get(i, ""), "")} for (i,) in self.db.q("SELECT id FROM faces WHERE file_id=? ORDER BY px DESC LIMIT 12", (f.id,))]
         ext = os.path.splitext(f.name)[1].lower()
-        return {**self.card(f), "date": f"{ko_day(f.taken)} {ko_time(f.taken)}", "how": HOW.get(f.tsrc, ""), "doubt": f.doubt, "t": f.taken, "camera": camera(f), "place": f.place or "",
+        kind = q.get("kind")
+        g = next((g for g in b.groups(kind) if any(x.id == f.id for x in g)), None) if kind in B.PAIRED else None
+        return {**self.card(f), "paired": bool(g), "keep": bool(g) and f.id in b.chosen(kind, g), "date": f"{ko_day(f.taken)} {ko_time(f.taken)}", "how": HOW.get(f.tsrc, ""), "doubt": f.doubt, "t": f.taken, "camera": camera(f), "place": f.place or "",
                 "path": vols.show(f.vol, f.rel), "faces": faces, "cats": [c for c in b.cat_names if f.id in b.cat_of.get(c, ())], "video": bool(f.k), "play": ext in PLAYS, "len": ko_len(f.dur),
                 "with": [s.name for s in f.subs], "err": f.err or "", "w": f.w, "h": f.h, "done": f.done}
 
@@ -356,10 +358,10 @@ class App:
         s = self.cut_sum()
         a, n = int(q.get("from", 0)), int(q.get("n", 30))
         order = q.get("order", "size")
-        full = b.candidates()[kind]
+        full = b.groups(kind) if kind in B.PAIRED else b.singles(kind)
         out = {"kinds": [{"key": k, "name": t, "n": s["kinds"][k][0], "size": s["kinds"][k][1], "pre": k == "exact"} for k, t in KINDS], "kind": kind, "total": len(full), "from": a,
                "wait": "near" in b.dirty and not b.rev["near"], "years": self.db.get("old_years", 1), "last": self.ops.last_batch("gather")}
-        if kind in ("exact", "near", "burst"):
+        if kind in B.PAIRED:
             out["groups"] = [self.group(kind, g) for g in full[a:a + n]]
         else:
             if kind == "big" and order != "size":
@@ -375,13 +377,12 @@ class App:
 
     def group(self, kind: str, g: list[F]) -> dict:
         b = self.brain
-        free = [f for f in g if b.state(f.id) != "del"]
-        keep = free[0] if free else None
+        keep = b.chosen(kind, g)
         top = max((f.sharp or 0 for f in g), default=0) or 1
         items = []
         for f in g:
             c = self.card(f)
-            c["keep"] = f is keep
+            c.update(keep=f.id in keep, best=f is g[0], pre=f.id in b._auto)
             if kind == "burst":
                 p = round((f.sharp or 0) / top * 100)
                 c.update(title=ko_time(f.taken, True), sharp=p, line="가장 선명합니다" if f is g[0] else "흔들렸습니다" if p < 35 else "")
@@ -399,35 +400,85 @@ class App:
         return {"key": f.id, "title": ko_day(f.taken), "note": note, "items": items}
 
     def post_mark(self, a):
-        """지울 것으로 표시하거나 푼다. 똑같은 파일과 크기만 다른 사진은 적어도 하나가 남는다."""
-        b, kind, on = self.brain, a.get("kind", ""), bool(a.get("on"))
-        ids = [i for i in a.get("ids", []) if i in b.by]
-        if a.get("group") or a.get("every"):                 # '나머지는 지울 것으로', 모두 표시, 모두 풀기
-            gs = [g for g in b.candidates()[kind] if a.get("every") or g[0].id == a["group"]] if kind in ("exact", "near", "burst") else [b.candidates()[kind]]
-            ids = [f.id for g in gs for f in (g[1:] if kind in ("exact", "near", "burst") else g)]
-            if on and kind in ("exact", "near"):
-                b.marks.update({g[0].id: "keep" for g in gs if b.marks.get(g[0].id) == "del"})
-                self.db.ids_run("DELETE FROM marks WHERE file_id IN ({ids})", [g[0].id for g in gs])
-                ids = [f.id for g in gs for f in g[1:]]
-        change: dict[int, str | None] = {}
-        for i in ids:
-            change[i] = ("del" if i not in b._auto else None) if on else ("keep" if i in b._auto else None)
-        st = lambda i: (change[i] if change[i] else "del" if i in b._auto else "") if i in change else b.state(i)  # noqa: E731
+        """표시하기. 무엇을 보내는지에 따라 다르다.
+
+        ids, on              고른 파일을 지울 것으로 표시하거나 푼다
+        kind, every, on      묶음이 없는 종류를 모두 표시하거나 푼다
+        kind, set            묶음에서 한 장씩 정한다: [[번호, 'keep' 남길 것 | 'del' 지울 것 | '' 아직 안 정함], …]
+        kind, rest[, group]  남길 것 이외 모두 지울 것으로 표시한다. 남길 것이 없는 묶음은 그대로 둔다
+        kind, clear[, group] 'del' 이면 지울 것 표시만 풀고, 'all' 이면 처음 상태로 되돌린다
+        """
+        b, kind = self.brain, a.get("kind", "")
+        gs = b.groups(kind) if kind in B.PAIRED else []
+        if a.get("group"):
+            gs = [g for g in gs if g[0].id == a["group"]]
+        todo: dict[int, str] = {}
+        out: dict = {}
+        if a.get("rest"):
+            left = used = far = 0
+            for g in gs:
+                keep = b.chosen(kind, g)
+                if not keep:
+                    left += 1
+                    continue
+                more = [f for f in g if f.id not in keep and b.state(f.id) != "del"]
+                todo.update((f.id, "del") for f in more)
+                used += bool(more)
+                if kind == "exact":                          # 남길 것과 다른 드라이브에 있는 것은 백업일 수 있어 알려 준다
+                    at = {f.vol for f in g if f.id in keep}
+                    far += sum(f.vol not in at for f in more)
+            out = {"n": len(todo), "used": used, "left": left, "far": far}
+        elif a.get("clear"):
+            todo = {f.id: "" for g in gs for f in g if a["clear"] == "all" or b.state(f.id) == "del"}
+            out = {"n": len(todo)}
+        elif "set" in a and kind in B.PAIRED:
+            todo = {int(i): s for i, s in a["set"] if int(i) in b.by and s in ("keep", "del", "")}
+        else:
+            ids = [f.id for f in b.singles(kind)] if a.get("every") else [i for i in a.get("ids", []) if i in b.by]
+            todo = dict.fromkeys(ids, "del" if a.get("on") else "")
         swapped = 0
-        if on and kind in ("exact", "near"):
-            want = set(ids)
-            for g in b.candidates()[kind]:
-                if any(f.id in want for f in g) and all(st(f.id) == "del" for f in g):
-                    other = next((f for f in g if f.id not in want), None)
+        if kind in ("exact", "near") and "del" in todo.values():       # 같은 사진은 적어도 하나가 남아야 한다
+            for g in gs:
+                if any(todo.get(f.id) == "del" for f in g) and all(todo.get(f.id, b.state(f.id)) == "del" for f in g):
+                    other = next((f for f in g if f.id not in todo), None)
                     if not other:
                         raise Bad("적어도 하나는 남겨야 합니다")
-                    change[other.id] = "keep" if other.id in b._auto else None
-                    swapped = other.id
-        for i, s in change.items():
-            b.marks.pop(i, None) if s is None else b.marks.__setitem__(i, s)
-        self.db.ids_run("DELETE FROM marks WHERE file_id IN ({ids})", change)
-        self.db.many("INSERT OR REPLACE INTO marks VALUES (?,?,?)", [(i, s, time.time()) for i, s in change.items() if s])
-        return {"marks": self.marked(), "swapped": swapped, "states": {i: b.state(i) == "del" for i in change}}
+                    todo[other.id], swapped = "keep", other.id
+        self._write(kind, todo, {g[0].id for g in gs} if kind in ("exact", "near") else set(), a.get("clear") == "all")
+        seen = [g for g in gs if any(f.id in todo for f in g)]
+        if len(seen) <= 40:
+            out["states"] = [x for g in seen for x in self.states(kind, g)] if seen else [[i, b.state(i)] for i in todo]
+        return {"marks": self.marked(), "swapped": swapped, **out}
+
+    def states(self, kind: str, g: list[F]) -> list:
+        keep = self.brain.chosen(kind, g)
+        return [[f.id, "keep" if f.id in keep else self.brain.state(f.id)] for f in g]
+
+    def _write(self, kind: str, todo: dict[int, str], first: set[int], fresh: bool):
+        """정한 것을 적는다. first 는 프로그램이 미리 남길 것으로 골라 둔 것, fresh 는 사람이 정한 것을 모두 잊는다는 뜻"""
+        b, now = self.brain, time.time()
+        marks, picks, none, dele = [], [], [], []
+        for i, s in todo.items():
+            was, auto = b.state(i), i in b._auto
+            m = None if fresh else "del" if s == "del" and not auto else "off" if s != "del" and auto else None
+            b.marks.pop(i, None) if m is None else b.marks.__setitem__(i, m)
+            if m:
+                marks.append((i, m, now))
+            if s == "del":                                   # 지울 것이 되면 어느 종류에서든 남길 것이 아니다
+                dele.append(i)
+                for p in b.picks.values():
+                    p.pop(i, None)
+            if fresh or (s == "" and was != "del" and i not in first):
+                none.append(i)
+                b.picks[kind].pop(i, None) if kind in b.picks else None
+            elif s == "keep" or (i in first and (s == "del" or was != "del")):        # 미리 골라 둔 것을 사람이 풀면 풀린 채로 있어야 한다
+                b.picks[kind][i] = int(s == "keep")
+                picks.append((kind, i, int(s == "keep"), now))
+        self.db.ids_run("DELETE FROM marks WHERE file_id IN ({ids})", todo)
+        self.db.many("INSERT OR REPLACE INTO marks VALUES (?,?,?)", marks)
+        self.db.ids_run("DELETE FROM picks WHERE file_id IN ({ids})", dele)
+        self.db.ids_run("DELETE FROM picks WHERE kind=? AND file_id IN ({ids})", none, (kind,))
+        self.db.many("INSERT OR REPLACE INTO picks VALUES (?,?,?,?)", picks)
 
     def get_folders(self, q):
         r = self.ops.open_folders()
@@ -457,15 +508,16 @@ class App:
             rows = [(f.name, vols.show(f.vol, f.dir), "영상" if f.k else "사진", round(f.bytes / 1048576, 2), ymd(f.taken).strftime("%Y-%m-%d %H:%M")) for f in b.missing]
         else:
             name, head = f"지울 것 {day}", ["파일", "폴더", "까닭", "크기(MB)", "찍은 날", "남기는 파일"]
-            why, keep = {}, {}
+            why, keep, all_ = {}, {}, b.candidates()
             for k, t in KINDS:
-                for g in b.candidates()[k]:
+                for g in all_[k]:
                     for f in (g if isinstance(g, list) else [g]):
                         why.setdefault(f.id, t)
-                        if isinstance(g, list):
-                            left = next((x for x in g if b.state(x.id) != "del"), None)
-                            if left:
-                                keep.setdefault(f.id, vols.show(left.vol, left.rel))
+                    if isinstance(g, list):
+                        on = b.chosen(k, g)
+                        left = [x for x in g if x.id in on] or [x for x in g if b.state(x.id) != "del"][:1]
+                        for f in g:
+                            keep.setdefault(f.id, " | ".join(vols.show(x.vol, x.rel) for x in left))
             rows = [(f.name, vols.show(f.vol, f.dir), why.get(f.id, "직접 표시"), round(f.bytes / 1048576, 2), ymd(f.taken).strftime("%Y-%m-%d %H:%M"), keep.get(f.id, "")) for f in b.files if b.state(f.id) == "del"]
         base = os.path.join(shell.desktop(), name)
         path = base + ".csv"

@@ -26,7 +26,7 @@ const get = (path, q) => call(path + (q ? '?' + new URLSearchParams(Object.entri
 const post = (path, body = {}) => call(path, body);
 
 let toastAt;
-function toast(text) { const t = $('#toast'); t.textContent = text; t.classList.add('on'); clearTimeout(toastAt); toastAt = setTimeout(() => t.classList.remove('on'), 3800); }
+function toast(text) { const t = $('#toast'); t.textContent = text; t.classList.add('on'); clearTimeout(toastAt); toastAt = setTimeout(() => t.classList.remove('on'), Math.max(3800, text.length * 95)); }
 const tryDo = f => async (...a) => { try { return await f(...a); } catch (e) { toast(e.message); } };
 
 // 창 하나를 띄우고 고른 단추의 값을 돌려준다. body 안의 name 이 붙은 칸은 값으로 모은다.

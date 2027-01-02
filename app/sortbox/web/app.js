@@ -132,17 +132,18 @@ Object.assign(Do, {
 
 // ---------------------------------------------------------------- 크게 보기
 const Viewer = {
-  async open(d, i, list) { Object.assign(this, { d, i, list }); $('#view').hidden = false; await this.draw(); },
+  // kind 는 제거에서 열었을 때 그 종류. 묶음에서 열면 남길 것도 고를 수 있다
+  async open(d, i, list, kind) { Object.assign(this, { d, i, list, kind }); $('#view').hidden = false; await this.draw(); },
   close(quiet) { const v = $('#view'); if (v.hidden || Review.on) return; v.hidden = true; v.replaceChildren(); if (!quiet && this.list?.grid) { this.list.grid.go(this.i, true); this.list.grid.redo(); } },
   async draw() {
-    const id = this.d.ids[this.i], n = this.n = (this.n || 0) + 1, x = await get('info', { id }).catch(e => (toast(e.message), null));
+    const id = this.d.ids[this.i], n = this.n = (this.n || 0) + 1, x = await get('info', { id, kind: this.kind || null }).catch(e => (toast(e.message), null));
     if (!x || n !== this.n) return;
     this.x = x;
     const media = x.video ? (x.play ? `<video src="/v/${id}" controls autoplay loop poster="/t/${id}"></video>` : `<img src="/t/${id}" alt="" data-n="${esc(x.name)}">`) : `<img src="/p/${id}" alt="${esc(x.name)}" data-n="이 사진은 열 수 없습니다">`;
     const all = this.d.ids.length;
-    $('#view').innerHTML = `<header><button class="soft" data-do="vEnd">닫기</button><h1>${esc(x.name)}</h1>${all > 1 ? `<span class="fade">${n0(this.i + 1)} / ${n0(all)}</span>` : ''}<span class="end"><button class="soft" data-do="vLike">비슷한 사진 찾기</button><button class="soft" data-do="vShow">탐색기에서 보기</button><button class="soft" data-do="vOpen">연결된 프로그램으로 열기</button>${x.video && App.s.cutbox ? '<button class="soft" data-do="vCut">컷박스로 열기</button>' : ''}<button class="soft" data-do="vMark" aria-pressed="${x.del}">${x.del ? '지울 것 표시 풀기' : '지울 것으로 표시'}</button></span></header>
+    $('#view').innerHTML = `<header><button class="soft" data-do="vEnd">닫기</button><h1>${esc(x.name)}</h1>${all > 1 ? `<span class="fade">${n0(this.i + 1)} / ${n0(all)}</span>` : ''}<span class="end"><button class="soft" data-do="vLike">비슷한 사진 찾기</button><button class="soft" data-do="vShow">탐색기에서 보기</button><button class="soft" data-do="vOpen">연결된 프로그램으로 열기</button>${x.video && App.s.cutbox ? '<button class="soft" data-do="vCut">컷박스로 열기</button>' : ''}${x.paired ? `<button class="soft" data-do="vKeep" aria-pressed="${x.keep}">${x.keep ? '남길 것 풀기' : '남길 것으로 고르기'}</button>` : ''}<button class="soft" data-do="vMark" aria-pressed="${x.del}">${x.del ? '지울 것 표시 풀기' : '지울 것으로 표시'}</button></span></header>
       <div class="stage"><div class="big">${this.i ? '<button class="nav" style="left:0" data-do="vPrev" aria-label="앞"><svg viewBox="0 0 24 24"><path d="M15 4l-8 8 8 8"/></svg></button>' : ''}${media}${this.i < all - 1 ? '<button class="nav" style="right:0" data-do="vNext" aria-label="뒤"><svg viewBox="0 0 24 24"><path d="M9 4l8 8-8 8"/></svg></button>' : ''}</div>
-      <aside class="side"><div>${x.del ? '<span class="chip wash">지울 것으로 표시함</span>' : ''}<p style="font-size:17px;font-weight:600">${x.date}</p><p class="fade small">${x.doubt ? ro(x.how) + ' 짐작한 날짜' : x.how} <button class="link" style="color:#7fd6cb" data-do="vWhen">고치기</button></p></div>
+      <aside class="side"><div>${x.del ? '<span class="chip wash">지울 것으로 표시함</span>' : x.keep ? '<span class="chip go">남길 것</span>' : ''}<p style="font-size:17px;font-weight:600">${x.date}</p><p class="fade small">${x.doubt ? ro(x.how) + ' 짐작한 날짜' : x.how} <button class="link" style="color:#7fd6cb" data-do="vWhen">고치기</button></p></div>
         ${x.faces.length ? `<div class="who">${x.faces.map(f => `<button data-do="vFace" data-key="${f.key}" data-face="${f.id}" data-name="${esc(f.name)}"><img src="/f/${f.id}" alt="">${esc(f.name || '이름 붙이기')}</button>`).join('')}</div>` : ''}
         <dl>${[['장소', x.place], ['상황', x.cats.join(', ')], ['기기', x.camera], ['크기', [x.dim, x.size].filter(Boolean).join(' · ')], ['길이', x.len], ['함께', x.with.join(', ')], ['폴더', x.path.slice(0, x.path.lastIndexOf('\\')) || x.path], ['문제', x.err && '이 파일은 열 수 없었습니다']].filter(r => r[1]).map(r => `<dt>${r[0]}</dt><dd>${esc(r[1])}</dd>`).join('')}</dl></aside></div>`;
     const v = $('#view video');
@@ -156,40 +157,58 @@ Object.assign(Do, {
   vEnd: () => Viewer.close(), vPrev: () => Viewer.step(-1), vNext: () => Viewer.step(1),
   vShow: () => post('reveal', { ids: [Viewer.x.id] }), vOpen: () => post('open', { id: Viewer.x.id }), vCut: () => post('cutbox', { ids: [Viewer.x.id] }),
   vLike: async () => { const r = await post('search', { id: Viewer.x.id }); if (r) { Viewer.close(true); $('#view').hidden = true; location.hash === '#search' ? App.draw() : go('search'); } },
-  vMark: async () => { const on = !Viewer.x.del; App.marks((await post('mark', { ids: [Viewer.x.id], on })).marks); if (Viewer.d.m) Viewer.d.m[Viewer.i] = on ? 1 : 0; Viewer.draw(); },
+  vMark: inTurn(async () => {
+    const x = Viewer.x, on = !x.del;
+    if (Viewer.kind) await cutSend(x.paired ? { set: [[x.id, on ? 'del' : '']] } : { ids: [x.id], on });       // 뒤에 있는 목록도 함께 바뀐다
+    else { App.marks((await post('mark', { ids: [x.id], on })).marks); if (Viewer.d.m) Viewer.d.m[Viewer.i] = on ? 1 : 0; }
+    await Viewer.draw();
+  }),
+  vKeep: inTurn(async () => { await cutSend({ set: [[Viewer.x.id, Viewer.x.keep ? '' : 'keep']] }); await Viewer.draw(); }),
   vWhen: async () => { if (await setDate([Viewer.x.id], Viewer.x.t)) Viewer.draw(); },
   vFace: b => { b.dataset.one = 1; return Do.name(b); },
 });
 
 // ---------------------------------------------------------------- 한 장씩 고르기
+// 왼쪽은 남길 것, 오른쪽은 묶음의 나머지가 한 장씩 나온다. 오른쪽도 남기면 남길 것이 몇 장이든 된다
 const Review = {
   on: false,
   async open(kind) {
-    this.kind = kind; this.on = true; this.i = this.i && this.was === kind ? this.i : 0; this.was = kind; this.k = 1; this.buf = {};
+    this.kind = kind; this.on = true; this.buf = {};
+    const i = this.was === kind && this.i < this.total ? this.i : 0; this.was = kind;
     $('#view').hidden = false;
-    await this.draw();
+    await this.turn(i);
   },
   close() { if (this.on) { this.on = false; $('#view').hidden = true; $('#view').replaceChildren(); } },
   async load(i) { const a = Math.floor(i / 20) * 20; if (!this.buf[a]) { const d = await get('cut', { kind: this.kind, from: a, n: 20 }); this.total = d.total; this.buf[a] = d.groups; } return this.buf[a][i - a]; },
-  async draw() {
-    const g = this.g = await this.load(this.i), v = $('#view');
-    if (!g) { v.innerHTML = `<header><h1>${esc(CUT[this.kind][0])}</h1></header><div class="stage"><div class="big"><div style="text-align:center"><p style="font-size:21px;font-weight:700">${this.total ? '끝까지 다 보셨습니다' : '볼 것이 없습니다'}</p><p class="fade" style="margin:6px 0 20px">지울 것으로 표시한 것 ${n0(App.s.marks.n)}개 · ${sz(App.s.marks.size)}</p><button class="soft" data-do="rEnd">목록으로 돌아가기</button></div></div></div>`; return; }
-    const keep = g.items.find(x => x.keep) || g.items[0], rest = g.items.filter(x => x !== keep);
-    this.k = Math.min(this.k, rest.length); const c = rest[this.k - 1]; this.pair = [keep, c];
-    const fig = (x, good) => `<figure class="${good ? 'good' : 'poor'}"><span class="shot"><img src="${x.video ? '/t/' : '/p/'}${x.id}" alt="" data-n="${esc(x.name)}"></span><figcaption style="display:flex;align-items:center;gap:10px;font-size:16px"><span class="chip">${good ? '남길 것' : x.del ? '지울 것' : '후보'}</span><b>${esc(x.name)}</b></figcaption><dl><dt>크기</dt><dd>${[x.dim, x.size].filter(Boolean).join(' · ')}</dd>${x.sharp !== undefined ? `<dt>선명도</dt><dd>${x.sharp}${x.line ? ' · ' + x.line : ''}</dd>` : `<dt>기록</dt><dd>${esc((x.line || '').split(' · ').pop())}</dd>`}<dt>폴더</dt><dd>${x.drive}\\${esc(x.dir)}</dd></dl></figure>`;
-    v.innerHTML = `<header><h1>${esc(CUT[this.kind][0])}</h1><span class="fade">${g.title}${g.note ? ' · ' + g.note : ''}</span><span class="end"><span class="fade"><b style="color:#fff">${n0(this.i + 1)}</b> / ${n0(this.total)}</span><span class="steps" role="img" aria-label="${this.total}개 중 ${this.i + 1}번째"><i style="width:${(this.i + 1) / this.total * 100}%"></i></span><button class="soft" data-do="rEnd">목록으로</button></span></header>
-      <div class="pair">${fig(keep, true)}${fig(c, false)}</div>
-      <footer><button class="keyb go" data-do="rDel"><kbd>←</kbd>${c.del ? '지울 것, 다음' : '지울 것으로 표시'}</button><button class="keyb" data-do="rKeep"><kbd>→</kbd>둘 다 남기기</button><button class="keyb" data-do="rSwap"><kbd>↑</kbd>남길 것 바꾸기</button>${this.i || this.k > 1 ? '<button class="keyb" data-do="rBack"><kbd>↓</kbd>앞으로 돌아가기</button>' : ''}</footer>`;
+  async turn(i, last) {
+    const g = await this.load(i); this.i = i; this.g = g;
+    if (g) { const v = g.items; this.base = v.find(x => x.keep) || v.find(x => !x.del) || v[0]; this.rest = v.filter(x => x !== this.base); this.k = last ? this.rest.length - 1 : 0; }
+    this.draw();
   },
-  async next() { if (this.k < this.g.items.length - 1) this.k++; else { this.i++; this.k = 1; } await this.draw(); },
-  async mark(x, on) { const r = await post('mark', { ids: [x.id], on, kind: this.kind }); App.s.marks = r.marks; for (const [i, d] of Object.entries(r.states)) { const y = this.g.items.find(z => z.id === +i); if (y) y.del = d; } },
+  draw() {
+    const g = this.g, v = $('#view');
+    if (!g) { v.innerHTML = `<header><h1>${esc(CUT[this.kind][0])}</h1></header><div class="stage"><div class="big"><div style="text-align:center"><p style="font-size:21px;font-weight:700">${this.total ? '끝까지 다 보셨습니다' : '볼 것이 없습니다'}</p><p class="fade" style="margin:6px 0 20px">지울 것으로 표시한 것 ${n0(App.s.marks.n)}개 · ${sz(App.s.marks.size)}</p><button class="soft" data-do="rEnd">목록으로 돌아가기</button></div></div></div>`; return; }
+    const a = this.base, c = this.rest[this.k], open = this.rest.filter(x => !x.keep && !x.del).length;
+    const fig = (x, left) => { const s = x.del ? 'poor' : x.keep || left ? 'good' : ''; return `<figure class="${s}"><span class="shot"><img src="${x.video ? '/t/' : '/p/'}${x.id}" alt="" data-n="${esc(x.name)}"></span><figcaption style="display:flex;align-items:center;gap:10px;font-size:16px"><span class="chip">${s === 'poor' ? '지울 것' : s ? '남길 것' : '고르는 중'}</span><b>${esc(x.name)}</b></figcaption><dl><dt>크기</dt><dd>${[x.dim, x.size].filter(Boolean).join(' · ')}</dd>${x.sharp !== undefined ? `<dt>선명도</dt><dd>${x.sharp}${x.line ? ' · ' + x.line : ''}</dd>` : `<dt>기록</dt><dd>${esc((x.line || '').split(' · ').pop())}</dd>`}<dt>폴더</dt><dd>${x.drive}\\${esc(x.dir)}</dd></dl></figure>`; };
+    v.innerHTML = `<header><h1>${esc(CUT[this.kind][0])}</h1><span class="fade">${g.title}${g.note ? ' · ' + g.note : ''}</span><span class="end"><span class="fade"><b style="color:#fff">${n0(this.i + 1)}</b> / ${n0(this.total)}</span><span class="steps" role="img" aria-label="${this.total}개 중 ${this.i + 1}번째"><i style="width:${(this.i + 1) / this.total * 100}%"></i></span><button class="soft" data-do="rEnd">목록으로</button></span></header>
+      ${g.items.length > 2 ? `<div class="strip" role="group" aria-label="이 묶음의 사진">${g.items.map(x => `<button data-do="rGo" data-id="${x.id}" class="${x.del ? 'del' : x.keep || x === a ? 'keep' : ''}${x === a || x === c ? ' now' : ''}" aria-label="${x.del ? '지울 것' : x.keep || x === a ? '남길 것' : '아직 안 정함'} ${esc(x.name)}">${pic(x.id, x.name)}</button>`).join('')}</div>` : ''}
+      <div class="pair">${fig(a, true)}${fig(c)}</div>
+      <footer><button class="keyb go" data-do="rDel"><kbd>←</kbd>${c.del ? '지울 것, 다음' : '지울 것으로 표시'}</button><button class="keyb" data-do="rKeep"><kbd>→</kbd>${c.keep ? '남길 것, 다음' : '둘 다 남기기'}</button><button class="keyb" data-do="rSwap"><kbd>↑</kbd>남길 것 바꾸기</button>${open > 1 || (open && c.keep) ? `<button class="keyb" data-do="rRest"><kbd>Enter</kbd>나머지 ${unit(this.kind, open)}${this.kind === 'burst' ? '은' : '는'} 지울 것으로</button>` : ''}${this.i || this.k ? '<button class="keyb" data-do="rBack"><kbd>↓</kbd>앞으로 돌아가기</button>' : ''}</footer>`;
+    $('.strip .now:not(.keep), .strip .now', v)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  },
+  async send(a) { const r = await post('mark', { kind: this.kind, ...a }); App.s.marks = r.marks; for (const [i, s] of r.states || []) { const y = this.g.items.find(z => z.id === i); if (y) { y.del = s === 'del'; y.keep = s === 'keep'; } } },
+  // 오른쪽을 정하면 왼쪽은 남길 것이 된다. 왼쪽을 이미 지울 것으로 정해 둔 때에는 그대로 둔다
+  async decide(s) { if (!this.g) return; const a = this.base, c = this.rest[this.k]; await this.send({ set: [...(a.keep || (a.del && s === 'del') ? [] : [[a.id, 'keep']]), [c.id, s]] }); await this.next(); },
+  async next() { if (this.k < this.rest.length - 1) { this.k++; this.draw(); } else await this.turn(this.i + 1); },
 };
 Object.assign(Do, {
   rEnd: () => { Review.close(); App.at = ''; history.pushState({}, '', '#cut/' + Review.was); App.draw(); },
-  rDel: async () => { await Review.mark(Review.pair[1], true); await Review.next(); },
-  rKeep: async () => { await Review.mark(Review.pair[1], false); await Review.next(); },
-  rBack: async () => { if (Review.k > 1) Review.k--; else if (Review.i) { Review.i--; Review.k = 1; } await Review.draw(); },
-  async rSwap() { const [a, b] = Review.pair; await Review.mark(b, false); Review.g.items.forEach(x => x.keep = x === b); await Review.draw(); },
+  rDel: () => Review.decide('del'),
+  rKeep: () => Review.decide('keep'),
+  rBack: async () => { if (Review.g && Review.k > 0) { Review.k--; Review.draw(); } else if (Review.i) await Review.turn(Review.i - 1, true); },
+  async rSwap() { const R = Review; if (!R.g) return; const a = R.base, c = R.rest[R.k]; await R.send({ set: [[c.id, 'keep'], [a.id, '']] }); R.base = c; R.rest[R.k] = a; R.draw(); },
+  async rRest() { const R = Review; if (!R.g) return; const left = R.rest.filter(x => !x.keep && !x.del); if (left.length) await R.send({ set: [...(R.base.del ? [] : [[R.base.id, 'keep']]), ...left.map(x => [x.id, 'del'])] }); await R.turn(R.i + 1); },
+  rGo: b => { const k = Review.rest.findIndex(x => x.id === +b.dataset.id); if (k >= 0) { Review.k = k; Review.draw(); } },
 });
 
 // ---------------------------------------------------------------- 파일을 옮기는 동안
@@ -237,7 +256,7 @@ document.addEventListener('keydown', e => {
   if (e.target.id === 'q' && e.key === 'Enter' && !e.isComposing) return e.target.value.trim() && go('list/find:' + encodeURIComponent(e.target.value.trim()));
   if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || $('#box').open || !$('#job').hidden) return;
   const k = e.key;
-  if (Review.on) { const f = { ArrowLeft: 'rDel', ArrowRight: 'rKeep', ArrowUp: 'rSwap', ArrowDown: 'rBack', Escape: 'rEnd' }[k]; if (f) { e.preventDefault(); if (!Review.busy) { Review.busy = true; tryDo(Do[f])().finally(() => Review.busy = false); } } return; }
+  if (Review.on) { if (k === 'Enter' && e.target.closest?.('button')) return; const f = { ArrowLeft: 'rDel', ArrowRight: 'rKeep', ArrowUp: 'rSwap', ArrowDown: 'rBack', Enter: 'rRest', Escape: 'rEnd' }[k]; if (f) { e.preventDefault(); if (!Review.busy) { Review.busy = true; tryDo(Do[f])().finally(() => Review.busy = false); } } return; }
   if (!$('#view').hidden) { const f = { ArrowLeft: 'vPrev', ArrowRight: 'vNext', Escape: 'vEnd' }[k]; if (f) { e.preventDefault(); Do[f](); } return; }
   if (k === 'Escape' && Views.list.grid?.on.size) return Views.list.grid.clear();
   if ((e.ctrlKey || e.metaKey) && k === 'a' && App.view === Views.list && Views.list.grid) { e.preventDefault(); const g = Views.list.grid; g.data.ids.forEach(i => g.on.add(i)); g.mark(); }

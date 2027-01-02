@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS persons (id INTEGER PRIMARY KEY, name TEXT, hidden IN
 CREATE TABLE IF NOT EXISTS face_not (face INTEGER, person INTEGER, PRIMARY KEY (face, person));
 CREATE TABLE IF NOT EXISTS cat_fix (file_id INTEGER, cat TEXT, yes INTEGER, PRIMARY KEY (file_id, cat));
 CREATE TABLE IF NOT EXISTS marks (file_id INTEGER PRIMARY KEY, state TEXT, at REAL);
+CREATE TABLE IF NOT EXISTS picks (kind TEXT, file_id INTEGER, yes INTEGER, at REAL, PRIMARY KEY (kind, file_id)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS roots (id INTEGER PRIMARY KEY, vol TEXT, rel TEXT, title TEXT, at REAL, UNIQUE (vol, rel));
 CREATE TABLE IF NOT EXISTS batches (id INTEGER PRIMARY KEY, kind TEXT, title TEXT, at REAL, undone INTEGER DEFAULT 0, csv TEXT);
 CREATE TABLE IF NOT EXISTS moves (id INTEGER PRIMARY KEY, batch INTEGER, vol TEXT, src TEXT, dst TEXT, size INTEGER, state INTEGER DEFAULT 0, main INTEGER DEFAULT 0);
@@ -45,6 +46,8 @@ CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
 """
 # faces.sure: 0 아직 모름, 1 자동으로 넣음, 2 사람이 확인, 3 기준 얼굴
 # moves.state: 0 하려고 적어 둠, 1 옮김, 2 되돌림
+# marks.state: del 지울 것, off 프로그램이 미리 한 표시를 사람이 푼 것
+# picks: 제거의 묶음에서 남길 것으로 고른 것(yes 1), 미리 골라 둔 것을 사람이 푼 것(yes 0)
 
 
 def f16(a) -> bytes | None:
@@ -67,6 +70,7 @@ class DB:
         self.lock = threading.RLock()
         c = self.c
         c.executescript(SCHEMA)
+        c.execute("UPDATE marks SET state='off' WHERE state='keep'")      # 1.1 까지 쓰던 말
         c.commit()
 
     @property

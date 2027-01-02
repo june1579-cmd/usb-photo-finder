@@ -66,6 +66,7 @@ jobs:
         run: |
           pip install -q --no-index --find-links build/downloads numpy pillow pillow-heif av; if ($LASTEXITCODE) { throw "pip" }
           pip install -q playwright==1.63.0; if ($LASTEXITCODE) { throw "pip" }
+          python tests/marks.py; if ($LASTEXITCODE) { throw "남길 것과 지울 것 규칙" }
           ./tests/disks.ps1
           python tests/library.py --windows X:\ Y:\; if ($LASTEXITCODE) { throw "시험 드라이브" }
           Copy-Item out/parts out/test/parts -Recurse
@@ -74,21 +75,24 @@ jobs:
           ./tests/disks.ps1 -Off
           if ($code) { throw "실행 시험 실패" }
 
-      - name: 이름을 바꾸기 전 소트박스 만들기 (사용자의 PC 에 있는 것과 같은 판)
+      - name: 예전 판 만들기 (소트박스, sort 1.1)
         shell: pwsh
         run: |
-          git worktree add out/before 9122b06f8afdab331c6b265d7acdfe72328adfc9 2>$null; if ($LASTEXITCODE) { throw "예전 판" }
-          Copy-Item out/before/app out/before/launcher/app -Recurse
-          Copy-Item launcher/runtime.id out/before/launcher/runtime.id
-          Push-Location out/before/launcher
-          go-winres make --in winres/winres.json --arch amd64
-          go build -tags "desktop,production" -trimpath -ldflags "-s -w -H windowsgui" -o SortBox.exe .; if ($LASTEXITCODE) { throw "빌드 실패" }
-          Pop-Location
+          foreach ($x in @("before", "9122b06f8afdab331c6b265d7acdfe72328adfc9", "SortBox.exe"), @("last", "b7cfa48998c86e5828ae61cfc1ef6770cf79987f", "sort.exe")) {
+            $to = "out/$($x[0])"
+            git worktree add $to $x[1] 2>$null; if ($LASTEXITCODE) { throw "예전 판" }
+            Copy-Item $to/app $to/launcher/app -Recurse
+            Copy-Item launcher/runtime.id $to/launcher/runtime.id
+            Push-Location $to/launcher
+            go-winres make --in winres/winres.json --arch amd64
+            go build -tags "desktop,production" -trimpath -ldflags "-s -w -H windowsgui" -o $x[2] .; if ($LASTEXITCODE) { throw "빌드 실패" }
+            Pop-Location
+          }
 
-      - name: 내보낼 실행 파일을 그대로 열어 보기 (처음 쓰는 PC, 소트박스를 쓰던 PC)
+      - name: 내보낼 실행 파일을 그대로 열어 보기 (처음 쓰는 PC, 예전 판을 쓰던 PC)
         shell: pwsh
         run: |
-          python tests/upgrade.py out/sort.exe out/parts out/before result; if ($LASTEXITCODE) { throw "열어 보기 실패" }
+          python tests/upgrade.py out/sort.exe out/parts out/before out/last result; if ($LASTEXITCODE) { throw "열어 보기 실패" }
           (Get-Item out/sort.exe).VersionInfo | Format-List FileVersion, ProductName, FileDescription
 
       - name: 백신 검사

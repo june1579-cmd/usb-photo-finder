@@ -456,7 +456,7 @@ class Ops:
         fs = [f for f in b.files if b.state(f.id) == "del"]
         ids = {f.id for f in fs}
         risky = set()
-        for g in (*b.exact, *b.near):                        # 남길 파일이 정말 있는지 디스크에서 확인한다
+        for g in (*b.groups("exact"), *b.groups("near")):    # 남길 파일이 정말 있는지 디스크에서 확인한다
             keep = [f for f in g if f.id not in ids]
             if keep and any(f.id in ids for f in g) and not any(self._seen(f) for f in keep):
                 risky |= {f.id for f in g if f.id in ids}

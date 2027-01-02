@@ -1,9 +1,10 @@
 """윈도우에서만: 내보낼 sort.exe 를 그대로 열어 본다.
 
-    python tests/upgrade.py <sort.exe> <parts 폴더> <예전 판의 소스 폴더> <그림 넣을 폴더>
+    python tests/upgrade.py <sort.exe> <parts 폴더> <소트박스의 소스 폴더> <sort 1.1 의 소스 폴더> <그림 넣을 폴더>
 
 1. 처음 쓰는 PC: 조각을 풀고 열린다, 바탕 화면에 아이콘이 한 번만 생긴다, 갑자기 꺼져도 엔진이 남지 않는다
 2. 소트박스를 쓰던 PC: 예전 창이 열려 있어도 물어보고 닫은 뒤, 기록과 실행 파일을 이어받고 예전 폴더를 치운다
+3. sort 1.1 을 쓰던 PC: sort.exe 만 바꿔 넣으면 새 판으로 열리고, 해 둔 표시가 그대로 있다
 """
 import ctypes
 import os
@@ -14,7 +15,7 @@ import sys
 import time
 from ctypes import wintypes
 
-NEW, PARTS, BEFORE, OUT = (os.path.abspath(a) for a in sys.argv[1:5])
+NEW, PARTS, BEFORE, LAST, OUT = (os.path.abspath(a) for a in sys.argv[1:6])
 DATA = os.environ["LOCALAPPDATA"]
 WORK = os.path.join(os.path.dirname(NEW), "new")
 fails = []
@@ -170,6 +171,39 @@ ok("예전 폴더는 치웠다", until(lambda: not os.path.exists(old), 20), os.
 ok("실행 파일도 이어받았다", os.path.exists(os.path.join(home, "runtime", "예전 것.txt")))
 ok("조각은 치웠다", not os.path.exists(os.path.join(home, "parts")), os.listdir(home))
 ok("바탕 화면에 아이콘이 생긴다", os.path.exists(LNK))
+ok("닫힌다", close("sortWindow", p) == 0)
+with open(os.path.join(DATA, "sort", "log.txt"), encoding="utf-8") as f:
+    log = f.read()
+ok("기록에 오류 없음", "Traceback" not in log, log[-800:] if "Traceback" in log else "")
+
+print("sort 1.1 을 쓰던 PC")
+clean()
+home = os.path.join(WORK, "고치기", "sort")
+os.makedirs(home)
+exe = shutil.copy(os.path.join(LAST, "launcher", "sort.exe"), home)
+shutil.copytree(PARTS, os.path.join(home, "parts"))
+p = subprocess.Popen([exe])
+ok("1.1 이 열린다", until(lambda: starts("sort") == 1, 240))
+time.sleep(3)
+ok("닫힌다", close("sortWindow", p) == 0)
+ok("조각은 이미 없다", not os.path.exists(os.path.join(home, "parts")))
+db = sqlite3.connect(os.path.join(DATA, "sort", "sortbox.sqlite"), timeout=20)
+db.executemany("INSERT INTO marks VALUES (?,?,0)", [(7001, "keep"), (7002, "del")])
+db.commit()
+db.close()
+app = os.path.join(home, "runtime", "app")
+was = os.listdir(app)
+shutil.copy(NEW, home)                                       # 실행 파일만 바꿔 넣는다
+t = time.time()
+p = subprocess.Popen([exe])
+ok("실행 파일만 바꿔도 바로 열린다", until(lambda: starts("sort") == 2, 60), f"{time.time() - t:.1f}초")
+time.sleep(4)
+shot("고친 뒤")
+now = os.listdir(app)
+ok("새 판으로 바뀌었다", len(now) == 1 and now != was, [was, now])
+db = sqlite3.connect(os.path.join(DATA, "sort", "sortbox.sqlite"), timeout=20)
+ok("해 둔 표시가 그대로 있다", sorted(db.execute("SELECT file_id, state FROM marks").fetchall()) == [(7001, "off"), (7002, "del")])
+db.close()
 ok("닫힌다", close("sortWindow", p) == 0)
 with open(os.path.join(DATA, "sort", "log.txt"), encoding="utf-8") as f:
     log = f.read()
